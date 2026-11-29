@@ -64,13 +64,18 @@ function bodyPos(L, i, t) {
 // B.belts : ceintures d'astéroïdes {x, y, r, w} autour d'une planète ou d'une étoile (jamais d'une lune)
 // zones d'une étoile, en rayons d'étoile : décomposition (dz) et aspiration (az, plus près). Celles du niveau, ou celles qu'ajoute
 // l'apparence d'un niveau officiel (L._lz, hors de son empreinte)
-const zoneOf = (L, i, k) => { const o = L._lz && L._lz[i], v = o && o[k] !== undefined ? o[k] : L.planets[i][k]; return Math.max(0, +v || 0); };
+// zones d'une étoile, en rayons (actuels) de l'étoile ; L._dyn.zk : zones prises en cours de partie (trou noir, fusion d'étoiles,
+// zones données en fin de niveau), qui ne font qu'agrandir celles du niveau
+const zoneOf = (L, i, k) => {
+  const o = L._lz && L._lz[i], v = o && o[k] !== undefined ? o[k] : L.planets[i][k], base = Math.max(0, +v || 0);
+  const z = L._dyn && L._dyn.zk && L._dyn.zk[i]; return z && z[k] > base ? z[k] : base;
+};
 // un niveau est-il stable ? Sans le vaisseau, aucun astre détachable ne doit jamais toucher une étoile ni entrer dans ses zones
 // (sinon il se défait tout seul). On suit les astres sur 4 minutes de leurs orbites.
 function stabilityOf(L, names = i => '#' + i) {
   const P = L.planets, stars = P.map((p, i) => i).filter(i => P[i].star), bodies = P.map((p, i) => i).filter(i => !P[i].star && P[i].loose);
   const belts = (L.belts || []).filter(b => P[b.p] && !P[b.p].star);
-  if (!stars.length || (!bodies.length && !belts.length)) return { ok: true };
+  if (!stars.length || (!bodies.length && !belts.length && stars.length < 2)) return { ok: true };
   let worst = null;
   for (let t = 0; t <= 240; t += 0.25) for (const s of stars) {
     const [sx, sy] = bodyPos(L, s, t), R = P[s].r, dz = zoneOf(L, s, 'dz') * R, az = zoneOf(L, s, 'az') * R;
@@ -79,6 +84,12 @@ function stabilityOf(L, names = i => '#' + i) {
       const why = d < R + r ? 'touche' : az && d - r < az ? 'aspiration' : dz && d - r < dz ? 'décomposition' : null;
       if (why) return { ok: false, why, body: b, star: s, t, text: why === 'touche' ? `${names(b)} touche ${names(s)}` : `${names(b)} entre dans la zone ${why === 'aspiration' ? 'd’aspiration' : 'de décomposition'} de ${names(s)}` };
       const m = d - r - Math.max(dz, az, R); if (!worst || m < worst.m) worst = { m, body: b, star: s };
+    }
+    for (const o of stars) { // une autre étoile : dans sa zone de décomposition (si elle est plus légère), ou zones d'aspiration qui se touchent
+      if (o === s) continue;
+      const [x, y] = bodyPos(L, o, t), d = hyp(x - sx, y - sy), ro = P[o].r, azo = zoneOf(L, o, 'az') * ro;
+      const why = d < R + ro ? 'touche' : (az && azo && d < az + azo) || (az && d - ro < az) ? 'aspiration' : dz && d - ro < dz && bodyMass(P[s]) >= bodyMass(P[o]) ? 'décomposition' : null;
+      if (why) return { ok: false, why, body: o, star: s, t, text: why === 'touche' ? `${names(o)} touche ${names(s)}` : why === 'aspiration' ? `les zones d'aspiration de ${names(o)} et ${names(s)} se rencontrent` : `${names(o)} entre dans la zone de décomposition de ${names(s)}` };
     }
     for (const bl of belts) { // une ceinture qui entre dans la zone de décomposition (ou frôle l'étoile) s'y défait toute seule
       const [x, y] = bodyPos(L, bl.p, t), d = hyp(x - sx, y - sy) - (bl.r * (1 + (+bl.e || 0)) + (bl.w || 0) / 2);

@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 148; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 158; // à garder égal au numéro de CACHE dans sw.js
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
@@ -190,7 +190,17 @@ const visP = i => { const p = L.planets[i], lk = curLook && curLook.p && curLook
 const shines = q => q.star && !q.bh && !q.gone; // étoile qui éclaire (un trou noir n'éclaire plus)
 // toutes les étoiles tournent sur elles-mêmes (sens et vitesse propres, réglables) : le disque de matière aspirée tourne avec elles
 const starSpin = (p, i) => p.spin ?? (((i * 7) % 3 ? 1 : -1) * (0.08 + (i * 13 % 7) * 0.02));
-const starWeight = b => { const p = L.planets[b.i]; return b.r * b.r * starLum(p); }; // part de lumière : taille × intensité
+// lumière réelle d'une étoile en cours de partie : en grossissant (elle a avalé de la matière), elle rougit et brille davantage
+// en grossissant, l'étoile devient comme si on avait réglé dans l'éditeur une taille plus grande et une couleur plus rouge
+// (sa « température » glisse vers la géante rouge : pleinement à + 50 % de taille)
+function liveTemp(i, p = L.planets[i]) {
+  const t0 = p.temp ?? 0.5, g = L && L._dyn && L._dyn.gr && L._dyn.gr[i] || 1, k = Math.min(1, Math.max(0, (g - 1) / 0.5));
+  return t0 - t0 * 0.9 * k;
+}
+const liveStarP = (i, p = visP(i)) => (L && L._dyn && L._dyn.gr && L._dyn.gr[i] > 1 ? { ...p, temp: liveTemp(i, p) } : p);
+function liveRGB(i, p = L.planets[i]) { return starRGB(liveStarP(i, p)); }
+function liveLum(i, p = L.planets[i]) { const g = L && L._dyn && L._dyn.gr && L._dyn.gr[i] || 1; return starLum(p) * (1 + 1.5 * (g - 1)); }
+const starWeight = b => b.r * b.r * liveLum(b.i); // part de lumière : taille (actuelle) × intensité
 const rgbOf = hex => { const n = parseInt((hex || '#888888').slice(1), 16); return `${n >> 16},${n >> 8 & 255},${n & 255}`; };
 
 function paintBody(p, R, seed, flat = false) { // flat : carte sans découpe ronde ni ombrage (globe qui tourne)
@@ -351,7 +361,7 @@ function drawGlobe(p, i, x, y, ang) {
 }
 function buildTextures() {
   globeMaps = [];
-  textures = L.planets.map((p0, i) => { const p = visP(i); return paintBody(p, p.r * scale * dpr, lvl * 97 + i * 13 + 7); });
+  textures = L.planets.map((p0, i) => { const p = p0.star ? liveStarP(i) : visP(i); return paintBody(p, p.r * scale * dpr, lvl * 97 + i * 13 + 7); });
   bodyRGB = [];
 }
 // couleur moyenne d'un astre (poussière au sol, débris d'explosion)
@@ -528,17 +538,34 @@ function drawBody(Bs, b) { // rotation dans le plan : le profil abîmé tourne p
   const D = L._dyn, rt = D && D.rot && D.rot[b.i];
   profOff = rt ? rt - (D.rotN[b.i] || 0) * 2 * Math.PI / PROF_N : 0;
   if (D && D.bh && D.bh[b.i]) { profOff = 0; drawBlackHole(b); return; }
+  if (D && D.gr && D.gr[b.i] > 1) { // étoile qui a grossi : sa texture est repeinte dans sa nouvelle couleur (par paliers)
+    const q = Math.round(liveTemp(b.i) * 40); (D.texQ = D.texQ || {});
+    if (D.texQ[b.i] !== q) { D.texQ[b.i] = q; const p = liveStarP(b.i); textures[b.i] = paintBody(p, p.r * scale * dpr, lvl * 97 + b.i * 13 + 7); bodyRGB[b.i] = undefined; }
+  }
   const sk = (D && D.sk && D.sk[b.i] || 1) * (D && D.gr && D.gr[b.i] || 1), cond = D && D.cond && D.cond[b.i];
   if (sk !== 1) { // étoile qui rapetisse (déchirée, ou qui se condense avant l'effondrement ; elle tremble juste avant), ou qui a grossi en avalant
     const j = cond ? cond * cond * 2.5 / scale : 0, jx = (Math.random() - 0.5) * j, jy = (Math.random() - 0.5) * j;
     ctx.save(); ctx.translate(b.x + jx, b.y + jy); ctx.scale(sk, sk); ctx.translate(-b.x, -b.y);
     try { drawBody0(Bs, b); } finally { ctx.restore(); profOff = 0; }
-    const red = D && D.gr && D.gr[b.i] ? Math.min(0.75, (D.gr[b.i] - 1) * 2.2) : 0;
-    if (red > 0.01) { // elle rougit à mesure qu'elle grossit
-      ctx.globalCompositeOperation = 'multiply'; ctx.fillStyle = `rgb(255,${Math.round(255 - 125 * red)},${Math.round(255 - 190 * red)})`;
-      ctx.beginPath(); ctx.arc(b.x, b.y, b.r * 1.01, 0, Math.PI * 2); ctx.fill(); ctx.globalCompositeOperation = 'source-over';
+
+    const mg = D && D.merge && D.merge.s === b.i ? D.merge.e || 0 : -1;
+    if (mg >= 0) { // boue lumineuse : une masse en fusion qui bouillonne, de plus en plus éclatante
+      const t = performance.now() / 1000, R = b.r, n = 28;
+      ctx.globalCompositeOperation = 'lighter';
+      for (let layer = 0; layer < 3; layer++) {
+        const k = 1.0 + layer * 0.2, a0 = 0.3 - layer * 0.08;
+        ctx.beginPath();
+        for (let j = 0; j <= n; j++) { const th = j / n * Math.PI * 2, wob = 1 + 0.09 * Math.sin(th * 3 + t * 5 + layer) + 0.06 * Math.sin(th * 5 - t * 7) + 0.05 * Math.sin(th * 8 + t * 11 + layer * 2); const rr = R * k * wob; j ? ctx.lineTo(b.x + Math.cos(th) * rr, b.y + Math.sin(th) * rr) : ctx.moveTo(b.x + Math.cos(th) * rr, b.y + Math.sin(th) * rr); }
+        const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, R * k * 1.1);
+        g.addColorStop(0, `rgba(255,235,190,${a0 + 0.25 * mg})`); g.addColorStop(0.6, `rgba(255,160,70,${(a0 + 0.2 * mg) * 0.8})`); g.addColorStop(1, 'rgba(230,90,30,0)');
+        ctx.fillStyle = g; ctx.fill();
+      }
+      const GR = R * (2 + 3.5 * mg), g2 = ctx.createRadialGradient(b.x, b.y, R * 0.5, b.x, b.y, GR); // sa lumière monte
+      g2.addColorStop(0, `rgba(255,250,235,${0.15 + 0.3 * mg})`); g2.addColorStop(1, 'rgba(255,220,170,0)');
+      ctx.fillStyle = g2; ctx.beginPath(); ctx.arc(b.x, b.y, GR, 0, Math.PI * 2); ctx.fill();
+      ctx.globalCompositeOperation = 'source-over';
     }
-    if (cond) { // elle brille de plus en plus fort
+    if (cond && mg < 0) { // elle brille de plus en plus fort
       const R = b.r * (1.5 + 2.5 * cond), g = ctx.createRadialGradient(b.x, b.y, b.r * 0.6, b.x, b.y, R);
       g.addColorStop(0, `rgba(255,255,255,${0.5 + 0.5 * cond})`); g.addColorStop(0.4, `rgba(220,230,255,${0.35 * cond})`); g.addColorStop(1, 'rgba(200,210,255,0)');
       ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(b.x, b.y, R, 0, Math.PI * 2); ctx.fill(); ctx.globalCompositeOperation = 'source-over';
@@ -562,12 +589,12 @@ function drawBlackHole(b) {
 function drawBody0(Bs, b) {
   const p = visP(b.i), x = b.x, y = b.y, D = L._dyn;
   if (D && D.gone[b.i]) return; // absorbé par un autre astre
-  let hp = D && !p.star ? D.h[b.i] : null; // surface abîmée
+  let hp = D ? D.h[b.i] : null; // surface abîmée (une étoile aussi, quand un trou noir ou une étoile plus lourde l'arrache)
   const hd = D && D.heat && D.heat[b.i], cov = hd ? heatOf(b.i) : 0, tt = performance.now() / 1000;
   const lava = D && D.lava ? D.lava[b.i] || 0 : 0;
   if (hp && cov > 0) hp = hp.map((v, k) => v + (cov * 1.4 + lava * 3) * Math.sin(k * 0.7 + tt * (1.1 + lava) + b.i) * Math.sin(k * 0.23 - tt * 0.6)); // en fusion : la surface ondule (fort tant qu'elle est lave)
   if (p.star) {
-    const c = starRGB(p).join(','), lu = starLum(p), R = p.r * (2 + lu); // halo de la couleur de l'étoile, plus grand si elle est intense
+    const c = liveRGB(b.i, p).join(','), lu = liveLum(b.i, p), R = p.r * (2 + lu); // halo de la couleur de l'étoile, plus grand si elle est intense
     const gl = ctx.createRadialGradient(x, y, p.r * 0.9, x, y, R);
     gl.addColorStop(0, `rgba(${c},${Math.min(0.8, 0.45 * lu)})`); gl.addColorStop(1, `rgba(${c},0)`);
     ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
@@ -577,7 +604,7 @@ function drawBody0(Bs, b) {
   if (D && D.merges) for (const mg of D.merges) if (mg.a === b.i) { // noyau absorbé qui rejoint lentement le centre (visible par les cratères)
     const k = 1 - mg.e; drawCore(x + (mg.S[0] + mg.off[0]) * k, y + (mg.S[1] + mg.off[1]) * k, mg.rcB * Math.sqrt(Math.max(0.05, k)), mg.core);
   }
-  if (hp) { drawCore(x, y, D.rc[b.i], isMoonBody(b.i)); ctx.save(); profPath(x, y, hp, 0.15); ctx.clip(); }
+  if (hp) { if (!p.star) drawCore(x, y, D.rc[b.i], isMoonBody(b.i)); ctx.save(); profPath(x, y, hp, 0.15); ctx.clip(); }
   if (textures[b.i]) {
     const ang = (p.axis || 0) * Math.PI / 180 + (p.star ? starSpin(p, b.i) * performance.now() / 1000 : D && D.rot && D.rot[b.i] !== undefined ? D.rot[b.i] : (p.spin || 0) * wt); // axe incliné + rotation dans le plan
     if ((p.roll || p.spin) && !p.star) drawGlobe(p, b.i, x, y, ang); // astre qui tourne : relief et ombrage restent fixes face à l'écran
@@ -598,8 +625,8 @@ function drawBody0(Bs, b) {
       for (const S of stars) {
         const k = starWeight(S) / wsum, d = Math.hypot(S.x - x, S.y - y), lx = (S.x - x) / d, ly = (S.y - y) / d;
         // face de jour teintée par la couleur de l'étoile
-        const c = starRGB(L.planets[S.i]).join(','), dg = ctx.createLinearGradient(x + lx * p.r, y + ly * p.r, x, y);
-        dg.addColorStop(0, `rgba(${c},${Math.min(0.35, 0.22 * k * starLum(L.planets[S.i]))})`); dg.addColorStop(1, `rgba(${c},0)`);
+        const c = liveRGB(S.i).join(','), dg = ctx.createLinearGradient(x + lx * p.r, y + ly * p.r, x, y);
+        dg.addColorStop(0, `rgba(${c},${Math.min(0.35, 0.22 * k * liveLum(S.i))})`); dg.addColorStop(1, `rgba(${c},0)`);
         ctx.fillStyle = dg; ctx.beginPath(); ctx.arc(x, y, p.r, 0, Math.PI * 2); ctx.fill();
         const lg = ctx.createLinearGradient(x + lx * p.r, y + ly * p.r, x - lx * p.r, y - ly * p.r);
         lg.addColorStop(0, 'rgba(0,0,0,0)'); lg.addColorStop(0.4, `rgba(0,0,0,${0.05 * k})`); lg.addColorStop(0.52, `rgba(0,0,0,${0.45 * k})`);
@@ -711,19 +738,20 @@ function drawShadows(Bs) {
   // astre qui s'enfonce dans un plus gros (impact, fusion) : son ombre s'estompe à mesure qu'il y pénètre
   const fades = {};
   for (const p of Bs) { if (p.star || p.gone) continue; let e = 0; for (const q of Bs) { if (q === p || q.star || q.gone || q.r < p.r || (q.r === p.r && q.i > p.i)) continue; e = Math.max(e, (p.r + q.r - Math.hypot(p.x - q.x, p.y - q.y)) / (2 * p.r)); } const u = Math.min(1, Math.max(0, (e - 0.1) / 0.8)); fades[p.i] = 1 - u * u * (3 - 2 * u); }
+  let g = mc; // calque où tracer les cônes
   const cone = (p, S, off) => {
         let dx = p.x - S.x, dy = p.y - S.y, d = Math.hypot(dx, dy);
-        if (d <= p.r + S.r) return;
+        if (d <= p.r * 1.02) return; // (même collé à l'étoile, ou à demi dedans, il garde son ombre tant qu'il existe)
         const sx = S.x - dy / d * off, sy = S.y + dx / d * off;
         if (p.h && p.h.some(r => r < p.r * 0.985)) { profCone(p, sx, sy); return; } // astre abîmé ou en fusion : l'ombre part de sa vraie silhouette
         dx = p.x - sx; dy = p.y - sy; d = Math.hypot(dx, dy);
         const base = Math.atan2(-dy, -dx), b = Math.acos(Math.min(1, p.r / d)), far = 20000;
         const T1 = [p.x + Math.cos(base + b) * p.r, p.y + Math.sin(base + b) * p.r], T2 = [p.x + Math.cos(base - b) * p.r, p.y + Math.sin(base - b) * p.r];
         const e1 = Math.hypot(T1[0] - sx, T1[1] - sy), e2 = Math.hypot(T2[0] - sx, T2[1] - sy);
-        mc.moveTo(T1[0], T1[1]); mc.lineTo(T1[0] + (T1[0] - sx) / e1 * far, T1[1] + (T1[1] - sy) / e1 * far);
-        mc.lineTo(T2[0] + (T2[0] - sx) / e2 * far, T2[1] + (T2[1] - sy) / e2 * far); mc.lineTo(T2[0], T2[1]);
-        mc.arc(p.x, p.y, p.r, base - b, base + b, true); // le long de la face cachée : l'astre lui-même n'est pas recouvert
-        mc.closePath();
+        g.moveTo(T1[0], T1[1]); g.lineTo(T1[0] + (T1[0] - sx) / e1 * far, T1[1] + (T1[1] - sy) / e1 * far);
+        g.lineTo(T2[0] + (T2[0] - sx) / e2 * far, T2[1] + (T2[1] - sy) / e2 * far); g.lineTo(T2[0], T2[1]);
+        g.arc(p.x, p.y, p.r, base - b, base + b, true); // le long de la face cachée : l'astre lui-même n'est pas recouvert
+        g.closePath();
   };
   // cône d'ombre d'une silhouette quelconque (profil abîmé) : bords tangents à la silhouette vue de la source, et le long de sa
   // face cachée (l'astre lui-même n'est pas recouvert)
@@ -736,10 +764,10 @@ function drawShadows(Bs) {
     const walk = st => { const out = []; for (let k = i2; ; k = (k + st + n) % n) { out.push(P[k]); if (k === i1) break; } return out; };
     const wa = walk(1), wb = walk(-1), mid = w => { const q = w[w.length >> 1]; return Math.hypot(q[0] - sx, q[1] - sy); };
     const back = mid(wa) > mid(wb) ? wa : wb;
-    mc.moveTo(T1[0], T1[1]); mc.lineTo(T1[0] + (T1[0] - sx) / e1 * far, T1[1] + (T1[1] - sy) / e1 * far);
-    mc.lineTo(T2[0] + (T2[0] - sx) / e2 * far, T2[1] + (T2[1] - sy) / e2 * far);
-    for (const q of back) mc.lineTo(q[0], q[1]);
-    mc.closePath();
+    g.moveTo(T1[0], T1[1]); g.lineTo(T1[0] + (T1[0] - sx) / e1 * far, T1[1] + (T1[1] - sy) / e1 * far);
+    g.lineTo(T2[0] + (T2[0] - sx) / e2 * far, T2[1] + (T2[1] - sy) / e2 * far);
+    for (const q of back) g.lineTo(q[0], q[1]);
+    g.closePath();
   };
   stars.forEach((S, si) => {
     const share = starWeight(S) / wsum, P = L.planets[S.i];
@@ -750,26 +778,28 @@ function drawShadows(Bs) {
       const off = (j / (SH_SAMPLES - 1) - 0.5) * 2 * (stars.length === 1 ? Math.min(0.25 * S.r, 6) : Math.min(0.8 * S.r, 30));
       // tous les cônes d'ombre de ce point de l'étoile en un seul tracé (même sens de rotation : leur union ne se cumule pas),
       // ajoutés directement au masque : pas de calque intermédiaire à vider puis recopier à chaque échantillon
-      mc.setTransform(tf); mc.fillStyle = '#fff'; mc.beginPath();
-      const part = [];
+      // chaque cône tracé à part, opaque, sur un calque : leur réunion est exacte (une lune dans l'ombre d'une planète ne
+      // l'assombrit ni ne l'éclaircit), puis le calque s'ajoute au masque
+      tc.setTransform(1, 0, 0, 1, 0, 0); tc.globalAlpha = 1; tc.globalCompositeOperation = 'source-over'; tc.clearRect(0, 0, cw, ch); tc.setTransform(tf); tc.fillStyle = '#fff';
+      g = tc;
       for (const p of Bs) {
         if (p.star || p.gone) continue;
         const fd = fades[p.i]; if (fd < 0.02) continue;
-        if (fd < 0.999) { part.push(p); continue; }
-        cone(p, S, off);
+        tc.globalAlpha = fd < 0.999 ? fd : 1; // astre qui s'enfonce dans un autre : son ombre s'efface
+        tc.beginPath(); cone(p, S, off); tc.fill();
       }
-      mc.globalCompositeOperation = 'lighter'; mc.globalAlpha = 1 / SH_SAMPLES; mc.fill();
-      for (const p of part) { mc.beginPath(); cone(p, S, off); mc.globalAlpha = fades[p.i] / SH_SAMPLES; mc.fill(); } // astre qui s'enfonce dans un autre : son ombre s'efface
+      g = mc; tc.globalAlpha = 1;
+      mc.setTransform(1, 0, 0, 1, 0, 0); mc.globalCompositeOperation = 'lighter'; mc.globalAlpha = 1 / SH_SAMPLES; mc.drawImage(tmp, 0, 0);
       mc.globalAlpha = 1; mc.globalCompositeOperation = 'source-over';
     }
-    mc.globalCompositeOperation = 'destination-out'; for (const q of stars) { mc.beginPath(); mc.arc(q.x, q.y, q.r * 1.05, 0, Math.PI * 2); mc.fill(); } mc.globalCompositeOperation = 'source-over'; // une étoile n'est jamais dans l'ombre
+    mc.setTransform(tf); mc.globalCompositeOperation = 'destination-out'; for (const q of stars) { mc.beginPath(); mc.arc(q.x, q.y, q.r * 1.05, 0, Math.PI * 2); mc.fill(); } mc.globalCompositeOperation = 'source-over'; // une étoile n'est jamais dans l'ombre
     mc.setTransform(1, 0, 0, 1, 0, 0);
     // 2) obscurité : chaque ombre pèse selon la part de lumière de l'étoile (taille × intensité)
     ac.globalCompositeOperation = 'lighter'; ac.globalAlpha = share * 0.8; ac.drawImage(msk, 0, 0); ac.globalAlpha = 1; ac.globalCompositeOperation = 'source-over';
     // zone cachée de toutes les étoiles (réacteur coupé) : un cran plus sombre, bien reconnaissable
     ic.globalCompositeOperation = si === 0 ? 'source-over' : 'destination-in'; ic.drawImage(msk, 0, 0); ic.globalCompositeOperation = 'source-over';
     // 3) lumière colorée de l'étoile, retirée là où elle est cachée : les ombres prennent la couleur des autres étoiles
-    const c = starRGB(P).join(','), lu = starLum(P);
+    const c = liveRGB(S.i, P).join(','), lu = liveLum(S.i, P);
     lc.setTransform(1, 0, 0, 1, 0, 0); lc.clearRect(0, 0, cw, ch); lc.setTransform(tf);
     const tint = lc.createRadialGradient(S.x, S.y, S.r, S.x, S.y, 1400 * Math.sqrt(lu));
     tint.addColorStop(0, `rgba(${c},${Math.min(0.5, 0.2 * lu)})`); tint.addColorStop(0.4, `rgba(${c},${Math.min(0.25, 0.08 * lu)})`); tint.addColorStop(1, `rgba(${c},${Math.min(0.1, 0.025 * lu)})`);
@@ -992,6 +1022,20 @@ function toggleHelp() {
   if (!helpOpen()) { helpTipT = performance.now(); return; }
   showHelp = !showHelp; if (showHelp) runHelp();
 }
+// fin de niveau (gagné ou perdu) : les étoiles sans zones en prennent (aspiration jusqu'à un rayon au-dessus de la surface,
+// décomposition un rayon plus loin) ; celle à qui il en manque une la reçoit ; celles qu'elles ont déjà restent telles quelles
+function endZones() {
+  if (!L || !launched || L.planets.every(p => !p.star)) return;
+  if (!L._dyn) L._dyn = newDyn();
+  const D = L._dyn;
+  L.planets.forEach((p, i) => {
+    if (!p.star || D.gone[i] || (D.bh && D.bh[i])) return;
+    let dz = zoneOf(L, i, 'dz'), az = zoneOf(L, i, 'az');
+    if (dz && az) return;
+    if (!dz && !az) { az = 2; dz = 3; } else if (!az) az = Math.max(1.05, Math.min(2, dz - 0.4)); else dz = az + 1;
+    (D.zk = D.zk || {})[i] = { ...(D.zk[i] || {}), dz, az };
+  });
+}
 function lose(why, pi = -1) {
   if (!testMode && state === 'play') { const k = levelSig(L); fails[k] = (fails[k] || 0) + 1; try { localStorage.setItem('orbite-echecs', JSON.stringify(fails)); } catch (e) {} }
   if (why === 'aspire') suckShip(pi); // aspiré : entraîné pour de bon dans l'étoile, sans pulvérisation
@@ -1000,7 +1044,7 @@ function lose(why, pi = -1) {
   if (why === 'shadow') pi = shadowCaster();
   const n = pi >= 0 ? lossName(pi) : null;
   if (n) msg = { speed: `Écrasé sur ${n} !`, angle: `Atterrissage raté sur ${n}`, star: `Brûlé par ${n} !`, aspire: `Aspiré par ${n} !`, belt: `Pulvérisé par la ceinture ${deName(n)}`, shadow: `Coincé dans l’ombre ${deName(n)}` }[why] || msg;
-  state = 'lost'; stateT = 0; touches.clear();
+  state = 'lost'; stateT = 0; touches.clear(); endZones();
 }
 function win() {
   const fuelPct = fuel / L.fuel * 100;
@@ -1015,7 +1059,7 @@ function win() {
     noteOpened();
   }
   result = { got, fuelPct, time: elapsed };
-  state = 'won'; stateT = 0; touches.clear();
+  state = 'won'; stateT = 0; touches.clear(); endZones();
   if (recMode) { const runs = recMode.runs, auto = recMode.auto, recMode_void = recMode.void; recMode = null; if (auto) setTimeout(() => recordDone(runs), 900); else testRuns = recMode_void ? null : runs; } // test normal : vol gardé pour « Analyser »
 }
 
@@ -1927,7 +1971,7 @@ const coreK = i => isMoonBody(i) ? 0.55 : 0.1, magmaK = i => isMoonBody(i) ? 0 :
 function dynBody(i) {
   if (!L._dyn) L._dyn = newDyn();
   const D = L._dyn, p = L.planets[i];
-  if (!D.h[i]) { D.h[i] = new Array(PROF_N).fill(p.r); D.rc[i] = D.rc[i] ?? p.r * coreK(i); D.rmax[i] = Math.max(p.r, D.rc[i]); }
+  if (!D.h[i]) { D.h[i] = new Array(PROF_N).fill(p.r); D.rc[i] = D.rc[i] ?? (p.star ? 0 : p.r * coreK(i)); D.rmax[i] = Math.max(p.r, D.rc[i]); }
   return D;
 }
 const bodyNow = i => snapshot(L, wt)[i];
@@ -2065,6 +2109,7 @@ function stepDyn(dt) {
   destabilize(wt);
   if (D.heavy || D.bhAt) starEvents(dt);
   if (D.bin || D.merge) binaryStep(dt);
+  if (D.bhg) for (const k in D.bhg) bhGrow(+k, dt);
   if (L.belts) beltWatch(snapshot(L, wt));
   eatStep(dt); starGrowStep(dt); beltReleaseStep();
   const ids = Object.keys(D.st).map(Number).filter(i => !D.gone[i]);
@@ -2089,10 +2134,11 @@ function stepDyn(dt) {
       const st = D.st[i], dx = H.x - st.x, dy = H.y - st.y, d = hyp(dx, dy) || 1; st.vx += dx / d * 0.25 * dt; st.vy += dy / d * 0.25 * dt; const v = hyp(st.vx, st.vy); if (v > 3) { st.vx *= 3 / v; st.vy *= 3 / v; } }
   }
   L.planets.forEach((p0, i) => { const p = visP(i); // rotation dans le plan de l'écran : le profil (cratères, lave) tourne avec l'astre, secteur par secteur
-    if (!p.spin || D.gone[i]) return;
+    const bt = D.bhTurn && D.bhTurn[i], tw = bt && wt - bt.t < 0.25 ? bt.v : 0; // (+ la lente rotation qui tourne sa pointe vers un trou noir)
+    if ((!p.spin && !tw) || D.gone[i]) return;
     D.rot = D.rot || {}; D.rotN = D.rotN || {};
-    if (D.rot[i] === undefined) { D.rot[i] = p.spin * wt; D.rotN[i] = Math.round(D.rot[i] / (2 * Math.PI / PROF_N)); } // reprend l'angle déjà parcouru
-    D.rot[i] += p.spin * dt;
+    if (D.rot[i] === undefined) { D.rot[i] = (p.spin || 0) * wt; D.rotN[i] = Math.round(D.rot[i] / (2 * Math.PI / PROF_N)); } // reprend l'angle déjà parcouru
+    D.rot[i] += ((p.spin || 0) + tw) * dt;
     const n = Math.round(D.rot[i] / (2 * Math.PI / PROF_N)), h = D.h[i], hv = D.hv && D.hv[i];
     let c = D.rotN[i] || 0;
     if (h) { while (c < n) { h.unshift(h.pop()); if (hv) hv.unshift(hv.pop()); c++; } while (c > n) { h.push(h.shift()); if (hv) hv.push(hv.shift()); c--; } }
@@ -2564,6 +2610,8 @@ function freeRings(i) {
 function collapseBH(i, b, big) { // effondrement en trou noir : éclair, onde de choc, puis une lente dérive dans la dernière direction de l'étoile
   const D = L._dyn, p = L.planets[i];
   (D.bh = D.bh || {})[i] = true;
+  const m0 = D.m[i] ?? bodyMass(p); D.m[i] = m0 * 2; (D.bhg = D.bhg || {})[i] = { m0, t0: wt }; // sa gravité double d'un coup… puis ne cesse de croître
+  bhGrow(i, 0);
   const st = freeBody(i), sp = hyp(st.vx, st.vy), a = sp > 0.5 ? Math.atan2(st.vy, st.vx) : Math.random() * Math.PI * 2;
   (D.bhv = D.bhv || {})[i] = [Math.cos(a) * 5, Math.sin(a) * 5]; st.vx = D.bhv[i][0]; st.vy = D.bhv[i][1];
   const now = performance.now();
@@ -2574,13 +2622,21 @@ function collapseBH(i, b, big) { // effondrement en trou noir : éclair, onde de
 }
 // deux étoiles qui se touchent : elles se mettent à tourner l'une autour de l'autre (autour de leur centre de masse), de plus en plus
 // vite et de plus en plus près, en échangeant de la matière ; puis fusion énorme (l'étoile enfle et tremble) et, d'un coup, trou noir
-const BIN_T = 4.5, MERGE_T = 1.4;
+const BIN_T = 6.5, MERGE_T = 2.4;
+// trou noir : zones de décomposition et d'aspiration bien plus larges que lui, et une gravité qui grandit sans cesse : rien n'en
+// réchappe, tout finit aspiré, de plus en plus fort
+function bhGrow(i, dt) {
+  const D = L._dyn, g = D.bhg && D.bhg[i]; if (!g || D.gone[i]) return;
+  const f = Math.min(3, 1 + (wt - g.t0) / 15);
+  D.m[i] = Math.min(g.m0 * 6, (D.m[i] ?? g.m0) * (1 + 0.04 * dt));
+  (D.zk = D.zk || {})[i] = { az: 6.5 + 1.5 * (f - 1), dz: 22 * f }; // en rayons du trou noir : aspiration au bord de sa lentille, décomposition bien au-delà
+}
 function startBinary(a, b) {
   const D = L._dyn, ma = a.m || 1, mb = b.m || 1, M = ma + mb;
   freeBody(a.i); freeBody(b.i);
   const dx = b.x - a.x, dy = b.y - a.y, d = hyp(dx, dy) || 1, rvx = b.vx - a.vx, rvy = b.vy - a.vy, vt = (-rvx * dy + rvy * dx) / d;
   D.bin = { a: a.i, b: b.i, ma, mb, cx: (a.x * ma + b.x * mb) / M, cy: (a.y * ma + b.y * mb) / M, vx: (a.vx * ma + b.vx * mb) / M * 0.3, vy: (a.vy * ma + b.vy * mb) / M * 0.3,
-    ang: Math.atan2(dy, dx), sep0: Math.max(d, (a.r + b.r) * 0.9), dir: Math.abs(vt) > 1 ? Math.sign(vt) : (starSpin(visP(a.i), a.i) < 0 ? -1 : 1), w0: Math.max(1.1, Math.abs(vt) / d), t: 0 };
+    ang: Math.atan2(dy, dx), sep0: Math.max(d, (a.r + b.r) * 0.9), dir: Math.abs(vt) > 1 ? Math.sign(vt) : (starSpin(visP(a.i), a.i) < 0 ? -1 : 1), w0: Math.min(0.8, Math.max(0.15, Math.abs(vt) / d)), t: 0 };
   const now = performance.now();
   flashes.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, r: (a.r + b.r) * 1.2, t0: now, rgb: '255,240,210', dur: 700 });
 }
@@ -2591,8 +2647,10 @@ function binaryStep(dt) {
     m.t += dt; const e = Math.min(1, m.t / MERGE_T), i = m.s, p = L.planets[i];
     if (D.st[i]) { const st = D.st[i]; st.x += st.vx * (wt - st.t); st.y += st.vy * (wt - st.t); st.t = wt; st.vx = m.vx; st.vy = m.vy; } // presque immobile, au centre de masse
     (D.sk = D.sk || {})[i] = m.k0 * (1 + 0.7 * Math.sin(e * Math.PI / 2)); (D.cond = D.cond || {})[i] = 0.25 + 0.75 * e;
+    (D.zk = D.zk || {})[i] = { az: 1.6 + 2.4 * e, dz: 3 + 5 * e }; // la boue lumineuse aspire de plus en plus loin
+    m.e = e;
     D.rmax[i] = p.r * D.sk[i] * (D.gr && D.gr[i] || 1);
-    if (Math.random() < dt * 8) flashes.push({ x: Bt[i].x, y: Bt[i].y, r: D.rmax[i] * (1.6 + Math.random()), t0: performance.now(), rgb: '255,250,235', dur: 380 });
+    if (Math.random() < dt * 2.5) flashes.push({ x: Bt[i].x, y: Bt[i].y, r: D.rmax[i] * (1.6 + Math.random()), t0: performance.now(), rgb: '255,250,235', dur: 380 });
     shed({ x: Bt[i].x + (Math.random() - 0.5) * 2, y: Bt[i].y + (Math.random() - 0.5) * 2, r: D.rmax[i] * 0.98, i, vx: Bt[i].vx, vy: Bt[i].vy }, Bt[i], Math.floor(90 * dt + Math.random()), '255,236,200', true);
     if (e >= 1) { delete D.merge; delete D.cond[i]; D.sk[i] = 0.38; D.rmax[i] = p.r * 0.38 * (D.gr && D.gr[i] || 1); collapseBH(i, snapshot(L, wt)[i], 1.8); }
     return;
@@ -2601,8 +2659,8 @@ function binaryStep(dt) {
   const A = Bt[q.a], B2 = Bt[q.b];
   if (!A || !B2 || A.gone || B2.gone) { delete D.bin; return; }
   q.t += dt; const e = Math.min(1, q.t / BIN_T), M = q.ma + q.mb;
-  const sep = q.sep0 * Math.pow(1 - 0.72 * e, 0.8); // elles se rapprochent de plus en plus vite
-  q.ang += q.dir * Math.min(12, q.w0 * Math.pow(q.sep0 / sep, 1.5) * (1 + 2 * e)) * dt; // et tournent de plus en plus vite
+  const sepF = Math.min(q.sep0 * 0.36, (A.r + B2.r) * 0.45), sep = sepF + (q.sep0 - sepF) * Math.pow(1 - e, 0.8); // elles se rapprochent de plus en plus vite
+  q.ang += q.dir * (q.w0 + (11 - q.w0) * e * e * e) * dt; // et tournent de plus en plus vite : lentement d'abord, puis très vite
   q.cx += q.vx * dt; q.cy += q.vy * dt;
   const ux = Math.cos(q.ang), uy = Math.sin(q.ang);
   for (const [i, o, f] of [[q.a, -1, q.mb / M], [q.b, 1, q.ma / M]]) {
@@ -2615,7 +2673,8 @@ function binaryStep(dt) {
   const light = q.ma <= q.mb ? A : B2, heavy = light === A ? B2 : A;
   shed(light, heavy, Math.floor((200 + 500 * e) * dt + Math.random()), starRGB(L.planets[light.i]).join(','), e > 0.5);
   shed(heavy, light, Math.floor((80 + 250 * e) * dt + Math.random()), starRGB(L.planets[heavy.i]).join(','), false);
-  (D.sk = D.sk || {})[light.i] = 1 - 0.25 * e; D.rmax[light.i] = L.planets[light.i].r * D.sk[light.i] * (D.gr && D.gr[light.i] || 1); // la plus légère maigrit
+  (D.sk = D.sk || {})[light.i] = 1 - 0.3 * e; D.rmax[light.i] = L.planets[light.i].r * D.sk[light.i] * (D.gr && D.gr[light.i] || 1); // la plus légère maigrit (sans perdre sa masse)
+  D.sk[heavy.i] = 1 - 0.12 * e; D.rmax[heavy.i] = L.planets[heavy.i].r * D.sk[heavy.i] * (D.gr && D.gr[heavy.i] || 1); // l'autre se défait aussi
   if (e >= 1) { // fusion
     const now = performance.now(), x = (A.x + B2.x) / 2, y = (A.y + B2.y) / 2;
     flashes.push({ x, y, r: (A.r + B2.r) * 4, t0: now, rgb: '255,248,230', dur: 1500 });
@@ -2655,12 +2714,35 @@ function tidalStrip(dt, Bt) {
   for (const S of Bt) {
     if (!S.star || S.gone) continue;
     const R0 = S.r, dz = zoneOf(L, S.i, 'dz') * R0, az = Math.min(zoneOf(L, S.i, 'az') * R0, dz || Infinity) || 0; // zones : elles grandissent avec l'étoile
+    for (const o of Bt) { // une autre étoile dans ses zones
+      if (!o.star || o.gone || o.i === S.i || (D.eat && D.eat[o.i]) || o.bh) continue;
+      const d = hyp(S.x - o.x, S.y - o.y), azo = zoneOf(L, o.i, 'az') * o.r;
+      const busy = (D.bin && [D.bin.a, D.bin.b].some(k => k === S.i || k === o.i)) || (D.merge && (D.merge.s === S.i || D.merge.s === o.i));
+      if (S.bh) continue; // un trou noir traite une étoile comme n'importe quel astre (plus bas)
+      if (busy) continue;
+      if (!D.bin && !D.merge && ((az && azo && d < az + azo) || (az && d - o.r < az) || (azo && d - S.r < azo))) { startBinary(S, o); continue; } // leurs zones d'aspiration se touchent : la danse commence
+      if (dz && d - o.r < dz && S.m >= o.m) { // dans la zone de décomposition d'une étoile plus lourde : elle s'effiloche vers elle, sans perdre ni masse ni gravité
+        const u = Math.min(1, (dz - (d - o.r)) / Math.max(1, dz - S.r));
+        if (!D.h[o.i]) dynBody(o.i);
+        const pr = L.planets[o.i], A0 = Math.PI * pr.r * pr.r; D.zl = D.zl || {}; const lost = D.zl[o.i] || 0;
+        if (lost < 0.1 * A0) { const h = D.h[o.i]; let a0 = 0; for (const r of h) a0 += r * r;
+          stripSide(o.i, stripAng(S, o, Math.atan2(S.y - o.y, S.x - o.x)), (2 + 14 * u) * dt, o.r * (0.3 + 0.25 * u), S, 0);
+          let a1 = 0; for (const r of h) a1 += r * r; D.zl[o.i] = lost + (a0 - a1) * Math.PI / PROF_N; }
+        else zoneDust(o, S, u, dt);
+      }
+    }
     for (const o of Bt) {
-      if (o.gone || o.star || o.i === S.i || (D.eat && D.eat[o.i])) continue; // déjà dévoré : eatStep s'en charge
+      if (o.gone || o.bh || (o.star && !S.bh) || o.i === S.i || (D.eat && D.eat[o.i])) continue; // déjà dévoré : eatStep s'en charge
+      // un trou noir est une étoile minuscule : il décompose et aspire tout ce qui l'approche, une étoile comprise, exactement de la même façon
+      const mv = movable(o.i) || S.bh;
       const dx = S.x - o.x, dy = S.y - o.y, d = hyp(dx, dy), a = Math.atan2(dy, dx), p = L.planets[o.i];
+      if (S.bh && dz && d - o.r < dz) { // sa gravité est telle que, dans sa zone, rien ne tient plus en place : tout tombe vers lui
+        if (!D.st[o.i]) { freeChildren(o.i); freeBody(o.i); }
+        if (o.star) { const st = D.st[o.i], g = S.m / Math.max(d * d, S.r * S.r); st.vx += dx / d * g * dt; st.vy += dy / d * g * dt; } // une étoile aussi
+      }
       // astre en fusion (boule de lave) : liquide, il se vide dans le canal de l'étoile dès qu'il l'approche, jusqu'au bout
       const cap = Math.max(S.r * 3.2, dz);
-      if (magmaK(o.i) && heatOf(o.i) >= 0.5 && movable(o.i) && d - o.r < cap) {
+      if (!o.star && magmaK(o.i) && heatOf(o.i) >= 0.5 && movable(o.i) && d - o.r < cap) {
         if (!D.h[o.i]) dynBody(o.i);
         ringRelease(o.i, o.x + dx / d * o.r * 2, o.y + dy / d * o.r * 2, 8); beltRelease(o.i, o.x + dx / d * o.r * 2, o.y + dy / d * o.r * 2);
         const u = Math.min(1, (cap - (d - o.r)) / Math.max(1, cap - S.r));
@@ -2671,31 +2753,49 @@ function tidalStrip(dt, Bt) {
       }
       if (!dz && !az) continue;
       if (az && d - o.r < az) { // aspiration (dès que son bord y entre) : il glisse très lentement vers l'étoile et se défait entièrement
-        if (!movable(o.i)) continue;
-        const st = D.st[o.i] || freeBody(o.i); st.vx += dx / d * 3 * dt; st.vy += dy / d * 3 * dt; (D.asp = D.asp || {})[o.i] = S.i; // sa chute est bridée (voir stepDyn)
+        if (!mv) continue;
+        const st = D.st[o.i] || freeBody(o.i), pull = 3; st.vx += dx / d * pull * dt; st.vy += dy / d * pull * dt; (D.asp = D.asp || {})[o.i] = S.i; // sa chute est bridée (voir stepDyn)
         D.heat = D.heat || {}; if (!D.heat[o.i]) D.heat[o.i] = { lx: dx / d * o.r, ly: dy / d * o.r, t0: wt };
         const u = Math.min(1, (az - (d - o.r)) / Math.max(1, az - S.r)), rate = (10 + 60 * u) * dt;
         stripSide(o.i, stripAng(S, o, a), rate, o.r * 0.55, S); stripSide(o.i, a + Math.PI, rate * 0.3, o.r * 0.35, S);
+        if (S.bh) ovalize(o.i, a, dt);
         const h = D.h[o.i]; let ar = 0; for (const r of h) ar += r * r;
         if (ar < 0.3 * PROF_N * p.r * p.r) startEat(o.i, S, false); // il n'en reste qu'un tiers : l'étoile le dévore jusqu'au bout
         continue;
       }
-      if (dz && d - o.r < dz) { // décomposition : la surface tournée vers l'étoile s'effrite (10 % au plus)
-        if (!movable(o.i)) continue;
+      if (dz && d - o.r < dz) { // décomposition : la surface tournée vers l'étoile s'effrite (10 % au plus ; sans limite pour un trou noir)
+        if (!mv) continue;
         if (!D.h[o.i]) dynBody(o.i);
         ringRelease(o.i, o.x + dx / d * o.r * 2, o.y + dy / d * o.r * 2, 8); beltRelease(o.i, o.x + dx / d * o.r * 2, o.y + dy / d * o.r * 2);
         const u = Math.min(1, (dz - (d - o.r)) / Math.max(1, dz - (az || S.r))), A0 = Math.PI * p.r * p.r;
         D.zl = D.zl || {}; const lost = D.zl[o.i] || 0;
         if (lost < 0.1 * A0) {
           const h = D.h[o.i]; let a0 = 0; for (const r of h) a0 += r * r;
-          stripSide(o.i, stripAng(S, o, a), (2 + 14 * u) * dt, o.r * (0.3 + 0.25 * u), S);
+          stripSide(o.i, stripAng(S, o, a), (2 + 14 * u) * dt, o.r * (0.3 + 0.25 * u), S, o.star ? 0 : undefined);
+          if (S.bh) ovalize(o.i, a, dt);
           let a1 = 0; for (const r of h) a1 += r * r; D.zl[o.i] = lost + (a0 - a1) * Math.PI / PROF_N;
-        } else zoneDust(o, S, u, dt); // il ne rapetisse plus : seule la spirale de poussière continue
+        } else { zoneDust(o, S, u, dt); if (S.bh) ovalize(o.i, a, dt); } // il ne rapetisse plus : seule la spirale de poussière continue
       }
     }
   }
 }
 // poussière de surface qui continue de s'échapper vers l'étoile (sans rien retirer à l'astre)
+// près d'un trou noir, un astre qui se défait garde une forme d'œuf : la matière qui reste se répartit en ovale, un peu étiré vers
+// le trou noir (la marée), au lieu de laisser une planète entamée « en camembert » ; la surface (donc la matière) est conservée
+function ovalize(i, a, dt) {
+  const D = L._dyn, h = D.h[i]; if (!h) return;
+  let s2 = 0, km = 0; for (let j = 0; j < h.length; j++) { s2 += h[j] * h[j]; if (h[j] > h[km]) km = j; }
+  const n = h.length, R = Math.sqrt(s2 / n), dth = 2 * Math.PI / n;
+  // sa pointe : le sommet le plus éloigné du centre (des deux bouts de l'œuf, celui qui est le plus près de viser le trou noir)
+  const wrap = v => Math.atan2(Math.sin(v), Math.cos(v)), k2 = (km + n / 2) % n;
+  const tip = h[k2] > h[km] * 0.97 && Math.abs(wrap(k2 * dth - a)) < Math.abs(wrap(km * dth - a)) ? k2 : km, ax = tip * dth;
+  const e = 0.12, nrm = 1 / Math.sqrt(1 + e * e / 2), rc = D.rc[i] || 0, k = Math.min(1, 3 * dt);
+  for (let j = 0; j < n; j++) { const t = Math.max(rc, R * (1 + e * Math.cos(2 * (j * dth - ax))) * nrm); h[j] += (t - h[j]) * k; } // l'ovale suit sa propre forme
+  D.rmax[i] = Math.max(rc, ...h);
+  // rotation lente : l'astre pivote pour que sa pointe se tourne vers le centre du trou noir
+  const err = wrap(a - (ax + (D.rot && D.rot[i] !== undefined ? D.rot[i] - (D.rotN[i] || 0) * dth : 0)));
+  (D.bhTurn = D.bhTurn || {})[i] = { v: h[tip] > R * 1.03 ? Math.max(-0.5, Math.min(0.5, err * 0.6)) : 0, t: wt }; // n'agit que tant qu'il le décompose
+}
 function zoneDust(o, S, u, dt) {
   const n = Math.min(Math.max(0, TIDE_MAX - tideCount), Math.floor((6 + 40 * u) * dt + Math.random()));
   const ux = S.x - o.x, uy = S.y - o.y, ul = hyp(ux, uy) || 1;
@@ -2711,13 +2811,14 @@ function zoneDust(o, S, u, dt) {
 // retombent. Une étoile plus légère subit le même sort (elle rapetisse en s'effilochant).
 function startEat(i, S, fast) {
   const D = L._dyn, p = L.planets[i];
+  if (S.bh) fast = false; // un trou noir engloutit lentement
   if (D.gone[i] || i === S.i || (D.eat && D.eat[i])) return;
   freeChildren(i); freeBody(i);
-  { const b0 = bodyNow(i); beltRelease(i, b0.x + (S.x - b0.x) * 0.5, b0.y + (S.y - b0.y) * 0.5); if (!p.star) { dynBody(i); ringRelease(i, b0.x + (S.x - b0.x) * 0.5, b0.y + (S.y - b0.y) * 0.5, 10); } }
-  const h = D.h[i]; let ar = 0; if (h && !p.star) for (const r of h) ar += r * r;
+  { const b0 = bodyNow(i); beltRelease(i, b0.x + (S.x - b0.x) * 0.5, b0.y + (S.y - b0.y) * 0.5); if (!p.star || S.bh) dynBody(i); if (!p.star) { ringRelease(i, b0.x + (S.x - b0.x) * 0.5, b0.y + (S.y - b0.y) * 0.5, 10); } }
+  const h = D.h[i]; let ar = 0; if (h && (!p.star || S.bh)) for (const r of h) ar += r * r;
   (D.eat = D.eat || {})[i] = { s: S.i, fast, t0: wt, a0: Math.max(1, ar), m0: D.m[i] ?? bodyMass(p) };
   D.heat = D.heat || {}; if (!D.heat[i]) D.heat[i] = { lx: 0, ly: 0, t0: wt - 5 };
-  flashes.push({ x: S.x + (bodyNow(i).x - S.x) * S.r / Math.max(1, hyp(bodyNow(i).x - S.x, bodyNow(i).y - S.y)), y: S.y + (bodyNow(i).y - S.y) * S.r / Math.max(1, hyp(bodyNow(i).x - S.x, bodyNow(i).y - S.y)), r: 20 + p.r * (fast ? 1.2 : 0.6), t0: performance.now(), rgb: '255,225,170', dur: fast ? 700 : 500 });
+  if (!S.bh) flashes.push({ x: S.x + (bodyNow(i).x - S.x) * S.r / Math.max(1, hyp(bodyNow(i).x - S.x, bodyNow(i).y - S.y)), y: S.y + (bodyNow(i).y - S.y) * S.r / Math.max(1, hyp(bodyNow(i).x - S.x, bodyNow(i).y - S.y)), r: 20 + p.r * (fast ? 1.2 : 0.6), t0: performance.now(), rgb: '255,225,170', dur: fast ? 700 : 500 });
 }
 function eatStep(dt) {
   const D = L._dyn; if (!D.eat) return;
@@ -2727,7 +2828,7 @@ function eatStep(dt) {
     if (D.gone[i]) { delete D.eat[k]; continue; }
     let S = Bt[e.s]; if (S && S.gone) { e.s = aliasOf(L, e.s); S = Bt[e.s]; } if (!S || S.gone) { delete D.eat[k]; continue; }
     const b = Bt[i], dx = S.x - b.x, dy = S.y - b.y, d = hyp(dx, dy) || 1, a = Math.atan2(dy, dx), aim = { ...S, fast: e.fast };
-    if (p.star) { // étoile légère : elle rapetisse, sa matière file en spirale
+    if (p.star && !S.bh) { // étoile légère : elle rapetisse, sa matière file en spirale
       const sk = D.sk && D.sk[i] !== undefined ? D.sk[i] : 1, nk = sk - (e.fast ? 0.35 : 0.16) * dt;
       if (nk < 0.2) { finishEat(i, S); continue; }
       (D.sk = D.sk || {})[i] = nk; D.rmax[i] = p.r * nk * (D.gr && D.gr[i] || 1);
@@ -2738,6 +2839,7 @@ function eatStep(dt) {
     const R = Math.max(...D.h[i]), rate = (e.fast ? 2 : 1) * (3 + 0.12 * p.r) * dt; // la face tournée vers l'étoile s'effiloche (marée)
     stripSide(i, stripAng(S, b, a), rate, R * 0.6, aim, 0);
     eatOverlap(i, b, S, e.fast); // ce qui entre dans l'étoile est arraché à sa surface et part en spirale
+    if (S.bh) ovalize(i, a, dt);
     if (hyp(b.x - S.x, b.y - S.y) < S.r - R * 0.2) { finishEat(i, S); continue; } // il a entièrement plongé
     if (Math.random() < dt * (e.fast ? 10 : 5)) { // de temps en temps, un morceau entier se détache
       const aa = a + (Math.random() - 0.5) * 1.2, sr = surfR(b, Math.cos(aa), Math.sin(aa)), lx = Math.cos(aa) * sr * 0.9, ly = Math.sin(aa) * sr * 0.9, sg = starSpin(visP(S.i), S.i) < 0 ? -1 : 1, kt = (e.fast ? 35 : 15) + Math.random() * 20;
@@ -2847,10 +2949,10 @@ function auraPull(q) { // seule l'étoile l'attire (attraction appuyée pour que
 function finishEat(i, S) {
   const D = L._dyn, p = L.planets[i], b = snapshot(L, wt)[i];
   shed(b, S, p.star ? 60 : 24, p.star ? starRGB(p).join(',') : quantRGB(bodyColor(i)), false);
-  const m0 = D.m[S.i] ?? bodyMass(L.planets[S.i]), mb = (D.eat[i] && D.eat[i].m0) || bodyMass(p);
+  const m0 = D.m[S.i] ?? bodyMass(L.planets[S.i]), mb = (D.eat && D.eat[i] && D.eat[i].m0) || bodyMass(p);
   starFeed(S.i, 0.015 + 0.1 * Math.min(1, mb / m0)); // un astre avalé : l'étoile grossit
   releaseBelt(i, bodyNow(i)); // ce qui restait de sa ceinture part d'un coup (plus rien ne la tient)
-  D.gone[i] = true; D.alias[i] = S.i; delete D.st[i]; delete D.eat[i];
+  D.gone[i] = true; D.alias[i] = S.i; delete D.st[i]; if (D.eat) delete D.eat[i]; if (D.asp) delete D.asp[i];
   (D.ramp = D.ramp || []).push({ i: S.i, from: m0, to: m0 * (1 + 0.04 * Math.min(1, mb / m0)), t0: wt, dur: 4 }); // l'étoile s'alourdit à peine (au plus +4 %)
   if (mb >= 0.03 * m0 && !(D.bh && D.bh[S.i])) (D.heavy = D.heavy || {})[S.i] = true; // un gros astre avalé : les autres étoiles se mettent à dériver vers elle
   if (p.star && !(D.bh && D.bh[S.i])) (D.bhAt = D.bhAt || {})[S.i] = wt + 4; // elle a avalé une étoile : elle va s'effondrer en trou noir
@@ -2976,7 +3078,7 @@ function lavaStep(i, dt) {
 }
 // choc sur une surface en fusion : la lave est repoussée en bourrelets de part et d'autre (vagues)
 function lavaKick(i, cut) {
-  const D = L._dyn; if (!magmaK(i) || heatOf(i) < 0.3) return;
+  const D = L._dyn; if (L.planets[i].star || !magmaK(i) || heatOf(i) < 0.3) return;
   (D.lava = D.lava || {})[i] = 1; const hv = (D.hv = D.hv || {})[i] || (D.hv[i] = new Array(PROF_N).fill(0));
   for (const [k, nh, old] of cut) for (const dk of [-5, -4, -3, -2, 2, 3, 4, 5]) hv[(k + dk + PROF_N) % PROF_N] += Math.min(4, (old - nh) * 2) * (dk < 0 ? -dk : dk) / 5;
 }
@@ -3035,18 +3137,34 @@ function drawCoast(pr, live) {
     const qd = Math.max(0, Math.min(1, 1 - hyp(x - ship.x, y - ship.y) / 350)); // et de plus en plus vert en approchant (rouge au-delà de 350 m)
     q = Math.min(qs, qa) * qd;
   }
-  // zone d'arrivée : un rond posé à plat sur le sol (vu un peu de biais, donc ovale, aligné sur la surface), du rouge au vert
+  // croix d'arrivée, qui se change peu à peu en rond posé à plat sur le sol quand le vaisseau en est proche, l'arrière tourné
+  // vers l'astre, et sans glisser trop vite par rapport à son sol (sinon, la croix reste : invitation à se stabiliser)
   const hue = Math.round(q * 125), P = pr.hit.p != null && B && B[pr.hit.p];
-  const ta = P && !P.star ? Math.atan2(y - P.y, x - P.x) + Math.PI / 2 : 0, ry = P && !P.star ? k * 0.38 : k;
-  ctx.save(); ctx.translate(x, y); ctx.rotate(ta);
-  const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, k * 1.3);
-  gr.addColorStop(0, `hsla(${hue},85%,55%,0.5)`); gr.addColorStop(1, `hsla(${hue},85%,55%,0)`);
-  ctx.scale(1, ry / k); ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, k * 1.3, 0, Math.PI * 2); ctx.fill(); ctx.restore();
-  ctx.save(); ctx.translate(x, y); ctx.rotate(ta);
-  ctx.strokeStyle = `hsl(${hue},85%,52%)`; ctx.lineWidth = 2 / scale;
-  ctx.beginPath(); ctx.ellipse(0, 0, k, ry, 0, 0, Math.PI * 2); ctx.stroke();
-  ctx.lineWidth = 1.2 / scale; ctx.beginPath(); ctx.ellipse(0, 0, k * 0.45, ry * 0.45, 0, 0, Math.PI * 2); ctx.stroke();
-  ctx.restore();
+  let m = 0;
+  if (live && P && !P.star) {
+    const dx = ship.x - P.x, dy = ship.y - P.y, d = hyp(dx, dy) || 1, w = P.w || 0;
+    const near = Math.max(0, Math.min(1, 1 - (hyp(x - ship.x, y - ship.y) - 60) / 240));
+    const face = Math.cos(ship.ang) * dx / d + Math.sin(ship.ang) * dy / d, rear = Math.max(0, Math.min(1, (face - 0.7) / 0.25));
+    const vt = Math.abs((ship.vx - (P.vx - w * dy)) * -dy / d + (ship.vy - (P.vy + w * dx)) * dx / d), slow = Math.max(0, Math.min(1, (35 - vt) / 15));
+    m = near * rear * slow;
+  }
+  ctx.strokeStyle = `hsl(${hue},85%,52%)`;
+  if (m < 0.98) { // la croix (elle s'efface et se resserre à mesure que le rond apparaît)
+    const kk = 7 / scale * (1 - 0.5 * m);
+    ctx.globalAlpha = 1 - m; ctx.lineWidth = 2 / scale;
+    ctx.beginPath(); ctx.moveTo(x - kk, y - kk); ctx.lineTo(x + kk, y + kk); ctx.moveTo(x + kk, y - kk); ctx.lineTo(x - kk, y + kk); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  if (m > 0.02) { // le rond posé sur le sol (vu un peu de biais : ovale aligné sur la surface)
+    const ta = Math.atan2(y - P.y, x - P.x) + Math.PI / 2, kk = k * (0.5 + 0.5 * m), ry = kk * 0.38;
+    ctx.save(); ctx.globalAlpha = m; ctx.translate(x, y); ctx.rotate(ta);
+    ctx.save(); ctx.scale(1, 0.38); const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, kk * 1.3);
+    gr.addColorStop(0, `hsla(${hue},85%,55%,0.5)`); gr.addColorStop(1, `hsla(${hue},85%,55%,0)`);
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, kk * 1.3, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+    ctx.lineWidth = 2 / scale; ctx.beginPath(); ctx.ellipse(0, 0, kk, ry, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 1.2 / scale; ctx.beginPath(); ctx.ellipse(0, 0, kk * 0.45, ry * 0.45, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.restore();
+  }
 }
 
 function label(text, x, y) {
@@ -3228,7 +3346,7 @@ function homeLight(hl) {
     for (const b of B) {
       if (!shines(b)) continue;
       const X = ox + b.x * scale - px, Y = oy + b.y * scale - py, d = Math.hypot(X, Y) || 1, w = starWeight(b) / Math.max(1, d / 700);
-      sx += X / d * w; sy += Y / d * w; ws += w; starRGB(L.planets[b.i]).forEach((v, j) => rgb[j] += v * w);
+      sx += X / d * w; sy += Y / d * w; ws += w; liveRGB(b.i).forEach((v, j) => rgb[j] += v * w);
     }
     if (ws > 0) {
       f = homeFade; const n = Math.hypot(sx, sy) || 1, ex = dx * (1 - f) + sx / n * f, ey = dy * (1 - f) + sy / n * f, m = Math.hypot(ex, ey) || 1;
@@ -3879,7 +3997,9 @@ function frame(now) {
   moveWrecks(fdt); moveBigBlobs(fdt); moveFlyRocks(fdt);
   const starsHere = !!(B && B.some(b => b.star && !b.gone)); // une étoile : les débris qui l'approchent seront happés
   if (starsHere && screen === 'game') auraEmit(fdt);
+  const holes = B ? B.filter(b => b.bh && !b.gone) : []; // rien ne reste visible dans un trou noir
   for (const q of particles) {
+    if (holes.length && holes.some(h => (q.x - h.x) ** 2 + (q.y - h.y) ** 2 < h.r * h.r * 1.1)) { q.life = 0; q.dead = true; continue; }
     if (q.wait > 0) { q.wait -= fdt; continue; } // pixel encore accroché à l'épave : il part quand l'onde de choc l'atteint
     if (!q.grav && !q.rgb && B && screen === 'game') { // gaz du réacteur : il s'écrase sur l'astre et file le long de sa surface (décollage, atterrissage)
       for (const b of B) {
