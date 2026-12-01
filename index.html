@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 159; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 182; // à garder égal au numéro de CACHE dans sw.js
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
@@ -635,10 +635,40 @@ function drawBody0(Bs, b) {
       }
     }
     if (hd) { // incandescence : le front part du point d'impact et gagne tout l'astre, la face de nuit comprise
-      const Rf = Math.max(0.1, (wt - hd.t0) * p.r * 0.5), fl = 0.9 + 0.1 * Math.sin(performance.now() / 240 + b.i), ix = x + hd.lx, iy = y + hd.ly;
+      const Rf = Math.max(0.1, Math.min(hd.full ? Infinity : p.r * (0.2 + 1.2 * heatCap(b.i)), (wt - hd.t0) * p.r * 0.5)), fl = 0.9 + 0.1 * Math.sin(performance.now() / 240 + b.i);
+      let ix = x + hd.lx, iy = y + hd.ly;
+      if (!hd.full && D.h[b.i]) { // le point chaud suit le fond du cratère (là où la roche est à vif), pas la surface d'avant le choc
+        const hh = D.h[b.i], l0 = hyp(hd.lx, hd.ly) || 1, ka = Math.round((((Math.atan2(hd.ly, hd.lx) - profOff) / (2 * Math.PI)) % 1 + 1) % 1 * PROF_N) % PROF_N;
+        const rS = Math.min(l0, ...[-2, -1, 0, 1, 2].map(o => hh[(ka + o + PROF_N) % PROF_N])); ix = x + hd.lx / l0 * rS; iy = y + hd.ly / l0 * rS;
+      }
       const g = ctx.createRadialGradient(ix, iy, 0, ix, iy, Rf), soft = Math.min(0.95, Math.max(0, 1 - p.r * 0.35 / Rf));
       g.addColorStop(0, `rgba(255,${150 * fl | 0},50,${0.78 * fl})`); g.addColorStop(soft, `rgba(240,${95 * fl | 0},25,${0.7 * fl})`); g.addColorStop(1, 'rgba(200,60,20,0)');
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, Math.max(p.r, D.rmax[b.i] || 0) + 1, 0, Math.PI * 2); ctx.fill();
+      if (hd.cut && !hd.full) { // morceau cassé encore solide : la face coupée rougeoie (elle a chauffé), du bord brûlant vers l'intérieur
+        const [cx, cy] = hd.cut, hh = D.h[b.i], ka = Math.round(((Math.atan2(cy, cx) / (Math.PI * 2)) % 1 + 1) % 1 * PROF_N) % PROF_N;
+        const e = hh ? Math.min(...[-2, -1, 0, 1, 2].map(o => hh[(ka + o + PROF_N) % PROF_N])) : p.r * 0.5, d = p.r * 0.55;
+        const fx = x + cx * e, fy = y + cy * e, cg = ctx.createLinearGradient(fx, fy, fx - cx * d, fy - cy * d);
+        cg.addColorStop(0, `rgba(255,${120 * fl | 0},40,${0.9 * fl})`); cg.addColorStop(0.18, `rgba(230,${70 * fl | 0},20,${0.6 * fl})`);
+        cg.addColorStop(0.55, 'rgba(160,30,10,0.22)'); cg.addColorStop(1, 'rgba(120,20,5,0)');
+        ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(x, y, Math.max(p.r, D.rmax[b.i] || 0) + 1, 0, Math.PI * 2); ctx.fill();
+      }
+      if (!hd.full) { // zone d'impact encore locale : une large rougeur gagne cette partie de l'astre, et le magma bout au fond du cratère
+        const age = Math.max(0, wt - hd.t0), Rw = p.r * 1.35 * Math.min(1, 0.25 + age / 1.5), wg = ctx.createRadialGradient(ix, iy, 0, ix, iy, Rw);
+        wg.addColorStop(0, `rgba(215,55,25,${0.6 * fl})`); wg.addColorStop(0.4, 'rgba(185,42,22,0.45)'); wg.addColorStop(0.72, 'rgba(150,32,18,0.2)'); wg.addColorStop(1, 'rgba(120,25,15,0)');
+        ctx.fillStyle = wg; ctx.beginPath(); ctx.arc(x, y, Math.max(p.r, D.rmax[b.i] || 0) + 1, 0, Math.PI * 2); ctx.fill();
+        const Rb = Math.max(p.r * 0.32, Rf), il = hyp(hd.lx, hd.ly) || 1, ux = hd.lx / il, uy = hd.ly / il, hs = v => { const q = Math.sin(v * 91.7 + b.i * 13.3) * 43758.5; return q - Math.floor(q); };
+        const bk = Math.max(0, 1 - (performance.now() - (touchT[b.i] ?? -1e9)) / 450); // elles ne bouillonnent que tant que l'astre percutant est là, puis s'effacent vite
+        if (bk > 0) for (let n = 0; n < 16; n++) { // bulles de magma : elles gonflent, crèvent (un anneau clair), puis une autre naît ailleurs dans la zone
+          const P = 0.7 + 0.6 * hs(n), z = tt / P + hs(n + 50), c = Math.floor(z), u = z - c;
+          const ang = (hs(n * 7 + c * 3.1) - 0.5) * 2.4, dist = (0.15 + 0.7 * hs(n * 11 + c * 1.7)) * Rb * 0.8, ca = Math.cos(ang), sa = Math.sin(ang);
+          const bx = ix - (ux * ca - uy * sa) * dist, by = iy - (ux * sa + uy * ca) * dist, rmax = Rb * (0.12 + 0.14 * hs(n * 5 + c)); // vers l'intérieur, autour du point d'impact
+          if (u < 0.82) {
+            const r = rmax * Math.pow(u / 0.82, 0.6) * (0.4 + 0.6 * bk), bg = ctx.createRadialGradient(bx - r * 0.3, by - r * 0.3, 0, bx, by, r);
+            bg.addColorStop(0, 'rgba(255,235,160,0.95)'); bg.addColorStop(0.55, 'rgba(255,160,60,0.9)'); bg.addColorStop(1, 'rgba(150,40,12,0.85)');
+            ctx.globalAlpha = bk; ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(bx, by, r, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+          } else { const v = (u - 0.82) / 0.18; ctx.strokeStyle = `rgba(255,210,120,${0.8 * (1 - v) * bk})`; ctx.lineWidth = Math.max(0.6, rmax * 0.25 * (1 - v)); ctx.beginPath(); ctx.arc(bx, by, rmax * (1 + 0.8 * v), 0, Math.PI * 2); ctx.stroke(); } // elle crève
+        }
+      }
       if (lava > 0.02) { // coulées : des veines claires glissent sur la lave
         ctx.lineCap = 'round';
         for (let n = 0; n < 7; n++) {
@@ -680,16 +710,18 @@ function drawBody0(Bs, b) {
     if (hp) { // fond des cratères : croûte sombre, magma rougeoyant (planètes), noyau à nu
       const rc = D.rc[b.i], rm = p.r * magmaK(b.i);
       for (let k = 0; k < PROF_N; k++) {
-        const h0 = hp[k], h1 = hp[(k + 1) % PROF_N], H = D.h[b.i]; if (Math.min(H[k], H[(k + 1) % PROF_N]) > p.r - 0.6) continue; // vrai relief (sans l'ondulation)
+        const h0 = hp[k], h1 = hp[(k + 1) % PROF_N], H = D.h[b.i];
         const a0 = k / PROF_N * Math.PI * 2 + profOff, a1 = (k + 1) / PROF_N * Math.PI * 2 + profOff, hm = (h0 + h1) / 2;
         const seg = (w, c) => { ctx.strokeStyle = c; ctx.lineWidth = w / scale; ctx.beginPath(); ctx.moveTo(x + Math.cos(a0) * h0, y + Math.sin(a0) * h0); ctx.lineTo(x + Math.cos(a1) * h1, y + Math.sin(a1) * h1); ctx.stroke(); };
-        if (hm <= rc + 0.4) continue; // noyau : déjà dessiné
-        if (rm && hm < rm) { // magma à nu : il rougeoie et palpite
+        const deep = Math.min(H[k], H[(k + 1) % PROF_N]) <= p.r - 0.6 && hm > rc + 0.4, open = deep && rm && hm < rm; // vrai relief (sans l'ondulation)
+        const sc = D.scar && D.scar[b.i], sa = sc ? Math.max(0, 1 - (wt - Math.max(sc[k], sc[(k + 1) % PROF_N])) / SCAR_TIME) : 0;
+        if (!deep) continue;
+        if (open) { // magma à nu : il rougeoie et palpite
           const fl = 0.75 + 0.25 * Math.sin(performance.now() / 180 + k * 1.7);
           ctx.globalCompositeOperation = 'lighter'; seg(12, `rgba(255,80,10,${0.18 * fl})`); seg(6, `rgba(255,120,30,${0.35 * fl})`); ctx.globalCompositeOperation = 'source-over';
           seg(2.5, `rgba(255,${190 + 40 * fl | 0},110,1)`);
         }
-        else seg(1.6, 'rgba(25,20,16,0.6)');
+        else if (sa <= 0.02) seg(1.6, 'rgba(25,20,16,0.6)');
       }
     }
   } else if (hp) ctx.restore();
@@ -972,7 +1004,7 @@ function loadLevel(i, obj) {
   if (!L.time) L.time = 60;
   wt = 0; launched = false; B = snapshot(L, 0);
   ship = startState(L); assist = null; stabT = 0; assistMsgT = -1e9;
-  fuel = L.fuel; flashes = []; particles = []; tideCount = 0; wrecks = []; bigBlobs = []; delete L._dyn; texCache.clear(); touches.clear(); idleT = 0; waitLight = null; view = { z: 1, px: 0, py: 0 }; pinch = null; gamePtrs.clear(); endTap = null; endHide = false; endVis = 1;
+  fuel = L.fuel; flashes = []; particles = []; sparks = []; shocks = []; contactGlow = {}; touchT = {}; tideCount = 0; wrecks = []; bigBlobs = []; delete L._dyn; texCache.clear(); touches.clear(); idleT = 0; waitLight = null; view = { z: 1, px: 0, py: 0 }; pinch = null; gamePtrs.clear(); endTap = null; endHide = false; endVis = 1;
   mission = missionInit(); departed = false; elapsed = 0; result = null;
   selPlanet = -1; taps = []; plan = null; showHelp = false; helpRes = null;
   auto = null; simFlight = false; curTh = null; tip = null; predHit = -1; ringHoles = {}; beltGone = {}; flyRocks = [];
@@ -1609,7 +1641,7 @@ function tick() {
   if (shadowNow) th = null; // dans l'ombre : commandes coupées
   curTh = th;
   if (th && !departed) depart();
-  if (th) launched = true; // le chrono et les lunes démarrent au premier jet
+  if (th && !launched) { launched = true; launchCheck(); } // le chrono et les lunes démarrent au premier jet ; un niveau instable dès sa conception passe en gravité totale
   if (th && th.p > 0 && (!assist || assist.ph === 'out')) { if (byPlayer) turnG(ship, th, DT); else turn(ship, th, DT); } // stabilisé : le vaisseau ne pivote plus, il se déplace // le pilote auto garde la rotation du solveur
   // redressement automatique (réglage du vaisseau) : en vol, sans poussée du joueur ni pilote auto ; consomme du gaz
   // stabilisé : vol stationnaire sans gaz, calé sur le sol qui tourne, jusqu'au premier appui ; ensuite gravité et poussée font le reste
@@ -1703,7 +1735,7 @@ function tick() {
     const p = visP(b.i);
     if (hasRings(p) && !(L._dyn && L._dyn.ringFree && L._dyn.ringFree[b.i]) && inRings(p, b.x, b.y, ship.x, ship.y)) breakRings(p, b.i, b.x, b.y);
   }
-  shipWear(DT); assistTick(landed);
+  shipWear(DT); shipOnGround = landed; assistTick(landed);
   missionTick(L, B, mission, ship, DT, landedOn);
   if (mission.done) { win(); return; }
   if (landed && (fuel <= 0 || shadowNow) && Math.hypot(ship.vx, ship.vy) < 2) {
@@ -1727,7 +1759,7 @@ function stabPredict() {
   if (!assist.hold) return null;
   if (assist.frozen) { // en vol stationnaire : la zone d'arrivée juste en dessous
     const b = B[assist.b], a = Math.atan2(ship.y - b.y, ship.x - b.x), ux = Math.cos(a), uy = Math.sin(a), R = surfR(b, ux, uy);
-    return { path: [[ship.x, ship.y]], hit: { x: b.x + ux * R, y: b.y + uy * R, t: 1, p: b.i, v: 0, da: 0 } };
+    return { path: [[ship.x, ship.y]], hit: { x: b.x + ux * (R + HULL_R), y: b.y + uy * (R + HULL_R), t: 0, p: b.i, v: 0, da: 0 } }; // (au bout de la trajectoire : là où sera le vaisseau posé)
   }
   const q = assist.hold, th = curTh && curTh.p > 0 ? curTh : null, b0 = B[assist.b], a0 = q.phi + (b0.w || 0) * wt;
   const tr = th ? th.x * Math.cos(a0) + th.y * Math.sin(a0) : 0, tt = th ? -th.x * Math.sin(a0) + th.y * Math.cos(a0) : 0, f = th ? THRUST * th.p : 0;
@@ -1758,6 +1790,7 @@ function freeCoast(path, x, y, vx, vy, t0, dt0) { // prolonge la trajectoire pr�
   }
   return { path, hit: null };
 }
+let shipOnGround = false; // le vaisseau touche le sol (posé)
 function assistTick(landed) {
   const input = touches.size > 0 || keys.size > 0;
   const recAuto = recMode && recMode.auto; // enregistrement d'une solution (« gaz illimité ») : pas d'aide, le rejeu doit rester identique
@@ -1793,6 +1826,7 @@ function stableOver(best, bd) { // presque immobile par rapport au sol d'un astr
   return ok;
 }
 // la lumière reviendra-t-elle sur le vaisseau posé ? (astres en mouvement, sur les 2 prochaines minutes)
+let sparks = [], shocks = [], contactGlow = {}, touchT = {}; // touchT : dernier instant où chaque astre frottait contre un autre // choc entre astres : gerbes incandescentes, ondes de choc dans la roche, lueur de la zone de contact
 let waitLight = null, redressFx = { sg: 1, t: -1e9 }, flashes = []; // flashes : éclair bref au point d'impact
 function lightReturns() {
   if (!hasMoons(L)) return false;
@@ -1928,10 +1962,11 @@ function boom(pi = -1, why = '') {
     wrecks.push({ x: cx, y: cy, vx: bd.vx + tvx * 0.8 + nx * kick + ex / el * spread, vy: bd.vy + tvy * 0.8 + ny * kick + ey / el * spread, ang: 0,
       w: vt / lever * (0.3 + Math.random() * 0.3) + (Math.random() - 0.5) * (1.6 + (rest.length > 1 ? 2 : 0)), pix, rc, sz });
   }
+  if (pi >= 0 && !star && why !== 'belt') goNbody(); // le vaisseau s'écrase sur un astre : le niveau devient instable
   if (pi >= 0 && !star && why !== 'belt' && movable(pi)) { // astre détachable : le choc creuse un cratère
     const b = B[pi], spd = hyp(ship.vx - b.vx, ship.vy - b.vy);
     // élan transmis à un petit astre (rayon ≤ SMALL_R) : la part du vaisseau qui s'est écrasée ; un grand astre est trop lourd pour bouger
-    if (L.planets[pi].r <= SMALL_R) pushBody(pi, ix, iy, ship.vx, ship.vy, SHIP_IMPACT_M * (rest.length ? hit.length / pts.length : 1)); // toujours déviée : d'autant plus que le vaisseau s'est pulvérisé et allait vite
+    pushBody(pi, ix, iy, ship.vx, ship.vy, SHIP_IMPACT_M * (rest.length ? hit.length / pts.length : 1)); // l'élan transmis dépend de la masse de l'astre (toujours un peu déviée) : d'autant plus que le vaisseau s'est pulvérisé et allait vite
     if (heatOf(pi) >= 0.5) spawnBigBlobs(pi, ix, iy, nx, ny, spd); // astre en fusion : le magma s'en arrache
     dig(pi, Math.atan2(ny, nx), Math.min(L.planets[pi].r * 0.35, 1.5 + spd * 0.06), 6 + spd * 0.08, ship.vx, ship.vy, spd);
   }
@@ -1962,12 +1997,21 @@ function knockBelt(x, y, vx, vy) {
 // Structure : lune = croûte en morceaux + noyau dur ; planète = croûte + couche de magma (part en bulles) + noyau dur.
 // Deux astres qui se touchent s'écrasent l'un contre l'autre (la croûte vole en éclats) ; quand les noyaux se rencontrent,
 // ils fusionnent lentement en un noyau plus gros, au centre de masse, avec la gravité des deux.
-const SHIP_IMPACT_M = 6000;   // « masse » du vaisseau pour l'élan transmis (une petite lune peut être chassée de son orbite)
+const SHIP_IMPACT_M = 400;    // masse du vaisseau pour l'élan transmis (réaliste : il ne pousse vraiment qu'un tout petit astre, et il faut qu'il aille vite)
 const SMALL_R = 60;          // rayon max d'un « petit » astre, que le vaisseau peut pousser (la structure, elle, dépend du type : lune ou planète)
 const MERGE_TIME = 5;         // secondes de fusion de deux noyaux
 // structure « lune » (croûte + gros noyau dur, sans magma) ou « planète » (croûte fine, magma, petit noyau) : réglable par astre (p.core), sinon selon le type
 const isMoonBody = i => { const p = L.planets[i]; if (p.core) return p.core === 'roc'; return p.type === 'lune' || (!!p.orbit && !L.planets[p.orbit.p].star); };
-const coreK = i => isMoonBody(i) ? 0.55 : 0.1, magmaK = i => isMoonBody(i) ? 0 : 0.9; // rayons relatifs : noyau, haut du magma (planète : croûte fine, magma épais, petit noyau)
+// taille du noyau (p.coreR) et épaisseur de la croûte d'une magmatique (p.crust), réglables dans l'éditeur ; sinon selon la structure
+const coreK = i => { const p = L.planets[i]; return p.coreR ?? (isMoonBody(i) ? 0.55 : 0.1); };
+const magmaK = i => isMoonBody(i) ? 0 : Math.max(coreK(i), 1 - (L.planets[i].crust ?? 0.1)); // rayons relatifs : noyau, haut du magma (planète : croûte fine, magma épais, petit noyau)
+// part de la croûte arrachée (0 → 1) : au-delà de la moitié, la fusion gagne toute la planète ; avant, seule la zone touchée rougeoie
+function crustLoss(i) {
+  const D = L._dyn, h = D && D.h[i], p = L.planets[i]; if (!h) return 0;
+  const R = p.r, inner = Math.max(D.rc[i] || 0, R * (magmaK(i) || coreK(i))), A0 = R * R - inner * inner; if (A0 <= 0) return 1;
+  let lost = 0; for (const r of h) lost += R * R - Math.max(inner * inner, Math.min(r * r, R * R));
+  return lost / PROF_N / A0;
+}
 function dynBody(i) {
   if (!L._dyn) L._dyn = newDyn();
   const D = L._dyn, p = L.planets[i];
@@ -1977,11 +2021,17 @@ function dynBody(i) {
 const bodyNow = i => snapshot(L, wt)[i];
 function freeBody(i) { // l'astre quitte son orbite : il garde sa vitesse du moment
   const D = dynBody(i);
+  if (!D.nbody && launched && !homeBg && !D.st[i]) { goNbody(); if (D.st[i]) return D.st[i]; } // un astre qui décroche rend le niveau instable : tout se met à bouger
   if (!D.st[i]) { const b = bodyNow(i); D.st[i] = { x: b.x, y: b.y, vx: b.vx, vy: b.vy, t: wt }; }
   const st = D.st[i]; if (st.t !== wt) { st.x += st.vx * (wt - st.t); st.y += st.vy * (wt - st.t); st.t = wt; }
   return st;
 }
-const movable = i => { const p = L.planets[i]; return !!p && !p.star && !!p.loose && !(L._dyn && L._dyn.gone[i]); };
+const movable = i => { const p = L.planets[i]; return !!p && !p.star && (!!p.loose || !!(L._dyn && L._dyn.nbody)) && !(L._dyn && L._dyn.gone[i]); };
+// Le niveau devient instable (un astre décroche, un choc, un vaisseau écrasé, ou un niveau conçu instable) : dès lors, tout se met
+// à bouger et chaque astre ressent la gravité de tous les autres (planètes, lunes, étoiles), sans limite de zone. Les lunes suivent
+// leur astre avec leur vitesse du moment : si celui-ci bouge, leur orbite se déforme et devient autre chose.
+function goNbody() { if (!L._dyn) L._dyn = newDyn(); const D = L._dyn; if (D.nbody) return; D.nbody = true; L.planets.forEach((p, i) => { if (!D.gone[i]) freeBody(i); }); }
+function launchCheck() { if (L.planets.length < 2 || stabilityOf(L).ok) return; goNbody(); }
 // élan transmis à l'astre i par un impact au point (cx, cy) d'un corps de masse mi et de vitesse (ivx, ivy)
 function pushBody(i, cx, cy, ivx, ivy, mi) {
   if (!movable(i)) return;
@@ -2034,8 +2084,11 @@ function carve(i, cx, cy, R, ivx, ivy, power) {
 }
 // la matière arrachée part en éclats (pixels de la croûte, morceaux entiers lors des gros chocs) et, sous la croûte d'une planète,
 // en bulles de magma ; nombre de pixels proportionnel à la surface arrachée (~700 au plus par coup, pixels plus gros au-delà)
+const SCAR_TIME = 240; // durée (s) pendant laquelle une cicatrice de magma reste brûlante
 function debris(i, cut, ivx, ivy, power, aim) {
   if (!cut.length) return 0;
+  { const D0 = L._dyn, rm0 = L.planets[i].r * magmaK(i); // la croûte est percée jusqu'au magma : on garde la trace de la cicatrice
+    if (rm0 && !L.planets[i].star) for (const [k, nh, old] of cut) if (nh < rm0 || nh < L.planets[i].r - 1.5 || old - nh > 1.5) { /* croûte entamée : le magma affleure */ const sc = (D0.scar = D0.scar || {})[i] || (D0.scar[i] = new Array(PROF_N).fill(-1e9)); sc[k] = wt; } }
   lavaKick(i, cut);
   const D = L._dyn, h = D.h[i], p = L.planets[i], b = bodyNow(i), rm = p.r * magmaK(i), dth = 2 * Math.PI / PROF_N;
   massOf(i); // la matière arrachée n'appartient plus à l'astre : sa masse (et sa gravité) diminue d'autant
@@ -2091,7 +2144,7 @@ const UNSTABLE_K = 0.03, UNSTABLE_M = 0.25; // écart de gravité qui fait décr
 // (le vaisseau, lui, ressent toujours la gravité de tous)
 const zonesOf = Bs => Bs.map((q, i) => q.gone || !q.m ? 0 : influence(Bs, i).soi);
 function destabilize(t) {
-  const D = L._dyn;
+  const D = L._dyn; if (D.nbody) return; // déjà tout en mouvement
   if (!D.plan) D.plan = { planets: L.planets.filter(p => !p.frag).map(p => ({ ...p })), belts: L.belts }; // le niveau tel que conçu
   const Bt = snapshot(L, t), Bp = snapshot(D.plan, t);
   // seuls les astres assez lourds (≥ 25 % de sa masse) comptent : une lune ne fait pas décrocher sa planète par sa seule gravité
@@ -2112,25 +2165,26 @@ function stepDyn(dt) {
   if (D.bhg) for (const k in D.bhg) bhGrow(+k, dt);
   if (L.belts) beltWatch(snapshot(L, wt));
   eatStep(dt); starGrowStep(dt); beltReleaseStep();
+  if (D.heat) for (const k in D.heat) { const hd = D.heat[k]; if (!hd.full && !D.gone[k] && crustLoss(+k) - (hd.l0 || 0) >= 0.5 * (1 - (hd.l0 || 0))) { hd.full = true; hd.t0 = Math.min(hd.t0, wt - 0.9); } } // plus de la moitié de la croûte arrachée : la fusion gagne toute la planète
   const ids = Object.keys(D.st).map(Number).filter(i => !D.gone[i]);
   if (ids.length) {
     const n = SUB, h = dt / n;
     for (let s = 0; s < n; s++) {
       const t = wt + s * h, Bt = snapshot(L, t);
-      const zone = zonesOf(Bt), acc = ids.map(i => { const q = Bt[i]; let ax = 0, ay = 0; for (const o of Bt) { if (o.i === i || o.gone || !o.m) continue; const dx = o.x - q.x, dy = o.y - q.y, d2 = dx * dx + dy * dy; if (d2 < 1 || d2 > zone[o.i] * zone[o.i]) continue; /* hors de sa zone de gravité : il n'attire pas */ const Rs = q.r + o.r, g = d2 < Rs * Rs ? o.m / (Rs * Rs * Rs) : o.m / (d2 * Math.sqrt(d2)); /* l'un dans l'autre : attraction douce, qui décroît vers le centre (pas d'emballement ni d'enroulement) */ ax += g * dx; ay += g * dy; } return [ax, ay]; });
-      ids.forEach((i, k) => { const st = D.st[i]; st.x += st.vx * (t - st.t); st.y += st.vy * (t - st.t); st.t = t; if (L.planets[i].star) return; st.vx += acc[k][0] * h; st.vy += acc[k][1] * h; }); // les étoiles ne subissent pas la gravité // un trou noir garde sa lente dérive
+      const zone = D.nbody ? null : zonesOf(Bt), acc = ids.map(i => { const q = Bt[i]; let ax = 0, ay = 0; for (const o of Bt) { if (o.i === i || o.gone || !o.m) continue; const dx = o.x - q.x, dy = o.y - q.y, d2 = dx * dx + dy * dy; if (d2 < 1 || (zone && d2 > zone[o.i] * zone[o.i])) continue; /* hors de sa zone de gravité : il n'attire pas */ const Rs = q.r + o.r, g = d2 < Rs * Rs ? o.m / (Rs * Rs * Rs) : o.m / (d2 * Math.sqrt(d2)); /* l'un dans l'autre : attraction douce, qui décroît vers le centre (pas d'emballement ni d'enroulement) */ ax += g * dx; ay += g * dy; } return [ax, ay]; });
+      ids.forEach((i, k) => { const st = D.st[i]; st.x += st.vx * (t - st.t); st.y += st.vy * (t - st.t); st.t = t; if (L.planets[i].star && !D.nbody) return; st.vx += acc[k][0] * h; st.vy += acc[k][1] * h; }); // les étoiles ne subissent pas la gravité // un trou noir garde sa lente dérive
     }
     for (const i of ids) { const st = D.st[i]; st.x += st.vx * (wt + dt - st.t); st.y += st.vy * (wt + dt - st.t); st.t = wt + dt; }
-    if (D.bh) for (const i of ids) if (D.bh[i]) { const v = (D.bhv || {})[i] || [0, 0]; D.st[i].vx = v[0]; D.st[i].vy = v[1]; } // trou noir : lente dérive, insensible à la gravité
-    if (D.eat) for (const i of ids) { const e = D.eat[i]; if (!e) continue; const S = snapshot(L, wt)[e.s]; if (!S || S.gone) continue; // dévoré : il s'enfonce lentement dans l'étoile, en tournant avec elle
+    if (D.bh && !D.nbody) for (const i of ids) if (D.bh[i]) { const v = (D.bhv || {})[i] || [0, 0]; D.st[i].vx = v[0]; D.st[i].vy = v[1]; } // trou noir : lente dérive, insensible à la gravité
+    if (D.eat) for (const i of ids) { const e = D.eat[i]; if (!e || e.saw) continue; const S = snapshot(L, wt)[e.s]; if (!S || S.gone) continue; // dévoré : il s'enfonce lentement dans l'étoile, en tournant avec elle
       const st = D.st[i], dx = st.x - S.x, dy = st.y - S.y, d = hyp(dx, dy) || 1, ux = dx / d, uy = dy / d, rvx = st.vx - S.vx, rvy = st.vy - S.vy, sg = starSpin(visP(e.s), e.s) < 0 ? -1 : 1;
       const k = Math.min(1, (e.fast ? 1.2 : 2.5) * dt), vr = (rvx * ux + rvy * uy) * (1 - k) + (-(8 + 0.1 * L.planets[i].r)) * k, vt = (-rvx * uy + rvy * ux) * (1 - k) + sg * 8 * k;
       st.vx = S.vx + ux * vr - uy * vt; st.vy = S.vy + uy * vr + ux * vt; }
-    if (D.asp) for (const i of ids) { if (D.eat && D.eat[i]) continue; const S = D.asp[i] !== undefined ? snapshot(L, wt)[D.asp[i]] : null; if (!S || S.gone) continue; // zone d'aspiration : il glisse lentement vers l'étoile (chute bridée), en tournant
+    if (D.asp) for (const i of ids) { if ((D.eat && D.eat[i]) || (D.saw && D.saw[i])) continue; const S = D.asp[i] !== undefined ? snapshot(L, wt)[D.asp[i]] : null; if (!S || S.gone) continue; // zone d'aspiration : il glisse lentement vers l'étoile (chute bridée), en tournant
       const st = D.st[i], dx = st.x - S.x, dy = st.y - S.y, d = hyp(dx, dy) || 1, ux = dx / d, uy = dy / d, rvx = st.vx - S.vx, rvy = st.vy - S.vy;
       const vr = Math.max(-9, Math.min(0, rvx * ux + rvy * uy)), vt = (-rvx * uy + rvy * ux) * (1 - Math.min(1, 0.3 * dt));
       st.vx = S.vx + ux * vr - uy * vt; st.vy = S.vy + uy * vr + ux * vt; }
-    if (D.drift) for (const i of ids) { const H = D.drift[i] !== undefined && !D.gone[D.drift[i]] ? snapshot(L, wt)[D.drift[i]] : null; if (!H || (D.bh && D.bh[i])) continue; // étoile attirée, très très lentement, par une étoile alourdie
+    if (D.drift && !D.nbody) for (const i of ids) { const H = D.drift[i] !== undefined && !D.gone[D.drift[i]] ? snapshot(L, wt)[D.drift[i]] : null; if (!H || (D.bh && D.bh[i])) continue; // étoile attirée, très très lentement, par une étoile alourdie
       const st = D.st[i], dx = H.x - st.x, dy = H.y - st.y, d = hyp(dx, dy) || 1; st.vx += dx / d * 0.25 * dt; st.vy += dy / d * 0.25 * dt; const v = hyp(st.vx, st.vy); if (v > 3) { st.vx *= 3 / v; st.vy *= 3 / v; } }
   }
   L.planets.forEach((p0, i) => { const p = visP(i); // rotation dans le plan de l'écran : le profil (cratères, lave) tourne avec l'astre, secteur par secteur
@@ -2139,10 +2193,20 @@ function stepDyn(dt) {
     D.rot = D.rot || {}; D.rotN = D.rotN || {};
     if (D.rot[i] === undefined) { D.rot[i] = (p.spin || 0) * wt; D.rotN[i] = Math.round(D.rot[i] / (2 * Math.PI / PROF_N)); } // reprend l'angle déjà parcouru
     D.rot[i] += ((p.spin || 0) + tw) * dt;
+    const hd = D.heat && D.heat[i]; if (hd) { // la lueur incandescente (point d'impact, face coupée) tourne avec l'astre
+      const da = ((p.spin || 0) + tw) * dt, c0 = Math.cos(da), s0 = Math.sin(da), lx = hd.lx || 0, ly = hd.ly || 0;
+      hd.lx = lx * c0 - ly * s0; hd.ly = lx * s0 + ly * c0;
+      if (hd.cut) { const [cx, cy] = hd.cut; hd.cut = [cx * c0 - cy * s0, cx * s0 + cy * c0]; }
+    }
     const n = Math.round(D.rot[i] / (2 * Math.PI / PROF_N)), h = D.h[i], hv = D.hv && D.hv[i];
     let c = D.rotN[i] || 0;
-    if (h) { while (c < n) { h.unshift(h.pop()); if (hv) hv.unshift(hv.pop()); c++; } while (c > n) { h.push(h.shift()); if (hv) hv.push(hv.shift()); c--; } }
+    const hn = D.hin && D.hin[i], hsc = D.scar && D.scar[i];
+    if (h) { while (c < n) { h.unshift(h.pop()); if (hv) hv.unshift(hv.pop()); if (hn) hn.unshift(hn.pop()); if (hsc) hsc.unshift(hsc.pop()); c++; } while (c > n) { h.push(h.shift()); if (hv) hv.push(hv.shift()); if (hn) hn.push(hn.shift()); if (hsc) hsc.push(hsc.shift()); c--; } }
     D.rotN[i] = n;
+  });
+  L.planets.forEach((p, i) => { // surface déformée : la cicatrice brûlante y reste longtemps, même une fois refermée
+    const h = D.h[i]; if (!h || D.gone[i] || p.star || p.frag || !magmaK(i)) return;
+    const sc = (D.scar = D.scar || {})[i] || (D.scar[i] = new Array(PROF_N).fill(-1e9)); for (let k = 0; k < PROF_N; k++) if (h[k] < p.r - 1) sc[k] = wt;
   });
   collideBodies(wt + dt, dt);
   { const Bt = snapshot(L, wt + dt); beltSweep(Bt); tidalStrip(dt, Bt);
@@ -2190,7 +2254,124 @@ function stepDyn(dt) {
 // part de l'astre déjà incandescente (0 → 1) : le front de chaleur part du point d'impact et traverse l'astre en ~4 s
 function heatOf(i) {
   const D = L._dyn, hd = D && D.heat && D.heat[i]; if (!hd) return 0;
-  const r = L.planets[i].r; return Math.min(1, Math.max(0, (wt - hd.t0) * r * 0.5) / (2 * r));
+  const r = L.planets[i].r, v = Math.min(1, Math.max(0, (wt - hd.t0) * r * 0.5) / (2 * r));
+  return hd.full ? v : Math.min(heatCap(i), v); // croûte encore tenue : la fusion reste locale (d'autant plus que la croûte est épaisse)
+}
+const heatCap = i => Math.max(0.08, Math.min(0.3, 0.34 - 0.5 * (L.planets[i].crust ?? 0.1)));
+// effets du contact entre deux astres (purement visuels, n'influent pas sur la physique) :
+// aux deux bords de la zone de contact, la roche fondue gicle en gerbes incandescentes, rejetée vers l'extérieur et vers l'arrière
+// de l'impacteur, puis retombe sous la gravité ; la zone de contact elle-même rougeoie à blanc tant que les astres frottent
+function contactFx(a, b, sa, sb, d, nx, ny, rv, dt) {
+  if (homeBg && screen !== 'home') return;
+  const x0 = Math.max(0, Math.min(sa, (d * d + sa * sa - sb * sb) / (2 * d))), hc = Math.sqrt(Math.max(0, sa * sa - x0 * x0)), tx = -ny, ty = nx;
+  const mx = a.x + nx * x0, my = a.y + ny * x0, [T, I] = a.r >= b.r ? [a, b] : [b, a]; // T : l'astre percuté (le plus gros), I : l'impacteur
+  touchT[a.i] = touchT[b.i] = performance.now();
+  const key = a.i + ':' + b.i, g = contactGlow[key] || (contactGlow[key] = { s: 0 }), hot = Math.min(1, 0.25 + rv / 120);
+  Object.assign(g, { ia: a.i, ib: b.i, x: mx, y: my, r: Math.max(hc, Math.min(a.r, b.r) * 0.35), ax: tx, ay: ty, t: performance.now(), s: Math.max(g.s * 0.9, hot) });
+  if (sparks.length > 1400 || rv < 6) return;
+  const ivx = I.vx - T.vx, ivy = I.vy - T.vy, il = hyp(ivx, ivy) || 1;
+  for (const sg of [1, -1]) {
+    const px = mx + tx * hc * sg, py = my + ty * hc * sg, rx = px - T.x, ry = py - T.y, rl = hyp(rx, ry) || 1;
+    let n = rv * dt * (0.3 + Math.min(I.r, T.r) / 90); n = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0);
+    for (let k = 0; k < n; k++) {
+      // direction : hors de l'astre percuté, écartée de l'axe du choc, un peu rejetée à l'opposé de l'impacteur
+      let ux = rx / rl + tx * sg * 0.7 - ivx / il * 0.3, uy = ry / rl + ty * sg * 0.7 - ivy / il * 0.3; const ul = hyp(ux, uy) || 1;
+      const sp = (rv * 1.1 + 55) * (0.45 + Math.random() * 0.9), j = (Math.random() - 0.5) * 0.4, c = Math.cos(j), s0 = Math.sin(j);
+      const dx = (ux * c - uy * s0) / ul, dy = (ux * s0 + uy * c) / ul;
+      pushSpark({ x: px + (Math.random() - 0.5) * 3, y: py + (Math.random() - 0.5) * 3, vx: T.vx + dx * sp, vy: T.vy + dy * sp, age: 0, life: 0.7 + Math.random() * 1.4, sz: (0.6 + Math.random() * 1.1) * Math.min(1.4, Math.max(0.6, Math.min(I.r, T.r) / 35)) }, dx, dy);
+    }
+  }
+}
+const inBody = (x, y) => B && B.some(o => { if (o.gone) return false; const dx = x - o.x, dy = y - o.y; return dx * dx + dy * dy < (o.star || !o.h ? o.r * o.r : surfR(o, dx, dy) ** 2); });
+function pushSpark(q, dx, dy) { // la gerbe naît à l'air libre : on la fait sortir de la roche le long de sa course
+  for (let k = 0; k < 40 && inBody(q.x, q.y); k++) { q.x += dx * 1.5; q.y += dy * 1.5; }
+  if (!inBody(q.x, q.y)) sparks.push(q);
+}
+function moveSparks(fdt) {
+  const D = L._dyn; // cratère encore brûlant : des braises et des flammèches continuent de s'en échapper quelques secondes
+  if (D && D.heat && B && sparks.length < 1400) for (const k in D.heat) {
+    const hd = D.heat[k], o = B[k], age = wt - hd.t0; if (!o || o.gone || hd.full || age < 0 || age > 4) continue;
+    const ll = hyp(hd.lx, hd.ly) || 1, ux = hd.lx / ll, uy = hd.ly / ll, r = o.h ? surfR(o, ux, uy) : o.r;
+    let n = 30 * (1 - age / 4) * fdt * Math.min(1.5, o.r / 60); n = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0);
+    for (let j = 0; j < n; j++) {
+      const a = (Math.random() - 0.5) * 1.1, c = Math.cos(a), s0 = Math.sin(a), dx = ux * c - uy * s0, dy = ux * s0 + uy * c, sp = 18 + Math.random() * 45, px = -uy * (Math.random() - 0.5) * r * 0.5, py = ux * (Math.random() - 0.5) * r * 0.5;
+      pushSpark({ x: o.x + ux * r + px, y: o.y + uy * r + py, vx: o.vx + dx * sp, vy: o.vy + dy * sp, age: 0, life: 0.5 + Math.random() * 0.9, sz: 0.5 + Math.random() * 0.8 }, dx, dy);
+    }
+  }
+  if (!sparks.length) return;
+  for (const q of sparks) {
+    q.age += fdt; if (q.age > q.life || !B) { q.dead = true; continue; }
+    const [ax, ay] = gravity(B, q.x, q.y); q.vx += ax * fdt; q.vy += ay * fdt; q.x += q.vx * fdt; q.y += q.vy * fdt;
+    if (inBody(q.x, q.y)) q.dead = true; // retombée (ou rattrapée par un astre) : elle s'éteint au sol
+  }
+  sparks = sparks.filter(q => !q.dead);
+}
+// cicatrices brûlantes : là où la surface a été déformée par un choc, du magma lumineux affleure et scintille, longtemps
+// (dessinées par-dessus la poussière retombée, pour rester visibles)
+function drawScars() {
+  const D = L._dyn; if (!D || !D.scar || !B) return;
+  const now = performance.now();
+  ctx.save(); ctx.lineCap = 'round';
+  for (const k0 in D.scar) {
+    const i = +k0, o = B[i], sc = D.scar[i], H = D.h[i], p = L.planets[i]; if (!o || o.gone || !H || D.gone[i]) continue;
+    const rt = D.rot && D.rot[i], off = rt ? rt - (D.rotN[i] || 0) * 2 * Math.PI / PROF_N : 0;
+    for (let k = 0; k < PROF_N; k++) {
+      const k1 = (k + 1) % PROF_N, sa = Math.max(0, 1 - (wt - Math.max(sc[k], sc[k1])) / SCAR_TIME); if (sa <= 0.02) continue;
+      const a0 = k / PROF_N * Math.PI * 2 + off, a1 = (k + 1) / PROF_N * Math.PI * 2 + off, h0 = H[k] - 0.6, h1 = H[k1] - 0.6;
+      const x0 = o.x + Math.cos(a0) * h0, y0 = o.y + Math.sin(a0) * h0, x1 = o.x + Math.cos(a1) * h1, y1 = o.y + Math.sin(a1) * h1;
+      const fl = 0.7 + 0.3 * Math.sin(now / 170 + k * 1.7), tw = Math.max(0, Math.sin(now / 95 + k * 2.3) * Math.sin(now / 260 + k * 0.9));
+      const seg = (w, c) => { ctx.strokeStyle = c; ctx.lineWidth = w / scale; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); };
+      ctx.globalCompositeOperation = 'lighter'; seg(11, `rgba(255,80,10,${0.18 * fl * sa})`); seg(5.5, `rgba(255,125,35,${0.35 * fl * sa})`); ctx.globalCompositeOperation = 'source-over';
+      seg(2.3, `rgba(255,${165 + 70 * tw | 0},${80 + 80 * tw | 0},${(0.6 + 0.4 * tw) * Math.min(1, sa * 1.5)})`);
+      if (tw > 0.75) { ctx.fillStyle = `rgba(255,245,200,${(tw - 0.75) * 4 * sa})`; ctx.beginPath(); ctx.arc((x0 + x1) / 2, (y0 + y1) / 2, 1.6 / scale, 0, Math.PI * 2); ctx.fill(); } // étincelle
+    }
+  }
+  ctx.restore();
+}
+function drawImpactFx() { // après les astres : ondes de choc (dans la roche), lueur du contact, gerbes
+  const now = performance.now();
+  if (shocks.length) {
+    shocks = shocks.filter(w => now - w.t0 < 2600);
+    for (const w of shocks) {
+      const o = B[w.i], el = (now - w.t0) / 1000; if (!o || o.gone || el < 0 || !o.h) continue;
+      const R = el * w.v, al = w.str * Math.max(0, 1 - R / (2.1 * o.r)) * Math.min(1, el * 8); if (al <= 0.01) continue;
+      ctx.save(); profOff = 0; profPath(o.x, o.y, o.h); ctx.clip();
+      const cx = o.x + w.lx, cy = o.y + w.ly;
+      ctx.strokeStyle = `rgba(255,255,255,${0.75 * al})`; ctx.lineWidth = Math.max(1.2, o.r * 0.035) / scale * Math.min(1, scale * 2);
+      ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke(); // le front
+      ctx.strokeStyle = `rgba(255,240,220,${0.22 * al})`; ctx.lineWidth *= 3.5; ctx.beginPath(); ctx.arc(cx, cy, Math.max(0, R - ctx.lineWidth * 0.4), 0, Math.PI * 2); ctx.stroke(); // la roche comprimée juste derrière
+      ctx.restore();
+    }
+  }
+  for (const k in contactGlow) { // frontière des deux astres : une bande jaune orangé de roche fondue de part et d'autre, pas de coupure nette
+    const g = contactGlow[k], al = g.s * Math.max(0, 1 - (now - g.t) / 900), A = B[g.ia], C = B[g.ib]; if (al <= 0.01 || !A || !C || A.gone || C.gone || !A.h || !C.h) continue;
+    const W = Math.min(A.r, C.r) * 0.5;
+    for (const [P, Q] of [[A, C], [C, A]]) {
+      ctx.save(); profOff = 0; profPath(P.x, P.y, P.h); ctx.clip(); ctx.lineJoin = 'round';
+      for (const [w, a2, c] of [[1, 0.2, '230,90,30'], [0.65, 0.3, '255,140,45'], [0.38, 0.45, '255,190,85'], [0.16, 0.7, '255,235,165']]) {
+        ctx.strokeStyle = `rgba(${c},${a2 * al})`; ctx.lineWidth = W * w; profPath(Q.x, Q.y, Q.h); ctx.stroke();
+      }
+      ctx.restore();
+    }
+  }
+  ctx.save(); ctx.globalCompositeOperation = 'lighter';
+  for (const k in contactGlow) {
+    const g = contactGlow[k], al = g.s * Math.max(0, 1 - (now - g.t) / 900); if (al <= 0.01) { delete contactGlow[k]; continue; }
+    const fl = 0.85 + 0.15 * Math.sin(now / 37 + g.x);
+    ctx.save(); ctx.translate(g.x, g.y); ctx.rotate(Math.atan2(g.ay, g.ax)); ctx.scale(1, 0.38); // lueur étirée le long de la zone de contact
+    const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, g.r * 1.35);
+    gr.addColorStop(0, `rgba(255,250,225,${0.95 * al * fl})`); gr.addColorStop(0.35, `rgba(255,200,110,${0.7 * al * fl})`); gr.addColorStop(0.7, `rgba(255,120,40,${0.3 * al})`); gr.addColorStop(1, 'rgba(255,80,20,0)');
+    ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(0, 0, g.r * 1.35, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  }
+  if (sparks.length) {
+    ctx.lineCap = 'round';
+    for (const q of sparks) {
+      const u = q.age / q.life, c = u < 0.25 ? '255,245,200' : u < 0.55 ? '255,195,90' : '255,120,45', al = Math.min(1, (1 - u) * 1.6), w = q.sz / scale;
+      ctx.fillStyle = `rgba(${c},${0.05 * al})`; ctx.beginPath(); ctx.arc(q.x, q.y, w * 2.4, 0, Math.PI * 2); ctx.fill(); // halo
+      ctx.strokeStyle = `rgba(${c},${0.8 * al})`; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(q.x - q.vx * 0.035, q.y - q.vy * 0.035); ctx.lineTo(q.x, q.y); ctx.stroke(); // traînée dans le sens de la course
+    }
+  }
+  ctx.restore();
 }
 function collideBodies(t, dt) {
   const D = L._dyn, Bt = snapshot(L, t);
@@ -2208,7 +2389,7 @@ function collideBodies(t, dt) {
     }
     if (a.star || b.star) { // un astre tombé dans une étoile s'y défait
       const [S, P] = a.star ? [a, b] : [b, a];
-      if (d < S.r + surfR(P, S.x - P.x, S.y - P.y)) startEat(P.i, S, hyp(P.vx - S.vx, P.vy - S.vy) > 1.7 * Math.sqrt(S.m / d) + 30); // au contact : l'étoile commence à le dévorer
+      if (d < S.r + surfR(P, S.x - P.x, S.y - P.y)) startEat(P.i, S, hyp(P.vx - S.vx, P.vy - S.vy) > sawSpeed(S, d) || !!(D.saw && D.saw[P.i] !== undefined)); // au contact : l'étoile commence à le dévorer (vite : comme une scie)
       continue;
     }
     const sa = surfR(a, dx, dy), sb = surfR(b, -dx, -dy), ov = sa + sb - d;
@@ -2227,10 +2408,12 @@ function collideBodies(t, dt) {
       const cx = a.x + nx * sa, cy = a.y + ny * sa, rv0 = hyp(a.vx - b.vx, a.vy - b.vy), R = Math.min(a.r, b.r) * 2.2 + rv0 * 0.8;
       flashes.push({ x: cx, y: cy, r: R, t0: performance.now(), rgb: '255,236,200', dur: 900, ring: true });
       flashes.push({ x: cx, y: cy, r: R * 0.5, t0: performance.now(), rgb: '255,255,255', dur: 350 });
+      { const now = performance.now(), str = Math.min(1, 0.35 + rv0 / 150); // ondes de choc : trois fronts qui traversent la roche des deux astres depuis le point d'impact
+        for (const [k, o] of [[i, a], [j, b]]) for (let w = 0; w < 3; w++) shocks.push({ i: k, lx: cx - o.x, ly: cy - o.y, t0: now + w * 140, v: o.r * 1.5, str: str * (1 - w * 0.25) }); }
       for (const [k, o, sg] of [[i, a, 1], [j, b, -1]]) if (movable(k) && heatOf(k) >= 0.5) spawnBigBlobs(k, cx, cy, -nx * sg, -ny * sg, rv0); // déjà en fusion : le magma s'arrache
       // l'onde de choc chauffe les astres touchés : ils rougeoient depuis le point d'impact jusqu'à devenir incandescents
       D.heat = D.heat || {};
-      for (const [k, o] of [[i, a], [j, b]]) if (movable(k) && !D.heat[k]) D.heat[k] = { lx: cx - o.x, ly: cy - o.y, t0: t };
+      for (const [k, o] of [[i, a], [j, b]]) if (movable(k) && !D.heat[k]) D.heat[k] = { lx: cx - o.x, ly: cy - o.y, t0: t, full: isMoonBody(k) }; // (magmatique : locale tant que la croûte tient)
     }
     const rcA = D.rc[i] ?? L.planets[i].r * coreK(i), rcB = D.rc[j] ?? L.planets[j].r * coreK(j);
     const la = movable(i), lb = movable(j), ra = la ? rcA : a.r, rb = lb ? rcB : b.r; // un astre fixe est dur jusqu'à sa surface
@@ -2259,6 +2442,7 @@ function collideBodies(t, dt) {
     if (dA > avA) { dB = Math.min(avB, dB + dA - avA); dA = avA; }
     if (la && dA > 0) carve(i, b.x, b.y, sb - dB + 0.3, b.vx, b.vy, rv);
     if (lb && dB > 0) carve(j, a.x, a.y, sa - dA + 0.3, a.vx, a.vy, rv);
+    contactFx(a, b, sa, sb, d, nx, ny, rv, dt);
     // freinage dans la matière : la vitesse relative diminue (d'autant plus que l'astre est enfoncé), toujours dans l'axe du mouvement :
     // l'astre ralentit sans être dévié ni s'enrouler ; la quantité de mouvement passe à l'astre percuté
     {
@@ -2300,7 +2484,7 @@ function mergeBodies(i, j) {
     const ar = q => q.reduce((s2, r) => s2 + r * r, 0) * Math.PI / PROF_N, dA = (D.dens || {})[a] ?? bodyMass(L.planets[a]) / (Math.PI * L.planets[a].r ** 2);
     D.madd[a] = ma + mb - dA * (ar(D.h[a]) + ar(D.h[b]));
   } else D.madd[a] = (D.madd[a] || 0) + mb; // son noyau (et ce qui reste) s'ajoute
-  D.m[a] = ma + mb; D.gone[b] = true; D.alias[b] = a; delete D.st[b];
+  D.m[a] = ma + mb; D.gone[b] = true; D.alias[b] = a; delete D.st[b]; beltCollapse(a); // l'astre qui grossit : sa ceinture s'effondre sur lui
   (D.merges = D.merges || []).push({ a, b, t0: wt, p: 0, e: 0, S, rcA: D.rc[a], rcB, off: [Bb.x - A.x - S[0], Bb.y - A.y - S[1]], core: isMoonBody(b), grow, h0: D.h[a].slice() });
   if (liquidM) { (D.lava = D.lava || {})[a] = 1; (D.hv = D.hv || {})[a] = D.hv[a] || new Array(PROF_N).fill(0); }
   flashes.push({ x: (A.x + Bb.x) / 2, y: (A.y + Bb.y) / 2, r: 60 + L.planets[b].r * 1.5, t0: performance.now(), rgb: '255,190,120', dur: 1200, ring: true }); // les noyaux se rencontrent
@@ -2452,10 +2636,11 @@ function beltSweep(Bt) {
 }
 // une ceinture dont l'astre disparaît : tous ses cailloux s'en vont, avec la vitesse de leur orbite
 // un caillou de ceinture devient libre : il garde sa vitesse d'orbite autour de son astre (et l'élan de l'astre)
-function releaseRock(b, bi, ri, r, host, m) {
+function releaseRock(b, bi, ri, r, host, m, kv = 1) {
   const gone = beltGone[bi] || (beltGone[bi] = new Set()); if (gone.has(ri)) return; gone.add(ri);
-  const a = r.a + performance.now() / 1000 * 0.02, rr = b.r + r.dr, [cx, cy] = beltPt({ ...b, x: host.x, y: host.y }, a, rr), v = Math.sqrt(m / Math.max(1, rr));
-  flyRocks.push({ x: cx, y: cy, vx: host.vx - Math.sin(a) * v, vy: host.vy + Math.cos(a) * v, r: r.s * 0.85, s: r.s, c: r.c, k: r.k, a: r.a, w: (Math.random() - 0.5) * 2 });
+  const a = r.a + performance.now() / 1000 * 0.02, rr = b.r + r.dr, [cx, cy] = beltPt({ ...b, x: host.x, y: host.y }, a, rr), v = Math.sqrt(m / Math.max(1, rr)) * kv;
+  const vin = kv < 1 ? Math.sqrt(m / Math.max(1, rr)) * 0.25 : 0; // effondrement : trop lent pour tenir son orbite, il tombe vers l'astre
+  flyRocks.push({ x: cx, y: cy, vx: host.vx - Math.sin(a) * v - Math.cos(a) * vin, vy: host.vy + Math.cos(a) * v - Math.sin(a) * vin, r: r.s * 0.85, s: r.s, c: r.c, k: r.k, a: r.a, w: (Math.random() - 0.5) * 2 });
 }
 // ceintures qui réagissent : l'astre qui les tient reçoit un choc ou change nettement de masse → toute la ceinture se libère
 // (chaque caillou suit alors sa propre orbite, sous la gravité de tous) ; une étoile proche arrache un à un les cailloux qui
@@ -2467,6 +2652,9 @@ function beltWatch(Bt) {
     const h = Bt[b.p]; if (!h || h.gone) return;
     const rocks = beltRocks(b), gone = beltGone[bi]; if (gone && gone.size >= rocks.length) return;
     const m = h.m, vo = Math.sqrt(m / Math.max(1, b.r)), ref = D.bref[bi];
+    D.bm0 = D.bm0 || {}; if (D.bm0[bi] === undefined) D.bm0[bi] = m;
+    if ((D.beltFall || {})[bi]) return; // déjà en train de s'effondrer
+    if (m > 1.25 * D.bm0[bi]) { beltCollapse(b.p); return; } // l'astre a nettement grossi : sa ceinture s'effondre sur lui
     if (ref && (hyp(h.vx - ref.vx, h.vy - ref.vy) > 0.15 * vo + 3 || m < 0.75 * ref.m || m > 1.4 * ref.m)) { rocks.forEach((r, ri) => releaseRock(b, bi, ri, r, h, m)); return; }
     D.bref[bi] = { vx: h.vx, vy: h.vy, m };
     for (const S of Bt) {
@@ -2482,7 +2670,28 @@ function beltRelease(i, fx, fy) { // onde de libération d'une ceinture (depuis 
   const D = L._dyn; if (!L.belts) return;
   L.belts.forEach((b, bi) => { if (b.p !== i || (D.beltRel && D.beltRel[bi])) return; const h = bodyNow(i); (D.beltRel = D.beltRel || {})[bi] = { fx: fx - h.x, fy: fy - h.y, t0: wt }; });
 }
+const hrnd = x => { const v = Math.sin(x * 12.9898 + 4.1) * 43758.5453; return v - Math.floor(v); }; // hasard fixe (reproductible)
+function beltCollapse(i) { // un astre s'est fondu dans l'astre i (sa masse augmente) : sa ceinture s'effondre sur lui, morceau par morceau
+  const D = L._dyn; if (!L.belts) return;
+  L.belts.forEach((b, bi) => {
+    if (b.p !== i || (D.beltFall || {})[bi]) return;
+    const rocks = beltRocks(b), gone = beltGone[bi];
+    const order = rocks.map((r, ri) => ri).filter(ri => !(gone && gone.has(ri))).sort((x, y) => (rocks[x].dr + hrnd(x * 7.3 + bi) * b.w * 0.8) - (rocks[y].dr + hrnd(y * 7.3 + bi) * b.w * 0.8)); // les plus proches d'abord
+    (D.beltFall = D.beltFall || {})[bi] = { t0: wt, order, n: 0 };
+  });
+}
+function beltFallStep() { // effondrement d'une ceinture : les cailloux décrochent un à un (les plus proches d'abord) et tombent sur l'astre
+  const D = L._dyn; if (!D.beltFall || !L.belts) return;
+  const Bt = snapshot(L, wt);
+  for (const k in D.beltFall) {
+    const bi = +k, f = D.beltFall[k], b = Bt.belts && Bt.belts[bi], h = b && Bt[b.p]; if (!b || !h || h.gone) continue;
+    const want = Math.min(f.order.length, Math.floor((wt - f.t0) * Math.max(6, f.order.length / 6))); // toute la ceinture en ~6 s
+    const rocks = beltRocks(b);
+    while (f.n < want) { const ri = f.order[f.n++]; if (rocks[ri]) releaseRock(b, bi, ri, rocks[ri], h, h.m, 0.55 + 0.15 * hrnd(ri * 3.1 + bi)); } // (la ceinture a pu changer de forme : on ignore ce qui n'existe plus)
+  }
+}
 function beltReleaseStep() {
+  beltFallStep();
   const D = L._dyn; if (!D.beltRel || !L.belts) return;
   const Bt = snapshot(L, wt);
   for (const k in D.beltRel) {
@@ -2754,8 +2963,10 @@ function tidalStrip(dt, Bt) {
       if (!dz && !az) continue;
       if (az && d - o.r < az) { // aspiration (dès que son bord y entre) : il glisse très lentement vers l'étoile et se défait entièrement
         if (!mv) continue;
-        const st = D.st[o.i] || freeBody(o.i), pull = 3; st.vx += dx / d * pull * dt; st.vy += dy / d * pull * dt; (D.asp = D.asp || {})[o.i] = S.i; // sa chute est bridée (voir stepDyn)
-        D.heat = D.heat || {}; if (!D.heat[o.i]) D.heat[o.i] = { lx: dx / d * o.r, ly: dy / d * o.r, t0: wt };
+        const st = D.st[o.i] || freeBody(o.i), pull = 3;
+        if (!(D.asp && D.asp[o.i] !== undefined) && hyp(st.vx - S.vx, st.vy - S.vy) > sawSpeed(S, d)) (D.saw = D.saw || {})[o.i] = S.i; // il fonce : rien ne le freine (il ira se faire trancher)
+        if (!(D.saw && D.saw[o.i] !== undefined)) { st.vx += dx / d * pull * dt; st.vy += dy / d * pull * dt; (D.asp = D.asp || {})[o.i] = S.i; } // sinon sa chute est bridée (voir stepDyn)
+        D.heat = D.heat || {}; if (!D.heat[o.i]) D.heat[o.i] = { lx: dx / d * o.r, ly: dy / d * o.r, t0: wt, full: true };
         const u = Math.min(1, (az - (d - o.r)) / Math.max(1, az - S.r)), rate = (10 + 60 * u) * dt;
         stripSide(o.i, stripAng(S, o, a), rate, o.r * 0.55, S); stripSide(o.i, a + Math.PI, rate * 0.3, o.r * 0.35, S);
         if (S.bh) ovalize(o.i, a, dt);
@@ -2809,6 +3020,7 @@ function zoneDust(o, S, u, dt) {
 // il s'enfonce lentement en tournant, sa face tournée vers l'étoile s'arrache (noyau compris) en grains et en morceaux qui
 // filent dans le sens de la spirale. Arrivé en trombe, il est mangé plus vite et sa matière part en jets lumineux qui
 // retombent. Une étoile plus légère subit le même sort (elle rapetisse en s'effilochant).
+const sawSpeed = (S, d) => 1.7 * Math.sqrt(S.m / Math.max(1, d)) + 30; // au-delà, l'astre entre dans l'étoile comme dans une scie circulaire
 function startEat(i, S, fast) {
   const D = L._dyn, p = L.planets[i];
   if (S.bh) fast = false; // un trou noir engloutit lentement
@@ -2816,8 +3028,8 @@ function startEat(i, S, fast) {
   freeChildren(i); freeBody(i);
   { const b0 = bodyNow(i); beltRelease(i, b0.x + (S.x - b0.x) * 0.5, b0.y + (S.y - b0.y) * 0.5); if (!p.star || S.bh) dynBody(i); if (!p.star) { ringRelease(i, b0.x + (S.x - b0.x) * 0.5, b0.y + (S.y - b0.y) * 0.5, 10); } }
   const h = D.h[i]; let ar = 0; if (h && (!p.star || S.bh)) for (const r of h) ar += r * r;
-  (D.eat = D.eat || {})[i] = { s: S.i, fast, t0: wt, a0: Math.max(1, ar), m0: D.m[i] ?? bodyMass(p) };
-  D.heat = D.heat || {}; if (!D.heat[i]) D.heat[i] = { lx: 0, ly: 0, t0: wt - 5 };
+  (D.eat = D.eat || {})[i] = { s: S.i, fast, saw: !!fast && !S.bh && !p.star, t0: wt, a0: Math.max(1, ar), m0: D.m[i] ?? bodyMass(p) }; // (scie : il garde son élan, rien ne le freine ni ne le renvoie)
+  D.heat = D.heat || {}; if (!D.heat[i]) D.heat[i] = { lx: 0, ly: 0, t0: wt - 5, full: true };
   if (!S.bh) flashes.push({ x: S.x + (bodyNow(i).x - S.x) * S.r / Math.max(1, hyp(bodyNow(i).x - S.x, bodyNow(i).y - S.y)), y: S.y + (bodyNow(i).y - S.y) * S.r / Math.max(1, hyp(bodyNow(i).x - S.x, bodyNow(i).y - S.y)), r: 20 + p.r * (fast ? 1.2 : 0.6), t0: performance.now(), rgb: '255,225,170', dur: fast ? 700 : 500 });
 }
 function eatStep(dt) {
@@ -2839,23 +3051,32 @@ function eatStep(dt) {
     const R = Math.max(...D.h[i]), rate = (e.fast ? 2 : 1) * (3 + 0.12 * p.r) * dt; // la face tournée vers l'étoile s'effiloche (marée)
     stripSide(i, stripAng(S, b, a), rate, R * 0.6, aim, 0);
     eatOverlap(i, b, S, e.fast); // ce qui entre dans l'étoile est arraché à sa surface et part en spirale
+    if (e.saw && d > S.r + Math.max(...D.h[i]) + 2) { delete D.eat[k]; if (D.saw) delete D.saw[i]; continue; } // tranché net, il est ressorti : il file avec ce qui reste
     if (S.bh) ovalize(i, a, dt);
-    if (hyp(b.x - S.x, b.y - S.y) < S.r - R * 0.2) { finishEat(i, S); continue; } // il a entièrement plongé
+    if (!e.saw && hyp(b.x - S.x, b.y - S.y) < S.r - R * 0.2) { finishEat(i, S); continue; } // il a entièrement plongé (scie : il est tranché jusqu'au bout)
     if (Math.random() < dt * (e.fast ? 10 : 5)) { // de temps en temps, un morceau entier se détache
       const aa = a + (Math.random() - 0.5) * 1.2, sr = surfR(b, Math.cos(aa), Math.sin(aa)), lx = Math.cos(aa) * sr * 0.9, ly = Math.sin(aa) * sr * 0.9, sg = starSpin(visP(S.i), S.i) < 0 ? -1 : 1, kt = (e.fast ? 35 : 15) + Math.random() * 20;
       particles.push({ x: b.x + lx, y: b.y + ly, vx: b.vx - dy / d * sg * kt + dx / d * 6, vy: b.vy + dx / d * sg * kt + dy / d * 6, life: Infinity, max: 1, sz: 1.8 + Math.random() * 2.4, grav: true, slide: true, tide: S.i, free: i, tb: 0, chunk: true, jet: e.fast, c: quantRGB(texPixel(i, lx, ly) || bodyColor(i)) });
     }
-    let ar = 0; for (const r of D.h[i]) ar += r * r;
+    let ar = 0; D.h[i].forEach((r, k) => { const r0 = (e.saw && D.hin && D.hin[i]) ? D.hin[i][k] : 0; ar += r * r - r0 * r0; });
     if (ar < 0.05 * e.a0) finishEat(i, S);
   }
 }
 // la part de l'astre qui a pénétré l'étoile est arrachée : elle ressort au bord de l'étoile, là où il y entre, et file en spirale
 function eatOverlap(i, b, S, fast) {
-  const D = L._dyn, h = D.h[i], wx = b.x - S.x, wy = b.y - S.y, w2 = wx * wx + wy * wy, R2 = S.r * S.r, dth = 2 * Math.PI / PROF_N, cut = [];
+  const D = L._dyn, saw = !!(D.eat && D.eat[i] && D.eat[i].saw); if (saw) (D.hin = D.hin || {})[i] = D.hin[i] || new Array(PROF_N).fill(0);
+  const h = D.h[i], wx = b.x - S.x, wy = b.y - S.y, w2 = wx * wx + wy * wy, R2 = S.r * S.r, dth = 2 * Math.PI / PROF_N, cut = [];
+  if (saw && w2 >= R2 && D.hin[i].some(v => v > 0.05)) { const hin = D.hin[i]; for (let k = 0; k < PROF_N; k++) { if (hin[k] > 0.05 && hin[k] >= h[k] - 0.05) h[k] = 0; hin[k] = 0; } } // son centre est ressorti : ce qui a été tranché ne revient pas
   for (let k = 0; k < PROF_N; k++) {
     const a = k * dth, ux = Math.cos(a), uy = Math.sin(a), uw = ux * wx + uy * wy, disc = uw * uw - (w2 - R2);
     if (disc <= 0) continue; // ce rayon ne croise pas l'étoile
     const r1 = -uw - Math.sqrt(disc); // il entre dans l'étoile à cette distance du centre de l'astre
+    if (w2 < R2 && saw) { // scie : le centre est déjà dans l'étoile, mais ce qui dépasse encore derrière reste entier (il sera tranché à son tour)
+      const r2 = -uw + Math.sqrt(disc), hin = D.hin[i], lo = hin[k], hi = Math.min(h[k], r2);
+      if (hi > lo + 0.05) { cut.push([k, lo, hi]); hin[k] = hi; }
+      if (h[k] <= hin[k] + 0.05) hin[k] = h[k];
+      continue;
+    }
     const nh = w2 < R2 ? 0 : Math.max(0, r1);
     if (h[k] > nh + 0.05 && -uw + Math.sqrt(disc) > 0) { cut.push([k, nh, h[k]]); h[k] = nh; }
   }
@@ -3014,7 +3235,7 @@ function splitEnergy(P, Q, rv, hit, pFirst) {
 }
 // la planète i est tranchée par l'astre j qui la traverse : deux morceaux de part et d'autre de son passage
 function splitPlanet(i, j, A, Bj) {
-  const D = L._dyn, p = L.planets[i], h = D.h[i];
+  const D = L._dyn, p = L.planets[i], h = D.h[i], pFull = !!(D.heat && D.heat[i] && D.heat[i].full) || crustLoss(i) >= 0.5; // déjà en fusion complète ?
   let tx = Bj.vx - A.vx, ty = Bj.vy - A.vy, vl = hyp(tx, ty);
   if (vl < 1) { tx = A.x - Bj.x; ty = A.y - Bj.y; vl = hyp(tx, ty) || 1; }
   tx /= vl; ty /= vl;
@@ -3040,13 +3261,15 @@ function splitPlanet(i, j, A, Bj) {
   for (const f of parts) {
     const [cx, cy] = polyCentroid(f.q), hh = radialProfile(f.q, cx, cy), rmax = Math.max(...hh), core = inPoly(f.q, A.x, A.y);
     const np = { type: p.type, x: Math.round(cx), y: Math.round(cy), r: Math.max(4, Math.round(rmax)), frag: true, loose: true, ring: false }; // les anneaux restent à l'astre d'origine (ils disparaissent avec lui)
-    for (const k of ['g', 'tint', 'shade', 'axis', 'name', 'core']) if (p[k] !== undefined) np[k] = p[k];
+    for (const k of ['g', 'tint', 'shade', 'axis', 'name', 'core', 'coreR', 'crust']) if (p[k] !== undefined) np[k] = p[k];
     const n = L.planets.push(np) - 1, mf = m0 * f.a / sumA, rc = 1; // le noyau a explosé : aucune moitié ne le garde
     D.h[n] = hh.map(v => Math.max(rc, v)); D.rc[n] = rc; D.rmax[n] = Math.max(rc, rmax); D.m[n] = mf; (D.dens = D.dens || {})[n] = D.dens[i] ?? bodyMass(p) / (Math.PI * p.r * p.r); (D.madd = D.madd || {})[n] = ((D.madd[i] || 0)) * f.a / sumA;
     const share = 1 - f.a / sumA; // les deux moitiés s'écartent, la plus légère plus vite
     D.st[n] = { x: cx, y: cy, vx: st0.vx + nx * f.sg * sep * share * 2, vy: st0.vy + ny * f.sg * sep * share * 2, t: wt };
-    D.heat = D.heat || {}; D.heat[n] = { lx: 0, ly: 0, t0: wt - 100 }; (D.born = D.born || {})[n] = wt; // entièrement en fusion
-    (D.lava = D.lava || {})[n] = 1; (D.hv = D.hv || {})[n] = new Array(PROF_N).fill(0);
+    D.heat = D.heat || {}; (D.born = D.born || {})[n] = wt;
+    if (pFull) D.heat[n] = { lx: 0, ly: 0, t0: wt - 100, full: true }; // la planète était déjà en fusion : ses morceaux aussi
+    else { const dl = hyp(A.x - cx, A.y - cy) || 1; D.heat[n] = { lx: (A.x - cx) / dl * rmax, ly: (A.y - cy) / dl * rmax, t0: wt - 100, full: false, cut: [-nx * f.sg, -ny * f.sg] }; D.heat[n].l0 = crustLoss(n); } // (un morceau n'est pas rond : seule la croûte arrachée ensuite compte) // croûte encore tenue : chaque morceau garde ses couleurs et ses motifs, seule la face coupée rougeoie
+    (D.lava = D.lava || {})[n] = pFull ? 1 : 0.3; (D.hv = D.hv || {})[n] = new Array(PROF_N).fill(0);
     textures[n] = paintBody(np, np.r * scale * dpr, lvl * 97 + n * 13 + 7); bodyRGB[n] = bodyColor(i);
     if (f.a > bestA) { bestA = f.a; best = n; }
   }
@@ -3128,8 +3351,7 @@ function drawCoast(pr, live) {
   if (pr.path.length > 1) { ctx.strokeStyle = 'rgba(255,255,255,0.55)'; drawPath(pr.path, [2, 6]); }
   if (live && crossOff >= 0 && (!pr.hit || pr.hit.p !== crossOff)) crossOff = -1;
   if (!pr.hit || (live && crossOff >= 0)) return;
-  let { x, y } = pr.hit; const k = 9 / scale, cx = x, cy = y; // la croix : au bout de la trajectoire ; le rond : posé sur le sol, juste dessous
-  { const P0 = pr.hit.p != null && B && B[pr.hit.p]; if (P0 && !P0.star) { const a = Math.atan2(y - P0.y, x - P0.x), ux = Math.cos(a), uy = Math.sin(a), R = surfR(P0, ux, uy); x = P0.x + ux * R; y = P0.y + uy * R; } } // posée sur le sol
+  const { x, y } = pr.hit, k = 9 / scale, cx = x, cy = y; // la croix et la pastille : toutes deux au bout de la trajectoire
   // croix d'impact : du rouge au vert, progressivement, selon la vitesse et l'inclinaison à l'arrivée (sans dire où est la limite)
   let q = 0;
   if (pr.hit.v != null && !pr.hit.star) {
@@ -3149,15 +3371,17 @@ function drawCoast(pr, live) {
     m = near * rear * slow;
   }
   ctx.strokeStyle = `hsl(${hue},85%,52%)`;
+  const offGround = !(live && (shipOnGround || (assist && assist.takeoff) || ship.airT < 0.8)); // posé, ou en train de redécoller : pas de pastille
+  if (!offGround) m = 0; // (la croix seule, s'il y a une trajectoire)
   if (m < 0.98) { // la croix (elle s'efface et se resserre à mesure que le rond apparaît)
     const kk = 7 / scale * (1 - 0.5 * m);
     ctx.globalAlpha = 1 - m; ctx.lineWidth = 2 / scale;
-    const px = cx + (x - cx) * m, py = cy + (y - cy) * m; // en devenant un rond, elle se pose sur le sol
+    const px = cx, py = cy;
     ctx.beginPath(); ctx.moveTo(px - kk, py - kk); ctx.lineTo(px + kk, py + kk); ctx.moveTo(px + kk, py - kk); ctx.lineTo(px - kk, py + kk); ctx.stroke();
     ctx.globalAlpha = 1;
   }
-  if (m > 0.02) { // le rond posé sur le sol (vu un peu de biais : ovale aligné sur la surface)
-    const ta = Math.atan2(y - P.y, x - P.x) + Math.PI / 2, kk = k * (0.5 + 0.5 * m), ry = kk * 0.38;
+  if (m > 0.02 && offGround) { // la pastille, au bout de la trajectoire, inclinée comme le vaisseau devra l'être à l'arrivée (dos à l'astre, là où il sera alors)
+    const Pa = (pr.hit.t != null ? snapshot(L, wt + pr.hit.t) : B)[P.i] || P, ta = Math.atan2(y - Pa.y, x - Pa.x) + Math.PI / 2, kk = k * (0.5 + 0.5 * m), ry = kk * 0.38;
     ctx.save(); ctx.globalAlpha = m; ctx.translate(x, y); ctx.rotate(ta);
     ctx.save(); ctx.scale(1, 0.38); const gr = ctx.createRadialGradient(0, 0, 0, 0, 0, kk * 1.3);
     gr.addColorStop(0, `hsla(${hue},85%,55%,0.5)`); gr.addColorStop(1, `hsla(${hue},85%,55%,0)`);
@@ -3581,7 +3805,10 @@ function draw() {
   });
 
   drawBelts(B, t);
-  B.forEach(b => drawBody(B, b));
+  B.forEach(b => { const e = L._dyn && L._dyn.eat && L._dyn.eat[b.i], S = e && e.saw && B[e.s];
+    if (!S) return drawBody(B, b);
+    ctx.save(); ctx.beginPath(); ctx.rect(-1e5, -1e5, 2e5, 2e5); ctx.arc(S.x, S.y, S.r, 0, Math.PI * 2); ctx.clip('evenodd'); drawBody(B, b); ctx.restore(); }); // scie : ce qui est entré dans l'étoile n'existe plus
+  drawImpactFx();
 
   drawShadows(B);
   // numéros des objectifs « se poser » et « faire le tour » sur les astres concernés (avant le lancement)
@@ -3676,6 +3903,7 @@ function draw() {
     ctx.globalCompositeOperation = 'source-over';
     for (const q of blobs) { ctx.fillStyle = `rgb(${q.rgb})`; ctx.beginPath(); ctx.arc(q.x, q.y, q.sz / scale, 0, Math.PI * 2); ctx.fill(); }
   }
+  drawScars(); // par-dessus la poussière et les gouttes de magma retombées
   flashes = flashes.filter(f => performance.now() - f.t0 < (f.dur || 260));
   for (const f of flashes) { // éclair d'impact : très bref, puis la simulation continue (chocs entre astres : plus long)
     const a = 1 - (performance.now() - f.t0) / (f.dur || 260), g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, f.r * (1 + (1 - a) * 0.6));
@@ -3995,7 +4223,7 @@ function frame(now) {
   if (n === 6) acc = 0;
   stateT += fdt;
   if ((screen === 'game') !== wakeWant) keepAwake(screen === 'game');
-  moveWrecks(fdt); moveBigBlobs(fdt); moveFlyRocks(fdt);
+  moveWrecks(fdt); moveBigBlobs(fdt); moveFlyRocks(fdt); moveSparks(fdt);
   const starsHere = !!(B && B.some(b => b.star && !b.gone)); // une étoile : les débris qui l'approchent seront happés
   if (starsHere && screen === 'game') auraEmit(fdt);
   const holes = B ? B.filter(b => b.bh && !b.gone) : []; // rien ne reste visible dans un trou noir

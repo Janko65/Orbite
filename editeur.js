@@ -354,9 +354,14 @@ function panelBody(body) {
     el('span', { class: 'hint' }, 'les impacts le déplacent et l’arrachent en éclats')));
   // structure interne, utilisée lors des impacts : par défaut selon le type (lune : rocheuse ; planète : en fusion possible)
   if (!p.star) body.append(el('div', { class: 'row' }, el('label', {}, 'Structure'),
-    el('select', { onchange: e => { if (e.target.value) p.core = e.target.value; else delete p.core; changed(false); } },
+    el('select', { onchange: e => { if (e.target.value) p.core = e.target.value; else delete p.core; changed(false); renderPanel(); } },
       [['', 'Selon le type'], ['roc', 'Rocheuse : croûte et gros noyau dur, sans magma'], ['magma', 'Magmatique : croûte fine, magma épais, petit noyau']]
         .map(([v, t]) => el('option', { value: v, selected: (p.core || '') === v }, t)))));
+  if (!p.star) { // taille du noyau (tous) et épaisseur de la croûte (magmatiques) : une croûte épaisse résiste mieux aux chocs avant la fusion complète
+    const rocky = p.core ? p.core === 'roc' : (p.type === 'lune' || (!!p.orbit && !(Lv.planets[p.orbit.p] || {}).star));
+    body.append(slider('Taille du noyau', 0.05, 0.8, 0.01, p.coreR ?? (rocky ? 0.55 : 0.1), v => `${Math.round(v * 100)} % du rayon`, v => { p.coreR = +v.toFixed(2); changed(false); }));
+    if (!rocky) body.append(slider('Épaisseur de la croûte', 0.03, 0.6, 0.01, p.crust ?? 0.1, v => `${Math.round(v * 100)} % du rayon`, v => { p.crust = +v.toFixed(2); changed(false); }));
+  }
   if (!p.star) body.append(slider('Fluidité du magma', 0.3, 3, 0.1, p.flow ?? 1, v => `× ${v.toFixed(1)}`, v => { if (Math.abs(v - 1) < 0.05) delete p.flow; else p.flow = +v.toFixed(1); changed(false); }));
   // n'importe quel astre peut tourner autour de n'importe quel autre (étoiles comprises), sauf le départ et sans boucle
   const parents = Lv.planets.map((q, i) => i).filter(i => i !== sel && !isUnder(Lv, i, sel));
@@ -853,6 +858,8 @@ function sanitizeLevel(o) {
     if (str(p.name, 30)) q.name = str(p.name, 30);
     if (p.loose === true && !q.star) q.loose = true;
     if ((p.core === 'roc' || p.core === 'magma') && !q.star) q.core = p.core;
+    if (+p.coreR && !q.star) q.coreR = num(p.coreR, 0.05, 0.8);
+    if (+p.crust && !q.star) q.crust = num(p.crust, 0.03, 0.6);
     if (+p.roll && !q.star) q.roll = num(p.roll, -1, 1);
     if (q.star && +p.dz) q.dz = num(p.dz, 1, 8); if (q.star && +p.az) q.az = num(p.az, 1, q.dz || 8); if (q.star && +p.ez) q.ez = num(p.ez, 1, 12); // zones de l'étoile
     if (p.spin !== undefined && (q.star || +p.spin)) q.spin = num(p.spin, -1, 1); // étoile : 0 = immobile (sinon elle tourne par défaut)

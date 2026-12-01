@@ -75,6 +75,16 @@ const zoneOf = (L, i, k) => {
 function stabilityOf(L, names = i => '#' + i) {
   const P = L.planets, stars = P.map((p, i) => i).filter(i => P[i].star), bodies = P.map((p, i) => i).filter(i => !P[i].star && P[i].loose);
   const belts = (L.belts || []).filter(b => P[b.p] && !P[b.p].star);
+  { // deux astres (hors étoiles) dont les trajectoires se croisent : ils finiront par se percuter
+    const nb = P.map((p, i) => i).filter(i => !P[i].star), mv = nb.filter(i => P[i].orbit);
+    if (mv.length) for (let t = 0; t <= 240; t += 0.25) {
+      const pos = {}; for (const i of nb) pos[i] = bodyPos(L, i, t);
+      for (let a = 0; a < nb.length; a++) for (let b = a + 1; b < nb.length; b++) {
+        const i = nb[a], j = nb[b]; if (!P[i].orbit && !P[j].orbit) continue;
+        if (hyp(pos[i][0] - pos[j][0], pos[i][1] - pos[j][1]) < P[i].r + P[j].r) return { ok: false, why: 'croise', body: i, star: j, t, text: `${names(i)} croise la trajectoire de ${names(j)}` };
+      }
+    }
+  }
   if (!stars.length || (!bodies.length && !belts.length && stars.length < 2)) return { ok: true };
   let worst = null;
   for (let t = 0; t <= 240; t += 0.25) for (const s of stars) {
