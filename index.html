@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 182; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 203; // à garder égal au numéro de CACHE dans sw.js
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
@@ -54,6 +54,56 @@ let playCtx = null;    // partie d'un niveau perso : {kind: 'mine' (mes créatio
 const persoKey = k => k === 'mine' ? 'orbite-perso' : 'orbite-recus';
 function persoList(k) { try { const a = JSON.parse(localStorage.getItem(persoKey(k)) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
 function persoSave(k, arr) { try { localStorage.setItem(persoKey(k), JSON.stringify(arr, (key, v) => key === '_B' || key === '_dyn' ? undefined : key === 'planets' && Array.isArray(v) ? v.filter(p => !p.frag) : v)); } catch (e) {} }
+// Gamma (hors niveaux 1 à 40) : après 4 s dans la zone de décomposition d'une étoile, une jauge bleu ciel se remplit. Posé sur un astre,
+// un bouton à gauche passe les commandes en bleu : la poussée Gamma (grosse flamme bleue) pousse l'astre lui-même, le met en mouvement
+// ou en rotation (ou les freine). Dès qu'on s'en sert, la jauge se vide en quelques secondes ; « Éjection » lâche ensuite l'astre.
+let gammaFired = false, gamma = 0, gammaZ = 0, gammaOn = false, gammaUsed = false, gammaAtt = null, gammaTh = null, groundBody = -1;
+const GAMMA_A = 8, GAMMA_TIME = 2.5; // poussée (accélération donnée à un astre de référence, r = 100) ; durée de la jauge une fois entamée
+const gammaBtn = () => ({ x: ctrl.x - ctrl.r - 52, y: ctrl.y, r: 22 });
+const gammaReady = () => customPlay() && state === 'play' && departed && !gammaOn && gamma > 0.02 && shipOnGround && groundBody >= 0 && B[groundBody] && !B[groundBody].gone && !B[groundBody].star && !ship.dead;
+function gammaStart() { // le vaisseau s'arrime à l'astre
+  const b = B[groundBody], D = dynBody(groundBody), rot = (D.rot && D.rot[groundBody]) || 0;
+  gammaOn = true; gammaFired = false; assist = null; auto = null; taps = []; plan = null;
+  gammaAtt = { b: groundBody, phi: Math.atan2(ship.y - b.y, ship.x - b.x) - rot, rho: hyp(ship.x - b.x, ship.y - b.y), dAng: ship.ang - Math.atan2(ship.y - b.y, ship.x - b.x) };
+}
+function gammaEject() { // « Éjection » : un coup de gaz à l'opposé du mouvement de l'astre, juste pour le lâcher
+  const gammaAtt0 = gammaAtt.b, b = B[gammaAtt0]; gammaOn = false; gammaAtt = null;
+  const nx = ship.x - b.x, ny = ship.y - b.y, nl = hyp(nx, ny) || 1, vl = hyp(b.vx || 0, b.vy || 0);
+  let ux = nx / nl, uy = ny / nl; // on quitte le sol…
+  if (vl > 3) { ux -= 0.8 * b.vx / vl; uy -= 0.8 * b.vy / vl; } // …en poussant à l'opposé du mouvement de l'astre, qui file sans nous
+  const M = (L._dyn && L._dyn.m[gammaAtt0]) ?? bodyMass(L.planets[gammaAtt0]), kick = Math.max(24, 1.1 * Math.sqrt(2 * M / Math.max(1, b.r + HULL_R))); // juste de quoi échapper à sa gravité
+  const l = hyp(ux, uy) || 1; ux /= l; uy /= l; ship.vx += ux * kick; ship.vy += uy * kick; ship.x += ux * 2; ship.y += uy * 2; ship.airT = 0;
+  fuel = Math.max(0, fuel - L.fuel * 0.02);
+  for (let k = 0; k < 26; k++) { const a = Math.atan2(-uy, -ux) + (Math.random() - 0.5) * 0.7, v = 60 + Math.random() * 80; particles.push({ x: ship.x, y: ship.y, vx: ship.vx + Math.cos(a) * v, vy: ship.vy + Math.sin(a) * v, life: 0.3 + Math.random() * 0.3, max: 0.6 }); }
+}
+const decayK = () => { let k = 0; if (B) for (const S of B) { if (!S.star || S.gone) continue; const dz = zoneOf(L, S.i, 'dz') * S.r, d = hyp(ship.x - S.x, ship.y - S.y); if (dz && d < dz) k = Math.max(k, 1 + 3 * Math.max(0, Math.min(1, (dz - d) / Math.max(1, dz - S.r)))); } return k; }; // 1 au bord de la zone, jusqu'à 4 tout près de l'étoile
+function gammaTick() {
+  if (!customPlay()) return;
+  const dk = !gammaOn && !ship.dead && launched ? decayK() : 0;
+  if (dk && !gammaUsed) gamma = Math.min(1, gamma + DT / 3 * dk); // dans la zone de décomposition : pleine en 3 s, plus vite en s'approchant dangereusement de l'étoile
+  if (gammaUsed) { gamma = Math.max(0, gamma - DT / GAMMA_TIME); if (gamma <= 0) gammaUsed = false; } // entamée : elle se vide quoi qu'il arrive
+  if (!gammaOn || !gammaAtt) return;
+  const bi = gammaAtt.b, b = B[bi]; if (!b || b.gone) { gammaOn = false; gammaAtt = null; return; }
+  if (gammaOk()) {
+    gammaUsed = true; gammaFired = true;
+    const D = dynBody(bi), st = freeBody(bi), M = D.m[bi] ?? bodyMass(L.planets[bi]), Mref = bodyMass({ type: 'terre', r: 100 });
+    const a = Math.min(16, GAMMA_A * Mref / M) * gammaTh.p; // lent à initier sur un gros astre, plus vif sur une petite lune
+    st.vx += gammaTh.x * a * DT; st.vy += gammaTh.y * a * DT;
+    const rx = ship.x - b.x, ry = ship.y - b.y, R = Math.max(1, b.r); // poussée excentrée : elle fait tourner l'astre (disque, ½ m R²)
+    (D.w = D.w || {})[bi] = (D.w[bi] || 0) + 0.15 * 2 * a * (rx * gammaTh.y - ry * gammaTh.x) / (R * R) * DT;
+    for (let k = 0; k < 3; k++) { const o = jetOrigin(-gammaTh.x, -gammaTh.y), sp = (Math.random() - 0.5) * 0.5, ex = -gammaTh.x, ey = -gammaTh.y, v = 120 + Math.random() * 120;
+      particles.push({ x: o.x, y: o.y, vx: ship.vx + (ex * Math.cos(sp) - ey * Math.sin(sp)) * v, vy: ship.vy + (ex * Math.sin(sp) + ey * Math.cos(sp)) * v, life: 0.25 + Math.random() * 0.35, max: 0.6, rgb: Math.random() < 0.5 ? '120,200,255' : '200,235,255', sz: 1.4 }); }
+  }
+}
+// la flamme Gamma ne sort que de la moitié haute du vaisseau (côté nez, loin du sol) : poussée vers l'astre, jamais dans l'autre sens
+const gammaOk = () => !!(gammaOn && gammaTh && gammaTh.p > 0 && gamma > 0 && (-gammaTh.x * Math.cos(ship.ang) - gammaTh.y * Math.sin(ship.ang)) > 0.05);
+function gammaAttach() { // arrimé : le vaisseau suit l'astre (position, vitesse, rotation)
+  if (!gammaOn || !gammaAtt) return;
+  const bi = gammaAtt.b, b = B[bi]; if (!b || b.gone) { gammaOn = false; gammaAtt = null; return; }
+  const D = L._dyn, rot = (D && D.rot && D.rot[bi]) || 0, a = gammaAtt.phi + rot, w = b.w || 0, ux = Math.cos(a), uy = Math.sin(a), rho = Math.max(gammaAtt.rho, surfR(b, ux, uy) + HULL_R - 0.5);
+  ship.x = b.x + ux * rho; ship.y = b.y + uy * rho; ship.vx = b.vx - w * uy * rho; ship.vy = b.vy + w * ux * rho; ship.ang = a + gammaAtt.dAng; ship.airT = 0;
+}
+const customPlay = () => !!(testMode || playCtx) && !homeBg; // niveau de l'éditeur ou niveau perso (pas les niveaux 1 à 40)
 const levelTitle = () => playCtx ? (L.name || 'Niveau perso') : `Niveau ${lvl + 1}/${LV.length}`;
 let shipKind = 'fusee', updState = ''; // vaisseau choisi ; état de la vérification des mises à jour
 try { shipKind = localStorage.getItem('orbite-vaisseau') || 'fusee'; } catch (e) {}
@@ -642,7 +692,8 @@ function drawBody0(Bs, b) {
         const rS = Math.min(l0, ...[-2, -1, 0, 1, 2].map(o => hh[(ka + o + PROF_N) % PROF_N])); ix = x + hd.lx / l0 * rS; iy = y + hd.ly / l0 * rS;
       }
       const g = ctx.createRadialGradient(ix, iy, 0, ix, iy, Rf), soft = Math.min(0.95, Math.max(0, 1 - p.r * 0.35 / Rf));
-      g.addColorStop(0, `rgba(255,${150 * fl | 0},50,${0.78 * fl})`); g.addColorStop(soft, `rgba(240,${95 * fl | 0},25,${0.7 * fl})`); g.addColorStop(1, 'rgba(200,60,20,0)');
+      const gk = glowK(b.i);
+      g.addColorStop(0, `rgba(255,${150 * fl | 0},50,${0.78 * fl * gk})`); g.addColorStop(soft, `rgba(240,${95 * fl | 0},25,${0.7 * fl * gk})`); g.addColorStop(1, 'rgba(200,60,20,0)');
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, Math.max(p.r, D.rmax[b.i] || 0) + 1, 0, Math.PI * 2); ctx.fill();
       if (hd.cut && !hd.full) { // morceau cassé encore solide : la face coupée rougeoie (elle a chauffé), du bord brûlant vers l'intérieur
         const [cx, cy] = hd.cut, hh = D.h[b.i], ka = Math.round(((Math.atan2(cy, cx) / (Math.PI * 2)) % 1 + 1) % 1 * PROF_N) % PROF_N;
@@ -652,22 +703,10 @@ function drawBody0(Bs, b) {
         cg.addColorStop(0.55, 'rgba(160,30,10,0.22)'); cg.addColorStop(1, 'rgba(120,20,5,0)');
         ctx.fillStyle = cg; ctx.beginPath(); ctx.arc(x, y, Math.max(p.r, D.rmax[b.i] || 0) + 1, 0, Math.PI * 2); ctx.fill();
       }
-      if (!hd.full) { // zone d'impact encore locale : une large rougeur gagne cette partie de l'astre, et le magma bout au fond du cratère
+      if (!hd.full) { // zone d'impact encore locale : une large rougeur gagne cette partie de l'astre
         const age = Math.max(0, wt - hd.t0), Rw = p.r * 1.35 * Math.min(1, 0.25 + age / 1.5), wg = ctx.createRadialGradient(ix, iy, 0, ix, iy, Rw);
-        wg.addColorStop(0, `rgba(215,55,25,${0.6 * fl})`); wg.addColorStop(0.4, 'rgba(185,42,22,0.45)'); wg.addColorStop(0.72, 'rgba(150,32,18,0.2)'); wg.addColorStop(1, 'rgba(120,25,15,0)');
+        wg.addColorStop(0, `rgba(215,55,25,${0.6 * fl * gk})`); wg.addColorStop(0.4, `rgba(185,42,22,${0.45 * gk})`); wg.addColorStop(0.72, `rgba(150,32,18,${0.2 * gk})`); wg.addColorStop(1, 'rgba(120,25,15,0)');
         ctx.fillStyle = wg; ctx.beginPath(); ctx.arc(x, y, Math.max(p.r, D.rmax[b.i] || 0) + 1, 0, Math.PI * 2); ctx.fill();
-        const Rb = Math.max(p.r * 0.32, Rf), il = hyp(hd.lx, hd.ly) || 1, ux = hd.lx / il, uy = hd.ly / il, hs = v => { const q = Math.sin(v * 91.7 + b.i * 13.3) * 43758.5; return q - Math.floor(q); };
-        const bk = Math.max(0, 1 - (performance.now() - (touchT[b.i] ?? -1e9)) / 450); // elles ne bouillonnent que tant que l'astre percutant est là, puis s'effacent vite
-        if (bk > 0) for (let n = 0; n < 16; n++) { // bulles de magma : elles gonflent, crèvent (un anneau clair), puis une autre naît ailleurs dans la zone
-          const P = 0.7 + 0.6 * hs(n), z = tt / P + hs(n + 50), c = Math.floor(z), u = z - c;
-          const ang = (hs(n * 7 + c * 3.1) - 0.5) * 2.4, dist = (0.15 + 0.7 * hs(n * 11 + c * 1.7)) * Rb * 0.8, ca = Math.cos(ang), sa = Math.sin(ang);
-          const bx = ix - (ux * ca - uy * sa) * dist, by = iy - (ux * sa + uy * ca) * dist, rmax = Rb * (0.12 + 0.14 * hs(n * 5 + c)); // vers l'intérieur, autour du point d'impact
-          if (u < 0.82) {
-            const r = rmax * Math.pow(u / 0.82, 0.6) * (0.4 + 0.6 * bk), bg = ctx.createRadialGradient(bx - r * 0.3, by - r * 0.3, 0, bx, by, r);
-            bg.addColorStop(0, 'rgba(255,235,160,0.95)'); bg.addColorStop(0.55, 'rgba(255,160,60,0.9)'); bg.addColorStop(1, 'rgba(150,40,12,0.85)');
-            ctx.globalAlpha = bk; ctx.fillStyle = bg; ctx.beginPath(); ctx.arc(bx, by, r, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
-          } else { const v = (u - 0.82) / 0.18; ctx.strokeStyle = `rgba(255,210,120,${0.8 * (1 - v) * bk})`; ctx.lineWidth = Math.max(0.6, rmax * 0.25 * (1 - v)); ctx.beginPath(); ctx.arc(bx, by, rmax * (1 + 0.8 * v), 0, Math.PI * 2); ctx.stroke(); } // elle crève
-        }
       }
       if (lava > 0.02) { // coulées : des veines claires glissent sur la lave
         ctx.lineCap = 'round';
@@ -699,7 +738,7 @@ function drawBody0(Bs, b) {
       const fl = 0.85 + 0.15 * Math.sin(performance.now() / 300 + b.i * 2);
       if (cov > 0.05) {
         const R = p.r * (1.15 + 0.35 * cov), g = ctx.createRadialGradient(x, y, p.r * 0.8, x, y, R);
-        g.addColorStop(0, `rgba(255,110,30,${0.35 * cov * fl})`); g.addColorStop(1, 'rgba(255,80,20,0)');
+        g.addColorStop(0, `rgba(255,110,30,${0.35 * cov * fl * glowK(b.i)})`); g.addColorStop(1, 'rgba(255,80,20,0)');
         ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill(); ctx.globalCompositeOperation = 'source-over';
       }
     }
@@ -1004,6 +1043,7 @@ function loadLevel(i, obj) {
   if (!L.time) L.time = 60;
   wt = 0; launched = false; B = snapshot(L, 0);
   ship = startState(L); assist = null; stabT = 0; assistMsgT = -1e9;
+  gammaFired = false; gamma = 0; gammaZ = 0; gammaOn = false; gammaUsed = false; gammaAtt = null; gammaTh = null; groundBody = -1;
   fuel = L.fuel; flashes = []; particles = []; sparks = []; shocks = []; contactGlow = {}; touchT = {}; tideCount = 0; wrecks = []; bigBlobs = []; delete L._dyn; texCache.clear(); touches.clear(); idleT = 0; waitLight = null; view = { z: 1, px: 0, py: 0 }; pinch = null; gamePtrs.clear(); endTap = null; endHide = false; endVis = 1;
   mission = missionInit(); departed = false; elapsed = 0; result = null;
   selPlanet = -1; taps = []; plan = null; showHelp = false; helpRes = null;
@@ -1125,8 +1165,57 @@ function search(pts, budget, done) {
   return job;
 }
 
+// Posé et stabilisé sur un astre qui tourne : on cherche la route la plus économe en gaz vers le(s) point(s), en choisissant aussi
+// le moment du décollage (jusqu'à un tour complet de l'astre) : la rotation amène le vaisseau à l'endroit d'où le sol lui donne
+// déjà le bon élan. L'attente au sol est simulée avec la même physique que le jeu (le vaisseau entraîné par le sol).
+function flyFrom(L, s0, tw0, P, pts) { // comme fly() vers des points, mais le temps tourne déjà (en cours de partie)
+  const s = { ...s0 }, path = [[s.x, s.y]], h = DT / SUB, tmax = 40 * worldH(L) / WORLD_H;
+  let used = 0, tw = tw0, t = 0, frame = 0, pi = 0;
+  const res = ok => (path.push([s.x, s.y]), { ok, used, t, path, end: { x: s.x, y: s.y, vx: s.vx, vy: s.vy, ang: s.ang, tw } });
+  while (t < tmax) {
+    const B0 = snapshot(L, tw);
+    if (hyp(pts[pi][0] - s.x, pts[pi][1] - s.y) < 30 && ++pi >= pts.length) return res(true);
+    let th = steer(B0, s, pts[pi][0], pts[pi][1], pi < pts.length - 1 ? P.vmax : 0, P);
+    if (th && !L.noShadow && inShadow(B0, s.x, s.y)) th = null;
+    turn(s, th, DT);
+    for (let k = 0; k < SUB; k++) {
+      if (th) used += h * (th.fuel ?? th.p);
+      const r = physStep(snapshot(L, tw + k * h), s, th, h);
+      if (r.crash || outOfBounds(s, worldH(L))) return res(false);
+    }
+    tw += DT; t += DT;
+    if (++frame % 6 === 0) path.push([s.x, s.y]);
+  }
+  return res(false);
+}
+function searchLanded(pts, done) {
+  const job = { cancel: false, progress: 0 }, b = B[assist.b], w = b.w || 0, period = w ? 2 * Math.PI / Math.abs(w) : 0;
+  const maxWait = period ? Math.min(period, 120) : 0, N = Math.round(maxWait / DT), tw0 = wt, budget = 900;
+  const frames = []; // le vaisseau posé, sans poussée, image par image : là où il sera à chaque instant d'attente
+  { const s = { x: ship.x, y: ship.y, vx: ship.vx, vy: ship.vy, ang: ship.ang, airT: ship.airT }, h = DT / SUB; let tw = tw0;
+    for (let f = 0; f <= N; f++) { frames.push({ ...s }); let bad = false; for (let k = 0; k < SUB; k++) { const r = physStep(snapshot(L, tw + k * h), s, null, h); if (r.crash) { bad = true; break; } } if (bad) break; tw += DT; } }
+  let best = null, n = 0;
+  const slice = () => {
+    if (job.cancel) return;
+    const t0 = performance.now();
+    while (performance.now() - t0 < 25 && n < budget) {
+      const late = best && n > budget / 3, k = n > budget * 0.7 ? 0.4 : 1;
+      const P = late ? mutate(best.P, Math.random, k, worldH(L)) : randP(L, false);
+      const f = Math.max(0, Math.min(frames.length - 1, late ? best.f + Math.round((Math.random() - 0.5) * frames.length * 0.2 * k) : Math.floor(Math.random() * frames.length)));
+      const r = flyFrom(L, frames[f], tw0 + f * DT, P, pts);
+      if (r.ok) { const c = r.used + 1e-4 * (f * DT + r.t); if (!best || c < best.c) best = { P, f, c, used: r.used, path: r.path, end: r.end }; } // le moins de gaz possible (à gaz égal, le plus tôt)
+      n++;
+    }
+    job.progress = n / budget;
+    if (n < budget) setTimeout(slice, 0);
+    else done(best && { P: best.P, used: best.used, path: best.path, coast: coastFrom(best.end), landed: true, tw0, d: best.f * DT, period, full: maxWait === period });
+  };
+  setTimeout(slice, 0);
+  return job;
+}
+
 // suite de la route après le point visé, sans rien révéler : elle traverse les astres comme s'ils n'existaient pas (ni croix, ni arrêt)
-function freeCoast(o) {
+function coastFrom(o) { // (nom distinct : une autre freeCoast, plus bas, le masquait et la simulation ne s'achevait jamais)
   let x = o.x, y = o.y, vx = o.vx, vy = o.vy;
   const h = 1 / 120, path = [[x, y]], t0 = o.tw || 0, hh = worldH(L);
   for (let i = 1; i <= 1200; i++) {
@@ -1142,7 +1231,8 @@ function freeCoast(o) {
 function runPlan() {
   if (planJob) planJob.cancel = true;
   plan = null;
-  planJob = search(taps.slice(), 300, best => { plan = best ? { P: best.P, used: best.used, path: best.path, coast: freeCoast(best.end) } : { fail: true }; planJob = null; });
+  if (departed) { planJob = searchLanded(taps.slice(), best => { plan = best || { fail: true }; planJob = null; }); return; }
+  planJob = search(taps.slice(), 300, best => { plan = best ? { P: best.P, used: best.used, path: best.path, coast: coastFrom(best.end) } : { fail: true }; planJob = null; });
 }
 
 function runHelp() {
@@ -1341,7 +1431,17 @@ const TIPS = [
   ['Trajectoire prévue', 'Ta route si tu ne touches à rien.'],
   ['Pilote auto', 'Il suit la route que tu as validée.'],
 ];
-const canValidate = () => !departed && state === 'play' && taps.length && !planJob && plan && !plan.fail && plan.used <= fuel;
+// posé et stabilisé (cercle vert) : comme avant le départ, on peut tester une trajectoire depuis l'endroit où l'on est
+const landedReady = () => departed && state === 'play' && !auto && !ship.dead && !!assist && assist.ph === 'landed' && !!B[assist.b] && !B[assist.b].gone;
+const planOpen = () => !departed || landedReady();
+const canValidate = () => planOpen() && state === 'play' && taps.length && !planJob && plan && !plan.fail && plan.used <= fuel;
+function validatePlan() { // « Valider » : le pilote auto suit la trajectoire (posé : il attend au sol le bon moment, puis décolle)
+  if (!departed) { auto = { P: plan.P, pts: taps.slice(), i: 0 }; simFlight = true; validT = performance.now(); depart(); return; }
+  let lt = plan.tw0 + plan.d;
+  if (lt < wt + 0.2) { if (plan.period > 0 && plan.full) while (lt < wt + 0.2) lt += plan.period; else lt = wt; } // le moment calculé est passé : le même point de la surface repasse un tour plus tard
+  auto = { P: plan.P, pts: taps.slice(), i: 0, launchT: lt }; validT = performance.now();
+  taps = []; plan = null; if (planJob) { planJob.cancel = true; planJob = null; }
+}
 const inBox = (e, b) => e.clientX >= b.x && e.clientX <= b.x + b.w && e.clientY >= b.y && e.clientY <= b.y + b.h;
 
 cv.addEventListener('pointerdown', e => {
@@ -1385,8 +1485,9 @@ cv.addEventListener('pointerdown', e => {
   if (state !== 'play') { // fin de partie : deux doigts = zoom et déplacement ; un appui court = boutons (ou les masquer / réafficher)
     gamePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try { cv.setPointerCapture(e.pointerId); } catch (err) {}
-    if (gamePtrs.size >= 2) { endTap = null; if (!pinch) pinchStart(); return; }
+    if (gamePtrs.size >= 2) { endTap = null; endPan = null; if (!pinch) pinchStart(); return; }
     endTap = { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() };
+    endPan = { id: e.pointerId, x: e.clientX, y: e.clientY, px: view.px, py: view.py, on: false }; // un doigt (même posé sur un astre) fait glisser la carte
     return;
   }
   if (inBox(e, menuBtn())) { cancelJobs(); if (testMode) backToEditor(); else if (playCtx) openPerso(); else screen = 'levels'; return; }
@@ -1399,10 +1500,13 @@ cv.addEventListener('pointerdown', e => {
     if (ii >= 0) { tip = tip && tip.i === ii ? null : { i: ii, until: performance.now() + 4000 }; return; }
   }
   tip = null;
+  if (gammaReady() && hyp(e.clientX - gammaBtn().x, e.clientY - gammaBtn().y) <= gammaBtn().r + 8) { gammaStart(); return; } // bouton Gamma
+  if (gammaOn && !gammaUsed && gamma > 0 && hyp(e.clientX - gammaBtn().x, e.clientY - gammaBtn().y) <= gammaBtn().r + 8) { gammaOn = false; gammaAtt = null; return; } // pas encore servi : on revient aux commandes normales
+  if (gammaOn && gammaFired && hyp(e.clientX - ctrl.x, e.clientY - ctrl.y) <= validBtn().w / 2) { gammaEject(); return; } // « Éjection » (une fois la poussée Gamma enclenchée)
   tapUndo = { t: performance.now(), taps: taps.slice(), plan, sel: selPlanet };
-  if (!departed && taps.length) {
+  if (planOpen() && taps.length) {
     // simulation affichée : « Valider » lance le pilote auto ; tout autre appui annule la simulation (sans décoller)
-    if (canValidate() && Math.hypot(e.clientX - ctrl.x, e.clientY - ctrl.y) <= validBtn().w / 2) { auto = { P: plan.P, pts: taps.slice(), i: 0 }; simFlight = true; validT = performance.now(); depart(); }
+    if (canValidate() && Math.hypot(e.clientX - ctrl.x, e.clientY - ctrl.y) <= validBtn().w / 2) validatePlan();
     else if (taps.length === 1 && e.clientY < bandTop && e.clientY > safeTop + 50 && planetAt(e.clientX, e.clientY) < 0) { taps.push(simPoint(e.clientX, e.clientY)); runPlan(); } // 2e point de passage
     else { taps = []; plan = null; if (planJob) { planJob.cancel = true; planJob = null; } }
     return;
@@ -1420,10 +1524,11 @@ cv.addEventListener('pointerdown', e => {
   } else if (inGame) { // en vol : les astres restent cliquables
     const pi = planetAt(e.clientX, e.clientY);
     if (pi >= 0 && !startLocked(pi)) selPlanet = selPlanet === pi ? -1 : pi;
+    else if (pi < 0 && landedReady()) { taps = [simPoint(e.clientX, e.clientY)]; runPlan(); } // posé et stabilisé : le vide touché, simulation vers ce point
     return;
   }
   // avant le lancement, seule la zone du cercle de commande réagit ; ensuite tout le bandeau
-  if (simFlight && performance.now() - validT < 700) return; // un 2e appui trop rapide ne coupe pas le pilote auto
+  if ((simFlight || auto) && performance.now() - validT < 700) return; // un 2e appui trop rapide ne coupe pas le pilote auto
   if (e.clientY >= bandTop && (departed || Math.hypot(e.clientX - ctrl.x, e.clientY - ctrl.y) <= ctrl.r)) {
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try { cv.setPointerCapture(e.pointerId); } catch (err) {}
@@ -1432,6 +1537,11 @@ cv.addEventListener('pointerdown', e => {
 cv.addEventListener('pointermove', e => {
   if (screen === 'editor') { editorPointerMove(e); return; }
   const g = gamePtrs.get(e.pointerId); if (g) { g.x = e.clientX; g.y = e.clientY; if (pinch && gamePtrs.size >= 2 && (!departed || state !== 'play')) pinchMove(); }
+  if (endPan && endPan.id === e.pointerId && !pinch && state !== 'play') { // fin de partie : la carte suit le doigt
+    const dx = e.clientX - endPan.x, dy = e.clientY - endPan.y;
+    if (!endPan.on && hyp(dx, dy) > 12) endPan.on = true;
+    if (endPan.on) { const z = view.z, lim = W * Math.max(1, z); view.px = Math.max(-lim, Math.min(lim, endPan.px + dx)); view.py = Math.max(-H * Math.max(1, z), Math.min(H * Math.max(1, z), endPan.py + dy)); }
+  }
   const t = touches.get(e.pointerId); if (t) { t.x = e.clientX; t.y = e.clientY; }
 });
 let levSwipe = null;
@@ -1444,6 +1554,7 @@ const release = e => {
     return;
   }
   touches.delete(e.pointerId);
+  if (endPan && endPan.id === e.pointerId) endPan = null;
   if (endTap && endTap.id === e.pointerId && state !== 'play' && screen === 'game') { // appui court en fin de partie
     const tp = endTap; endTap = null;
     if (!pinch && hyp(e.clientX - tp.x, e.clientY - tp.y) < 12 && performance.now() - tp.t < 500 && stateT >= END_DELAY) {
@@ -1465,14 +1576,14 @@ addEventListener('keydown', e => {
     e.preventDefault();
     if (state !== 'play') return;
     // simulation affichée : une touche l'annule sans décoller (comme un appui ailleurs que sur « Valider »)
-    if (!departed && taps.length) { taps = []; plan = null; if (planJob) { planJob.cancel = true; planJob = null; } return; }
+    if (planOpen() && taps.length) { taps = []; plan = null; if (planJob) { planJob.cancel = true; planJob = null; } return; }
     keys.add(k);
     return;
   }
   if (k === 'r') loadLevel(lvl, testMode || playCtx ? L : undefined);                       // recommencer
   else if (k === 'escape') { cancelJobs(); keys.clear(); if (testMode) backToEditor(); else if (playCtx) openPerso(); else screen = 'levels'; } // retour
   else if (k === 'enter') {
-    if (state === 'play' && canValidate()) { auto = { P: plan.P, pts: taps.slice(), i: 0 }; simFlight = true; depart(); } // valider la trajectoire
+    if (state === 'play' && canValidate()) validatePlan(); // valider la trajectoire
     else if (state === 'won' && stateT > END_DELAY) endAction(1);
     else if (state === 'lost' && stateT > END_DELAY) endAction(0);
   } else if ((k === 'h' || k === '?') && !departed && state === 'play') toggleHelp(); // aide (débloquée après 5 échecs)
@@ -1630,6 +1741,7 @@ function tick() {
   let th = thrustInput();
   const byPlayer = !!th;
   if (th) auto = null; // le joueur reprend la main
+  else if (auto && auto.launchT != null && wt < auto.launchT) th = null; // posé : il attend le bon moment pour décoller
   else if (auto) {
     // même logique que fly() : points de passage dans l'ordre, arrêt au dernier
     const ap = auto.pts;
@@ -1639,9 +1751,10 @@ function tick() {
   if (fuel <= 0) th = null;
   shadowNow = inShadow(B0, ship.x, ship.y);
   if (shadowNow) th = null; // dans l'ombre : commandes coupées
-  curTh = th;
+  gammaTh = gammaOn ? th : null; if (gammaOn) th = null; // commandes bleues : la poussée Gamma pousse l'astre, pas le vaisseau
+  curTh = th || gammaTh;
   if (th && !departed) depart();
-  if (th && !launched) { launched = true; launchCheck(); } // le chrono et les lunes démarrent au premier jet ; un niveau instable dès sa conception passe en gravité totale
+  if (th && !launched) { launched = true; launchCheck(); } // le chrono et les lunes démarrent au premier jet ; un niveau instable dès sa conception : gravité sans limite de zone pour ce qui se détache
   if (th && th.p > 0 && (!assist || assist.ph === 'out')) { if (byPlayer) turnG(ship, th, DT); else turn(ship, th, DT); } // stabilisé : le vaisseau ne pivote plus, il se déplace // le pilote auto garde la rotation du solveur
   // redressement automatique (réglage du vaisseau) : en vol, sans poussée du joueur ni pilote auto ; consomme du gaz
   // stabilisé : vol stationnaire sans gaz, calé sur le sol qui tourne, jusqu'au premier appui ; ensuite gravité et poussée font le reste
@@ -1700,30 +1813,33 @@ function tick() {
   let landedOn = -1, landed = false;
   const sp0 = L.planets[L.start.p]; // astre de départ qui tourne en roue : avant le premier jet, tout reste figé (le vaisseau aussi)
   if (hold && recMode) recMode.void = true; // vol stationnaire : ce vol ne se rejouerait pas à l'identique, il ne sera pas proposé à l'analyse
-  if (hold && !assist.hold) { const b = B0[assist.b], a = Math.atan2(ship.y - b.y, ship.x - b.x); const dx = ship.x - b.x, dy = ship.y - b.y, d = hyp(dx, dy) || 1, w = b.w || 0, rvx = ship.vx - (b.vx - w * dy), rvy = ship.vy - (b.vy + w * dx); assist.hold = { rho: d, phi: a - w * wt, vr: assist.frozen ? 0 : (rvx * dx + rvy * dy) / d, vt: assist.frozen ? 0 : (-rvx * dy + rvy * dx) / d }; }
+  if (hold && !assist.hold) { const b = B0[assist.b], a = Math.atan2(ship.y - b.y, ship.x - b.x); const dx = ship.x - b.x, dy = ship.y - b.y, d = hyp(dx, dy) || 1, w = b.w || 0, rvx = ship.vx - (b.vx - w * dy), rvy = ship.vy - (b.vy + w * dx); assist.hold = { rho: d, phi: a - rotOf(b), vr: assist.frozen ? 0 : (rvx * dx + rvy * dy) / d, vt: assist.frozen ? 0 : (-rvx * dy + rvy * dx) / d }; if (assist.frozen) assist.rho0 = d; }
   if (hold && !assist.frozen) {
-    const q = assist.hold, b = B0[assist.b], a = q.phi + (b.w || 0) * wt, ux = Math.cos(a), uy = Math.sin(a);
-    const [gx, gy] = gravity(B0, ship.x, ship.y); let ar = gx * ux + gy * uy, at = -gx * uy + gy * ux;
+    const q = assist.hold, b = B0[assist.b], a = q.phi + rotOf(b), ux = Math.cos(a), uy = Math.sin(a);
+    const [gx, gy] = gravity([b], ship.x, ship.y); let ar = gx * ux + gy * uy, at = -gx * uy + gy * ux; // stabilisé : seule la gravité de cet astre compte (plus celle des autres)
     if (th && th.p > 0) { ar += (th.x * ux + th.y * uy) * THRUST * th.p; at += (-th.x * uy + th.y * ux) * THRUST * th.p; fuel = Math.max(0, fuel - DT * (th.fuel ?? th.p)); }
     q.vr += ar * DT; q.vt += at * DT; q.rho += q.vr * DT; q.phi += q.vt / Math.max(1, q.rho) * DT;
   }
-  for (let k = 0; k < SUB && !hold && (launched || !sp0.spin || sp0.star); k++) {
+  gammaTick();
+  for (let k = 0; k < SUB && !hold && !gammaOn && (launched || !sp0.spin || sp0.star); k++) {
     if (th) fuel = Math.max(0, fuel - h * (th.fuel ?? th.p));
     const r = physStep(launched ? snapshot(L, wt + k * h) : B0, ship, th, h);
     if (r.crash) { lose(r.crash, r.p ?? -1); return; }
-    if (r.contact >= 0) { landed = true; if (r.wasAir > 0.5) landedOn = r.contact; }
+    if (r.contact >= 0) { landed = true; groundBody = r.contact; if (r.wasAir > 0.5) landedOn = r.contact; }
     if (outOfBounds(ship, worldH(L))) { lose('out'); return; }
   }
-  if (launched && !L._dyn && L.planets.some((p, i) => p.star && (zoneOf(L, i, 'dz') || zoneOf(L, i, 'az')))) L._dyn = newDyn(); // une étoile à zones : ses effets commencent dès le départ
+  if (launched && !L._dyn && (customPlay() || L.planets.some((p, i) => p.star && (zoneOf(L, i, 'dz') || zoneOf(L, i, 'az'))))) L._dyn = newDyn(); // (niveau de l'éditeur : les astres peuvent se percuter dès le départ) // une étoile à zones : ses effets commencent dès le départ
   if (launched && L._dyn) stepDyn(DT);
   if (launched) wt += DT;
   elapsed = wt;
   B = snapshot(L, wt);
+  if (gammaOn) { gammaAttach(); landed = true; }
   if (hold) { // au-dessus du sol, qui tourne avec l'astre
-    const b = B[assist.b], q = assist.hold, w = b.w || 0, a = q.phi + w * wt, ux = Math.cos(a), uy = Math.sin(a);
+    const b = B[assist.b], q = assist.hold, w = b.w || 0, a = q.phi + rotOf(b), ux = Math.cos(a), uy = Math.sin(a);
     const floor = surfR(b, ux, uy) + HULL_R, rho = Math.max(q.rho, floor - 0.02), dx = ux * rho, dy = uy * rho;
     ship.x = b.x + dx; ship.y = b.y + dy; ship.vx = b.vx - w * dy + ux * q.vr - uy * q.vt; ship.vy = b.vy + w * dx + uy * q.vr + ux * q.vt; ship.ang = a; ship.airT += DT;
     if (q.rho <= floor) { // il touche le sol : pose (ou casse) par la physique normale, à la vitesse de sa descente
+      q.vt = 0; ship.vx = b.vx - w * dy + ux * q.vr; ship.vy = b.vy + w * dx + uy * q.vr; // en se posant, il garde la vitesse de rotation du sol (aucun glissement)
       const r = physStep(B, ship, null, h);
       if (r.crash) { lose(r.crash, r.p ?? -1); return; }
       if (r.contact >= 0) { landed = true; if (r.wasAir > 0.5) landedOn = r.contact; }
@@ -1754,24 +1870,22 @@ function tick() {
 // arrière tourné vers lui) → commande bloquée nez en haut (rouge) ; posé → verte ; au premier nouveau toucher, retour à la normale
 // trajectoire prévue une fois stabilisé : en vol stationnaire, aucune ; quand il pousse, la poussée en cours est prolongée (tenue dans
 // le repère du vaisseau, nez à l'opposé de l'astre) avec la gravité : vers le sol, ou vers l'espace, et courbée par la rotation
+const rotOf = b => { const D = L._dyn; return D && D.rot && D.rot[b.i] !== undefined ? D.rot[b.i] : (b.w || 0) * wt; }; // angle parcouru par l'astre (avec les rotations données par les chocs)
 const orbitLimit = (Bs, b) => Math.max(b.r + HULL_R + 30, influence(Bs, b.i).rorb); // l'orbite d'une planète : le cercle blanc tracé quand on la sélectionne
 function stabPredict() {
-  if (!assist.hold) return null;
-  if (assist.frozen) { // en vol stationnaire : la zone d'arrivée juste en dessous
-    const b = B[assist.b], a = Math.atan2(ship.y - b.y, ship.x - b.x), ux = Math.cos(a), uy = Math.sin(a), R = surfR(b, ux, uy);
-    return { path: [[ship.x, ship.y]], hit: { x: b.x + ux * (R + HULL_R), y: b.y + uy * (R + HULL_R), t: 0, p: b.i, v: 0, da: 0 } }; // (au bout de la trajectoire : là où sera le vaisseau posé)
-  }
-  const q = assist.hold, th = curTh && curTh.p > 0 ? curTh : null, b0 = B[assist.b], a0 = q.phi + (b0.w || 0) * wt;
+  if (!assist.hold || assist.frozen) return null; // stabilisé (vol stationnaire) : pas de trajectoire
+  const q = assist.hold;
+  const th = curTh && curTh.p > 0 ? curTh : null, b0 = B[assist.b], r0 = rotOf(b0), a0 = q.phi + r0;
   const tr = th ? th.x * Math.cos(a0) + th.y * Math.sin(a0) : 0, tt = th ? -th.x * Math.sin(a0) + th.y * Math.cos(a0) : 0, f = th ? THRUST * th.p : 0;
   let rho = q.rho, phi = q.phi, vr = q.vr, vt = q.vt; const h = 1 / 60, path = [[ship.x, ship.y]];
   for (let k = 1; k <= 600; k++) {
-    const t = wt + k * h, Bt = snapshot(L, t), b = Bt[assist.b], a = phi + (b.w || 0) * t, ux = Math.cos(a), uy = Math.sin(a), x = b.x + ux * rho, y = b.y + uy * rho;
-    const [gx, gy] = gravity(Bt, x, y);
+    const t = wt + k * h, Bt = snapshot(L, t), b = Bt[assist.b], a = phi + r0 + (b.w || 0) * (t - wt), ux = Math.cos(a), uy = Math.sin(a), x = b.x + ux * rho, y = b.y + uy * rho;
+    const [gx, gy] = gravity([b], x, y);
     vr += (gx * ux + gy * uy + tr * f) * h; vt += (-gx * uy + gy * ux + tt * f) * h; rho += vr * h; phi += vt / Math.max(1, rho) * h;
-    const a2 = phi + (b.w || 0) * t, u2x = Math.cos(a2), u2y = Math.sin(a2), floor = surfR(b, u2x, u2y) + HULL_R;
+    const a2 = phi + r0 + (b.w || 0) * (t - wt), u2x = Math.cos(a2), u2y = Math.sin(a2), floor = surfR(b, u2x, u2y) + HULL_R;
     if (rho <= floor) { const hx = b.x + u2x * floor, hy = b.y + u2y * floor; path.push([hx, hy]); return { path, hit: { x: hx, y: hy, t: k * h, p: b.i, v: hyp(vr, vt), da: 0 } }; }
     if (k % 3 === 0) path.push([b.x + u2x * rho, b.y + u2y * rho]);
-    if (rho > orbitLimit(Bt, b)) { // il passe l'orbite : la suite est un vol libre (gravité seule), qui garde la vitesse acquise et reste courbé
+    if (rho > Math.max(orbitLimit(Bt, b), assist.lim || 0)) { // il passe l'orbite : la suite est un vol libre (gravité seule), qui garde la vitesse acquise et reste courbé
       const w = b.w || 0, x = b.x + u2x * rho, y = b.y + u2y * rho, dx = x - b.x, dy = y - b.y;
       return freeCoast(path, x, y, b.vx - w * dy + u2x * vr - u2y * vt, b.vy + w * dx + u2y * vr + u2x * vt, t, k * h);
     }
@@ -1799,13 +1913,14 @@ function assistTick(landed) {
     if (assist.ph === 'stab') {
       if (landed) { assist.ph = 'landed'; assist.rel = !input; return; }
       const b = B[assist.b]; if (!b || b.gone) { assist = null; stabT = 0; return; }
-      if (hyp(ship.x - b.x, ship.y - b.y) > orbitLimit(B, b)) { assist = { ph: 'out', b: assist.b, t: 0 }; stabT = 0; return; } // sorti de l'orbite de la planète : retour progressif à la normale
+      if (hyp(ship.x - b.x, ship.y - b.y) > Math.max(orbitLimit(B, b), assist.lim || 0)) { assist = { ph: 'out', b: assist.b, t: 0 }; stabT = 0; return; } // sorti de l'orbite de la planète : retour progressif à la normale
       if (assist.takeoff && !input) { assist = { ph: 'out', b: assist.b, t: 0 }; stabT = 0; return; } // décollage : doigt levé, commandes libres et vol libre (la courbe prévue redevient celle du jeu)
       if (!assist.frozen) { // de nouveau stable 3 s (sans appuyer) : il se remet en vol stationnaire
-        assist.st = !input && stableOver(b, hyp(ship.x - b.x, ship.y - b.y) - b.r) ? assist.st + DT : Math.max(0, assist.st - 2 * DT);
-        if (assist.st >= 3) { assist.frozen = true; assist.st = 0; assistMsgT = performance.now(); if (assist.hold) { assist.hold.vr = 0; assist.hold.vt = 0; } }
+        const below = assist.hold && assist.rho0 !== undefined && assist.hold.rho < assist.rho0 - 2; // descendu sous l'altitude où il était stabilisé : pas de nouvelle stabilisation plus bas (il doit pouvoir se poser)
+        assist.st = !input && !below && stableOver(b, hyp(ship.x - b.x, ship.y - b.y) - b.r) ? assist.st + DT : Math.max(0, assist.st - 2 * DT);
+        if (assist.st >= 3) { assist.frozen = true; assist.st = 0; assistMsgT = performance.now(); if (assist.hold) { assist.hold.vr = 0; assist.hold.vt = 0; assist.rho0 = assist.hold.rho; } }
       }
-    } else if (assist.ph === 'landed') { if (!landed && ship.airT > 0) { assist.ph = 'stab'; assist.frozen = false; assist.takeoff = true; delete assist.hold; } } // décollage : toujours stabilisé jusqu'à l'orbite
+    } else if (assist.ph === 'landed') { if (!landed && ship.airT > 0) { assist.ph = 'stab'; assist.frozen = false; assist.takeoff = true; delete assist.hold; delete assist.rho0; } } // décollage : toujours stabilisé jusqu'à l'orbite
     else if (assist.ph === 'out') { if (landed) assist.ph = 'landed'; else if ((assist.t += DT) >= 1) { assist = null; stabT = 0; } } // en une seconde, le cercle redevient blanc
     return;
   }
@@ -1814,7 +1929,8 @@ function assistTick(landed) {
   for (const b of B) { if (b.star || b.gone) continue; const h = hyp(ship.x - b.x, ship.y - b.y) - b.r; if (h < bd) { bd = h; best = b; } }
   const ok = stableOver(best, bd);
   stabT = ok ? stabT + DT : Math.max(0, stabT - 2 * DT); // un bref écart ne remet pas tout à zéro
-  if (stabT >= 3) { assist = { ph: 'stab', b: best.i, frozen: true, st: 0 }; assistMsgT = performance.now(); }
+  if (stabT >= 3) { assist = { ph: 'stab', b: best.i, frozen: true, st: 0, lim: bd + best.r + 40 }; // la zone de stabilisation va au moins jusqu'à l'altitude où elle s'est enclenchée (sinon elle se coupait aussitôt au-dessus d'un astre à l'orbite basse, comme Mars)
+    assistMsgT = performance.now(); }
 }
 function stableOver(best, bd) { // presque immobile par rapport au sol d'un astre qui tourne, l'arrière tourné vers lui
   let ok = false;
@@ -1962,13 +2078,19 @@ function boom(pi = -1, why = '') {
     wrecks.push({ x: cx, y: cy, vx: bd.vx + tvx * 0.8 + nx * kick + ex / el * spread, vy: bd.vy + tvy * 0.8 + ny * kick + ey / el * spread, ang: 0,
       w: vt / lever * (0.3 + Math.random() * 0.3) + (Math.random() - 0.5) * (1.6 + (rest.length > 1 ? 2 : 0)), pix, rc, sz });
   }
-  if (pi >= 0 && !star && why !== 'belt') goNbody(); // le vaisseau s'écrase sur un astre : le niveau devient instable
-  if (pi >= 0 && !star && why !== 'belt' && movable(pi)) { // astre détachable : le choc creuse un cratère
+  const shipMoves = pi >= 0 && !star && why !== 'belt' && movable(pi); // le vaisseau décroche tout astre qu'il percute, petit ou grand (sauf les étoiles)
+  if (shipMoves) goNbody();
+  if (pi >= 0 && !star && why !== 'belt' && movable(pi)) { // le choc creuse un cratère
     const b = B[pi], spd = hyp(ship.vx - b.vx, ship.vy - b.vy);
     // élan transmis à un petit astre (rayon ≤ SMALL_R) : la part du vaisseau qui s'est écrasée ; un grand astre est trop lourd pour bouger
-    pushBody(pi, ix, iy, ship.vx, ship.vy, SHIP_IMPACT_M * (rest.length ? hit.length / pts.length : 1)); // l'élan transmis dépend de la masse de l'astre (toujours un peu déviée) : d'autant plus que le vaisseau s'est pulvérisé et allait vite
+    if (shipMoves) { // un choc excentré (en biais) peut aussi le faire tourner : moment cinétique du vaisseau transmis à l'astre (disque, ½ m R²)
+      const Dw = dynBody(pi), mS = SHIP_IMPACT_M * (rest.length ? hit.length / pts.length : 1), M = Dw.m[pi] ?? bodyMass(L.planets[pi]), R0 = L.planets[pi].r;
+      const Lz = (ix - b.x) * (ship.vy - b.vy) * mS - (iy - b.y) * (ship.vx - b.vx) * mS; (Dw.w = Dw.w || {})[pi] = (Dw.w[pi] || 0) + Lz / (0.5 * M * R0 * R0);
+    }
+    if (shipMoves) pushBody(pi, ix, iy, ship.vx, ship.vy, SHIP_IMPACT_M * (rest.length ? hit.length / pts.length : 1)); // l'élan transmis dépend de la masse de l'astre (toujours un peu déviée) : d'autant plus que le vaisseau s'est pulvérisé et allait vite
     if (heatOf(pi) >= 0.5) spawnBigBlobs(pi, ix, iy, nx, ny, spd); // astre en fusion : le magma s'en arrache
     dig(pi, Math.atan2(ny, nx), Math.min(L.planets[pi].r * 0.35, 1.5 + spd * 0.06), 6 + spd * 0.08, ship.vx, ship.vy, spd);
+    if (rockGlow(pi)) { const Dh = dynBody(pi); Dh.heat = Dh.heat || {}; if (!Dh.heat[pi]) Dh.heat[pi] = { lx: ix - b.x, ly: iy - b.y, t0: wt, full: false }; } // roche percutée : le point d'impact rougeoit (3 fois moins qu'une magmatique)
   }
   if (why === 'belt' && L.belts && L.belts.length) knockBelt(ship.x, ship.y, ship.vx, ship.vy); // le choc décroche des cailloux de la ceinture
   ship.dead = true;
@@ -2021,16 +2143,16 @@ function dynBody(i) {
 const bodyNow = i => snapshot(L, wt)[i];
 function freeBody(i) { // l'astre quitte son orbite : il garde sa vitesse du moment
   const D = dynBody(i);
-  if (!D.nbody && launched && !homeBg && !D.st[i]) { goNbody(); if (D.st[i]) return D.st[i]; } // un astre qui décroche rend le niveau instable : tout se met à bouger
+  if (launched && !homeBg && !D.st[i]) goNbody(); // un astre qui décroche rend le niveau instable
   if (!D.st[i]) { const b = bodyNow(i); D.st[i] = { x: b.x, y: b.y, vx: b.vx, vy: b.vy, t: wt }; }
   const st = D.st[i]; if (st.t !== wt) { st.x += st.vx * (wt - st.t); st.y += st.vy * (wt - st.t); st.t = wt; }
   return st;
 }
-const movable = i => { const p = L.planets[i]; return !!p && !p.star && (!!p.loose || !!(L._dyn && L._dyn.nbody)) && !(L._dyn && L._dyn.gone[i]); };
-// Le niveau devient instable (un astre décroche, un choc, un vaisseau écrasé, ou un niveau conçu instable) : dès lors, tout se met
-// à bouger et chaque astre ressent la gravité de tous les autres (planètes, lunes, étoiles), sans limite de zone. Les lunes suivent
-// leur astre avec leur vitesse du moment : si celui-ci bouge, leur orbite se déforme et devient autre chose.
-function goNbody() { if (!L._dyn) L._dyn = newDyn(); const D = L._dyn; if (D.nbody) return; D.nbody = true; L.planets.forEach((p, i) => { if (!D.gone[i]) freeBody(i); }); }
+const movable = i => { const p = L.planets[i]; return !!p && !p.star && !(L._dyn && L._dyn.gone[i]); }; // tout astre percuté par un autre élément se détache (seul ce qui est touché)
+const isMoonOrbit = i => { const p = L.planets[i]; return !!p && !p.star && (p.type === 'lune' || (!!p.orbit && !!L.planets[p.orbit.p] && !L.planets[p.orbit.p].star) || p.r <= SMALL_R); }; // une lune : de type lune, en orbite autour d'une planète, ou un petit astre (rayon ≤ 60)
+// Le niveau devient instable (un astre décroche après un choc, ou un niveau conçu instable) : seuls les astres percutés se détachent
+// (les autres restent sur leur orbite) ; ceux qui sont détachés ressentent la gravité de tous les autres, sans limite de zone.
+function goNbody() { if (!L._dyn) L._dyn = newDyn(); L._dyn.nbody = true; }
 function launchCheck() { if (L.planets.length < 2 || stabilityOf(L).ok) return; goNbody(); }
 // élan transmis à l'astre i par un impact au point (cx, cy) d'un corps de masse mi et de vitesse (ivx, ivy)
 function pushBody(i, cx, cy, ivx, ivy, mi) {
@@ -2144,7 +2266,7 @@ const UNSTABLE_K = 0.03, UNSTABLE_M = 0.25; // écart de gravité qui fait décr
 // (le vaisseau, lui, ressent toujours la gravité de tous)
 const zonesOf = Bs => Bs.map((q, i) => q.gone || !q.m ? 0 : influence(Bs, i).soi);
 function destabilize(t) {
-  const D = L._dyn; if (D.nbody) return; // déjà tout en mouvement
+  const D = L._dyn;
   if (!D.plan) D.plan = { planets: L.planets.filter(p => !p.frag).map(p => ({ ...p })), belts: L.belts }; // le niveau tel que conçu
   const Bt = snapshot(L, t), Bp = snapshot(D.plan, t);
   // seuls les astres assez lourds (≥ 25 % de sa masse) comptent : une lune ne fait pas décrocher sa planète par sa seule gravité
@@ -2159,7 +2281,7 @@ function destabilize(t) {
 }
 function stepDyn(dt) {
   const D = L._dyn; if (!D) return;
-  destabilize(wt);
+  // (plus de décrochage « par contagion » : un astre ne quitte son orbite que s'il est percuté, jamais parce que la gravité autour de lui a changé)
   if (D.heavy || D.bhAt) starEvents(dt);
   if (D.bin || D.merge) binaryStep(dt);
   if (D.bhg) for (const k in D.bhg) bhGrow(+k, dt);
@@ -2172,10 +2294,10 @@ function stepDyn(dt) {
     for (let s = 0; s < n; s++) {
       const t = wt + s * h, Bt = snapshot(L, t);
       const zone = D.nbody ? null : zonesOf(Bt), acc = ids.map(i => { const q = Bt[i]; let ax = 0, ay = 0; for (const o of Bt) { if (o.i === i || o.gone || !o.m) continue; const dx = o.x - q.x, dy = o.y - q.y, d2 = dx * dx + dy * dy; if (d2 < 1 || (zone && d2 > zone[o.i] * zone[o.i])) continue; /* hors de sa zone de gravité : il n'attire pas */ const Rs = q.r + o.r, g = d2 < Rs * Rs ? o.m / (Rs * Rs * Rs) : o.m / (d2 * Math.sqrt(d2)); /* l'un dans l'autre : attraction douce, qui décroît vers le centre (pas d'emballement ni d'enroulement) */ ax += g * dx; ay += g * dy; } return [ax, ay]; });
-      ids.forEach((i, k) => { const st = D.st[i]; st.x += st.vx * (t - st.t); st.y += st.vy * (t - st.t); st.t = t; if (L.planets[i].star && !D.nbody) return; st.vx += acc[k][0] * h; st.vy += acc[k][1] * h; }); // les étoiles ne subissent pas la gravité // un trou noir garde sa lente dérive
+      ids.forEach((i, k) => { const st = D.st[i]; st.x += st.vx * (t - st.t); st.y += st.vy * (t - st.t); st.t = t; if (L.planets[i].star) return; st.vx += acc[k][0] * h; st.vy += acc[k][1] * h; }); // les étoiles ne subissent pas la gravité // un trou noir garde sa lente dérive
     }
     for (const i of ids) { const st = D.st[i]; st.x += st.vx * (wt + dt - st.t); st.y += st.vy * (wt + dt - st.t); st.t = wt + dt; }
-    if (D.bh && !D.nbody) for (const i of ids) if (D.bh[i]) { const v = (D.bhv || {})[i] || [0, 0]; D.st[i].vx = v[0]; D.st[i].vy = v[1]; } // trou noir : lente dérive, insensible à la gravité
+    if (D.bh) for (const i of ids) if (D.bh[i]) { const v = (D.bhv || {})[i] || [0, 0]; D.st[i].vx = v[0]; D.st[i].vy = v[1]; } // trou noir : lente dérive, insensible à la gravité
     if (D.eat) for (const i of ids) { const e = D.eat[i]; if (!e || e.saw) continue; const S = snapshot(L, wt)[e.s]; if (!S || S.gone) continue; // dévoré : il s'enfonce lentement dans l'étoile, en tournant avec elle
       const st = D.st[i], dx = st.x - S.x, dy = st.y - S.y, d = hyp(dx, dy) || 1, ux = dx / d, uy = dy / d, rvx = st.vx - S.vx, rvy = st.vy - S.vy, sg = starSpin(visP(e.s), e.s) < 0 ? -1 : 1;
       const k = Math.min(1, (e.fast ? 1.2 : 2.5) * dt), vr = (rvx * ux + rvy * uy) * (1 - k) + (-(8 + 0.1 * L.planets[i].r)) * k, vt = (-rvx * uy + rvy * ux) * (1 - k) + sg * 8 * k;
@@ -2184,17 +2306,18 @@ function stepDyn(dt) {
       const st = D.st[i], dx = st.x - S.x, dy = st.y - S.y, d = hyp(dx, dy) || 1, ux = dx / d, uy = dy / d, rvx = st.vx - S.vx, rvy = st.vy - S.vy;
       const vr = Math.max(-9, Math.min(0, rvx * ux + rvy * uy)), vt = (-rvx * uy + rvy * ux) * (1 - Math.min(1, 0.3 * dt));
       st.vx = S.vx + ux * vr - uy * vt; st.vy = S.vy + uy * vr + ux * vt; }
-    if (D.drift && !D.nbody) for (const i of ids) { const H = D.drift[i] !== undefined && !D.gone[D.drift[i]] ? snapshot(L, wt)[D.drift[i]] : null; if (!H || (D.bh && D.bh[i])) continue; // étoile attirée, très très lentement, par une étoile alourdie
+    if (D.drift) for (const i of ids) { const H = D.drift[i] !== undefined && !D.gone[D.drift[i]] ? snapshot(L, wt)[D.drift[i]] : null; if (!H || (D.bh && D.bh[i]) || (D.bin && (D.bin.a === i || D.bin.b === i)) || (D.merge && D.merge.s === i)) continue; // (en pleine danse avec une autre étoile : c'est la danse qui la mène) // étoile attirée, très très lentement, par une étoile alourdie
       const st = D.st[i], dx = H.x - st.x, dy = H.y - st.y, d = hyp(dx, dy) || 1; st.vx += dx / d * 0.25 * dt; st.vy += dy / d * 0.25 * dt; const v = hyp(st.vx, st.vy); if (v > 3) { st.vx *= 3 / v; st.vy *= 3 / v; } }
   }
   L.planets.forEach((p0, i) => { const p = visP(i); // rotation dans le plan de l'écran : le profil (cratères, lave) tourne avec l'astre, secteur par secteur
     const bt = D.bhTurn && D.bhTurn[i], tw = bt && wt - bt.t < 0.25 ? bt.v : 0; // (+ la lente rotation qui tourne sa pointe vers un trou noir)
-    if ((!p.spin && !tw) || D.gone[i]) return;
+    const wi = (D.w && D.w[i]) || 0; // + la rotation donnée par les chocs (en roue)
+    if ((!p.spin && !tw && !wi) || D.gone[i]) return;
     D.rot = D.rot || {}; D.rotN = D.rotN || {};
     if (D.rot[i] === undefined) { D.rot[i] = (p.spin || 0) * wt; D.rotN[i] = Math.round(D.rot[i] / (2 * Math.PI / PROF_N)); } // reprend l'angle déjà parcouru
-    D.rot[i] += ((p.spin || 0) + tw) * dt;
+    D.rot[i] += ((p.spin || 0) + wi + tw) * dt;
     const hd = D.heat && D.heat[i]; if (hd) { // la lueur incandescente (point d'impact, face coupée) tourne avec l'astre
-      const da = ((p.spin || 0) + tw) * dt, c0 = Math.cos(da), s0 = Math.sin(da), lx = hd.lx || 0, ly = hd.ly || 0;
+      const da = ((p.spin || 0) + wi + tw) * dt, c0 = Math.cos(da), s0 = Math.sin(da), lx = hd.lx || 0, ly = hd.ly || 0;
       hd.lx = lx * c0 - ly * s0; hd.ly = lx * s0 + ly * c0;
       if (hd.cut) { const [cx, cy] = hd.cut; hd.cut = [cx * c0 - cy * s0, cx * s0 + cy * c0]; }
     }
@@ -2205,7 +2328,7 @@ function stepDyn(dt) {
     D.rotN[i] = n;
   });
   L.planets.forEach((p, i) => { // surface déformée : la cicatrice brûlante y reste longtemps, même une fois refermée
-    const h = D.h[i]; if (!h || D.gone[i] || p.star || p.frag || !magmaK(i)) return;
+    const h = D.h[i]; if (!h || D.gone[i] || p.star || p.frag) return;
     const sc = (D.scar = D.scar || {})[i] || (D.scar[i] = new Array(PROF_N).fill(-1e9)); for (let k = 0; k < PROF_N; k++) if (h[k] < p.r - 1) sc[k] = wt;
   });
   collideBodies(wt + dt, dt);
@@ -2257,6 +2380,8 @@ function heatOf(i) {
   const r = L.planets[i].r, v = Math.min(1, Math.max(0, (wt - hd.t0) * r * 0.5) / (2 * r));
   return hd.full ? v : Math.min(heatCap(i), v); // croûte encore tenue : la fusion reste locale (d'autant plus que la croûte est épaisse)
 }
+const rockGlow = i => isMoonBody(i) || !magmaK(i); // astre rocheux : ses impacts rougeoient 3 fois moins qu'une magmatique
+const glowK = i => rockGlow(i) ? 1 / 3 : 1;
 const heatCap = i => Math.max(0.08, Math.min(0.3, 0.34 - 0.5 * (L.planets[i].crust ?? 0.1)));
 // effets du contact entre deux astres (purement visuels, n'influent pas sur la physique) :
 // aux deux bords de la zone de contact, la roche fondue gicle en gerbes incandescentes, rejetée vers l'extérieur et vers l'arrière
@@ -2292,7 +2417,7 @@ function moveSparks(fdt) {
   if (D && D.heat && B && sparks.length < 1400) for (const k in D.heat) {
     const hd = D.heat[k], o = B[k], age = wt - hd.t0; if (!o || o.gone || hd.full || age < 0 || age > 4) continue;
     const ll = hyp(hd.lx, hd.ly) || 1, ux = hd.lx / ll, uy = hd.ly / ll, r = o.h ? surfR(o, ux, uy) : o.r;
-    let n = 30 * (1 - age / 4) * fdt * Math.min(1.5, o.r / 60); n = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0);
+    let n = 30 * (1 - age / 4) * fdt * Math.min(1.5, o.r / 60) * glowK(+k); n = Math.floor(n) + (Math.random() < n % 1 ? 1 : 0);
     for (let j = 0; j < n; j++) {
       const a = (Math.random() - 0.5) * 1.1, c = Math.cos(a), s0 = Math.sin(a), dx = ux * c - uy * s0, dy = ux * s0 + uy * c, sp = 18 + Math.random() * 45, px = -uy * (Math.random() - 0.5) * r * 0.5, py = ux * (Math.random() - 0.5) * r * 0.5;
       pushSpark({ x: o.x + ux * r + px, y: o.y + uy * r + py, vx: o.vx + dx * sp, vy: o.vy + dy * sp, age: 0, life: 0.5 + Math.random() * 0.9, sz: 0.5 + Math.random() * 0.8 }, dx, dy);
@@ -2316,7 +2441,7 @@ function drawScars() {
     const i = +k0, o = B[i], sc = D.scar[i], H = D.h[i], p = L.planets[i]; if (!o || o.gone || !H || D.gone[i]) continue;
     const rt = D.rot && D.rot[i], off = rt ? rt - (D.rotN[i] || 0) * 2 * Math.PI / PROF_N : 0;
     for (let k = 0; k < PROF_N; k++) {
-      const k1 = (k + 1) % PROF_N, sa = Math.max(0, 1 - (wt - Math.max(sc[k], sc[k1])) / SCAR_TIME); if (sa <= 0.02) continue;
+      const k1 = (k + 1) % PROF_N, sa = Math.max(0, 1 - (wt - Math.max(sc[k], sc[k1])) / SCAR_TIME) * glowK(i); if (sa <= 0.01) continue;
       const a0 = k / PROF_N * Math.PI * 2 + off, a1 = (k + 1) / PROF_N * Math.PI * 2 + off, h0 = H[k] - 0.6, h1 = H[k1] - 0.6;
       const x0 = o.x + Math.cos(a0) * h0, y0 = o.y + Math.sin(a0) * h0, x1 = o.x + Math.cos(a1) * h1, y1 = o.y + Math.sin(a1) * h1;
       const fl = 0.7 + 0.3 * Math.sin(now / 170 + k * 1.7), tw = Math.max(0, Math.sin(now / 95 + k * 2.3) * Math.sin(now / 260 + k * 0.9));
@@ -2377,9 +2502,10 @@ function collideBodies(t, dt) {
   const D = L._dyn, Bt = snapshot(L, t);
   for (let i = 0; i < Bt.length; i++) for (let j = i + 1; j < Bt.length; j++) {
     const a = Bt[i], b = Bt[j];
-    if (a.gone || b.gone || (!D.st[i] && !D.st[j])) continue;
+    if (a.gone || b.gone || (!D.st[i] && !D.st[j] && !customPlay())) continue; // niveaux de l'éditeur : deux astres sur orbite dont les trajectoires se croisent se percutent vraiment
     const dx = b.x - a.x, dy = b.y - a.y, d = hyp(dx, dy) || 1, nx = dx / d, ny = dy / d;
     if (d > a.r + b.r + 0.3 * Math.min(a.r, b.r)) continue;
+    if (!D.st[i] && !D.st[j] && d > a.r + b.r) continue; // (sur orbite : seulement au vrai contact)
     if (a.star && b.star) { // deux étoiles qui se touchent : la plus légère est déchirée (un trou noir ne l'est jamais)
       if (D.bin && (D.bin.a === i || D.bin.b === i || D.bin.a === j || D.bin.b === j)) continue; // déjà en train de danser
       if (D.merge && (D.merge.s === i || D.merge.s === j)) continue;
@@ -2404,7 +2530,8 @@ function collideBodies(t, dt) {
     if (hyp(a.vx - b.vx, a.vy - b.vy) < 20) D.stuck[key] = (D.stuck[key] || 0) + dt; else D.stuck[key] = Math.max(0, (D.stuck[key] || 0) - dt);
     if (D.stuck[key] > 3) { delete D.stuck[key]; mergeBodies(i, j); continue; }
     if (!D.touch[key]) { // premier contact : gros éclair et onde de choc
-      D.touch[key] = { v: hyp(a.vx - b.vx, a.vy - b.vy), mi: massOf(i), mj: massOf(j) }; // vitesse et masses au moment du choc (pour savoir s'il peut briser l'astre)
+      D.touch[key] = { v: hyp(a.vx - b.vx, a.vy - b.vy), mi: massOf(i), mj: massOf(j) };
+      D.hitN = D.hitN || {}; D.hitN[i] = (D.hitN[i] || 0) + 1; D.hitN[j] = (D.hitN[j] || 0) + 1; // (objectif « Percuter ») // vitesse et masses au moment du choc (pour savoir s'il peut briser l'astre)
       const cx = a.x + nx * sa, cy = a.y + ny * sa, rv0 = hyp(a.vx - b.vx, a.vy - b.vy), R = Math.min(a.r, b.r) * 2.2 + rv0 * 0.8;
       flashes.push({ x: cx, y: cy, r: R, t0: performance.now(), rgb: '255,236,200', dur: 900, ring: true });
       flashes.push({ x: cx, y: cy, r: R * 0.5, t0: performance.now(), rgb: '255,255,255', dur: 350 });
@@ -2413,7 +2540,7 @@ function collideBodies(t, dt) {
       for (const [k, o, sg] of [[i, a, 1], [j, b, -1]]) if (movable(k) && heatOf(k) >= 0.5) spawnBigBlobs(k, cx, cy, -nx * sg, -ny * sg, rv0); // déjà en fusion : le magma s'arrache
       // l'onde de choc chauffe les astres touchés : ils rougeoient depuis le point d'impact jusqu'à devenir incandescents
       D.heat = D.heat || {};
-      for (const [k, o] of [[i, a], [j, b]]) if (movable(k) && !D.heat[k]) D.heat[k] = { lx: cx - o.x, ly: cy - o.y, t0: t, full: isMoonBody(k) }; // (magmatique : locale tant que la croûte tient)
+      for (const [k, o] of [[i, a], [j, b]]) if (movable(k) && !D.heat[k]) D.heat[k] = { lx: cx - o.x, ly: cy - o.y, t0: t, full: false }; // (magmatique : locale tant que la croûte tient)
     }
     const rcA = D.rc[i] ?? L.planets[i].r * coreK(i), rcB = D.rc[j] ?? L.planets[j].r * coreK(j);
     const la = movable(i), lb = movable(j), ra = la ? rcA : a.r, rb = lb ? rcB : b.r; // un astre fixe est dur jusqu'à sa surface
@@ -2424,7 +2551,7 @@ function collideBodies(t, dt) {
       const fresh = L.planets[P].frag && wt - (D.born || {})[P] < 6;
       if (d < 0.55 * L.planets[P].r && !fresh && !(liquid && rv0 < 25) && rv0 >= SPLIT_V && magmaK(P) && movable(P) && splitEnergy(P, Q, rv0, D.touch[i + ':' + j], P === i) && splitPlanet(P, Q, PB, QB)) continue;
     }
-    if (d < ra + rb || (liquid && rv0 < 25 && d < 0.5 * (sa + sb))) {
+    if ((d < ra + rb && rv0 < 30) || (liquid && rv0 < 25 && d < 0.5 * (sa + sb))) { // (lancé, il traverse : seuls deux noyaux qui se touchent lentement fusionnent)
       // un astre qui traverse une planète assez vite la tranche en deux ; sinon les deux fusionnent (deux masses de lave lentes se mêlent)
       const ma = D.m[i] ?? bodyMass(L.planets[i]), mb = D.m[j] ?? bodyMass(L.planets[j]);
       const [P, Q, PB, QB] = ma >= mb ? [i, j, a, b] : [j, i, b, a];
@@ -2443,14 +2570,25 @@ function collideBodies(t, dt) {
     if (la && dA > 0) carve(i, b.x, b.y, sb - dB + 0.3, b.vx, b.vy, rv);
     if (lb && dB > 0) carve(j, a.x, a.y, sa - dA + 0.3, a.vx, a.vy, rv);
     contactFx(a, b, sa, sb, d, nx, ny, rv, dt);
-    // freinage dans la matière : la vitesse relative diminue (d'autant plus que l'astre est enfoncé), toujours dans l'axe du mouvement :
-    // l'astre ralentit sans être dévié ni s'enrouler ; la quantité de mouvement passe à l'astre percuté
+    // freinage dans la matière, léger : l'astre qui entre garde l'essentiel de son élan et traverse en creusant (ou, s'il arrive en biais,
+    // roule et glisse sur la surface) ; il est surtout freiné dans le sens où il s'enfonce, très peu le long de la surface
     {
       const ma = la ? (D.m[i] ?? bodyMass(L.planets[i])) : Infinity, mb = lb ? (D.m[j] ?? bodyMass(L.planets[j])) : Infinity;
-      const rvx = b.vx - a.vx, rvy = b.vy - a.vy, f = Math.min(1, ov / (2 * Math.max(1, Math.min(sa, sb)))), k = 1 - Math.exp(-4 * f * dt);
+      const rvx = b.vx - a.vx, rvy = b.vy - a.vy, f = Math.min(1, ov / (2 * Math.max(1, Math.min(sa, sb))));
+      const vn = rvx * nx + rvy * ny, kn = 1 - Math.exp(-1.2 * f * dt), kt = 1 - Math.exp(-0.25 * f * dt); // normale (s'enfoncer) / tangente (rouler)
+      const cx = nx * vn * kn + (rvx - nx * vn) * kt, cy = ny * vn * kn + (rvy - ny * vn) * kt;
       const wa = !la ? 0 : !lb ? 1 : mb / (ma + mb); // part du changement prise par A
-      if (la) { const st = freeBody(i); st.vx += rvx * k * wa; st.vy += rvy * k * wa; }
-      if (lb) { const st = freeBody(j); st.vx -= rvx * k * (1 - wa); st.vy -= rvy * k * (1 - wa); }
+      if (la) { const st = freeBody(i); st.vx += cx * wa; st.vy += cy * wa; }
+      if (lb) { const st = freeBody(j); st.vx -= cx * (1 - wa); st.vy -= cy * (1 - wa); }
+      // rotation en roue : un impacteur rocheux (pas du magma, qui glisse) accroche la surface ; le frottement au point de contact
+      // réduit le glissement, ce qui fait tourner les deux astres (moment d'inertie d'un disque, ½ m R²) selon l'angle et la vitesse du choc
+      if (rockGlow(ma <= mb ? i : j) && (la || lb)) {
+        D.w = D.w || {}; const tx = -ny, ty = nx, wA = D.w[i] || 0, wB = D.w[j] || 0;
+        const slip = (b.vx - a.vx) * tx + (b.vy - a.vy) * ty - wB * sb - wA * sa, inv = (la ? 1 / ma : 0) + (lb ? 1 / mb : 0);
+        const J = (1 - Math.exp(-3 * f * dt)) * slip / (3 * inv);
+        if (la) { const st = D.st[i]; st.vx += tx * J / ma; st.vy += ty * J / ma; D.w[i] = wA + 2 * J / (ma * Math.max(1, sa)); }
+        if (lb) { const st = D.st[j]; st.vx -= tx * J / mb; st.vy -= ty * J / mb; D.w[j] = wB + 2 * J / (mb * Math.max(1, sb)); }
+      }
     }
   }
 }
@@ -2841,6 +2979,7 @@ function bhGrow(i, dt) {
   (D.zk = D.zk || {})[i] = { az: 6.5 + 1.5 * (f - 1), dz: 22 * f }; // en rayons du trou noir : aspiration au bord de sa lentille, décomposition bien au-delà
 }
 function startBinary(a, b) {
+  if (L._dyn.drift) { delete L._dyn.drift[a.i]; delete L._dyn.drift[b.i]; } // la danse prend le relais de la lente dérive
   const D = L._dyn, ma = a.m || 1, mb = b.m || 1, M = ma + mb;
   freeBody(a.i); freeBody(b.i);
   const dx = b.x - a.x, dy = b.y - a.y, d = hyp(dx, dy) || 1, rvx = b.vx - a.vx, rvy = b.vy - a.vy, vt = (-rvx * dy + rvy * dx) / d;
@@ -2902,7 +3041,8 @@ function starEvents(dt) {
   const D = L._dyn, Bt = snapshot(L, wt);
   for (const k in D.heavy || {}) {
     const H = Bt[k]; if (!H || H.gone) continue;
-    for (const o of Bt) if (o.star && !o.gone && !o.bh && o.i !== H.i && !L.planets[o.i].orbit && (D.drift || {})[o.i] === undefined) { // une autre étoile de la carte : elle se met à dériver vers elle
+    const zn = zonesOf(Bt);
+    for (const o of Bt) if (o.star && !o.gone && !o.bh && o.i !== H.i && !L.planets[o.i].orbit && (D.drift || {})[o.i] === undefined && !(D.bin && (D.bin.a === o.i || D.bin.b === o.i)) && !(D.merge && D.merge.s === o.i) && hyp(o.x - H.x, o.y - H.y) < zn[H.i] + zn[o.i]) { // une autre étoile dont la gravité recoupe la sienne : elle se met à dériver vers elle
       const st = freeBody(o.i); st.vx = 0; st.vy = 0; (D.drift = D.drift || {})[o.i] = H.i;
     }
   }
@@ -3022,6 +3162,7 @@ function zoneDust(o, S, u, dt) {
 // retombent. Une étoile plus légère subit le même sort (elle rapetisse en s'effilochant).
 const sawSpeed = (S, d) => 1.7 * Math.sqrt(S.m / Math.max(1, d)) + 30; // au-delà, l'astre entre dans l'étoile comme dans une scie circulaire
 function startEat(i, S, fast) {
+  { const D0 = L._dyn; if (!(D0.eat && D0.eat[i])) { D0.fedN = D0.fedN || {}; D0.fedN[S.i] = (D0.fedN[S.i] || 0) + 1; } } // (objectif « Nourrir une étoile »)
   const D = L._dyn, p = L.planets[i];
   if (S.bh) fast = false; // un trou noir engloutit lentement
   if (D.gone[i] || i === S.i || (D.eat && D.eat[i])) return;
@@ -3175,7 +3316,7 @@ function finishEat(i, S) {
   releaseBelt(i, bodyNow(i)); // ce qui restait de sa ceinture part d'un coup (plus rien ne la tient)
   D.gone[i] = true; D.alias[i] = S.i; delete D.st[i]; if (D.eat) delete D.eat[i]; if (D.asp) delete D.asp[i];
   (D.ramp = D.ramp || []).push({ i: S.i, from: m0, to: m0 * (1 + 0.04 * Math.min(1, mb / m0)), t0: wt, dur: 4 }); // l'étoile s'alourdit à peine (au plus +4 %)
-  if (mb >= 0.03 * m0 && !(D.bh && D.bh[S.i])) (D.heavy = D.heavy || {})[S.i] = true; // un gros astre avalé : les autres étoiles se mettent à dériver vers elle
+  if (!(D.bh && D.bh[S.i])) (D.heavy = D.heavy || {})[S.i] = true; // elle a avalé quelque chose : les étoiles dont la gravité recoupe la sienne se mettent à dériver vers elle
   if (p.star && !(D.bh && D.bh[S.i])) (D.bhAt = D.bhAt || {})[S.i] = wt + 4; // elle a avalé une étoile : elle va s'effondrer en trou noir
 }
 // arrachement par couches : la matière la plus avancée vers l'étoile part d'abord ; la face s'use à plat, couche après couche
@@ -3392,6 +3533,26 @@ function drawCoast(pr, live) {
   }
 }
 
+// messages de bord : des bandeaux empilés au-dessus de la barre de vitesse, hors des commandes, façon écran d'ordinateur,
+// colorés selon leur type (alerte, stabilisation, info, Gamma…) ; ils ne se chevauchent jamais
+let banners = [];
+const BANNER_RGB = { warn: '255,179,64', stab: '255,69,58', ok: '48,209,88', info: '100,210,255', gamma: '135,206,250' };
+function banner(text, kind = 'info', alpha = 1) { if (!banners.some(b => b.text === text)) banners.push({ text, kind, alpha }); }
+function drawBanners(y0) {
+  if (!banners.length) return;
+  const h = 22, gap = 4;
+  ctx.save(); ctx.font = `600 11.5px ui-monospace, Menlo, Consolas, monospace`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  banners.forEach((b, k) => {
+    const c = BANNER_RGB[b.kind] || BANNER_RGB.info, txt = '▸ ' + b.text.toUpperCase(), w = Math.min(W - 130, ctx.measureText(txt).width + 22), x = W / 2 - w / 2, y = y0 - 10 - (k + 1) * (h + gap) + gap;
+    ctx.globalAlpha = b.alpha;
+    ctx.fillStyle = `rgba(8,12,18,0.82)`; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = `rgba(${c},0.16)`; ctx.fillRect(x, y, w, h);
+    ctx.fillStyle = `rgb(${c})`; ctx.fillRect(x, y, 3, h);
+    ctx.strokeStyle = `rgba(${c},0.7)`; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
+    ctx.fillStyle = `rgb(${c})`; ctx.fillText(txt, x + 11, y + h / 2 + 0.5, w - 16);
+  });
+  ctx.restore(); banners = [];
+}
 function label(text, x, y) {
   ctx.font = `600 13px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const w = ctx.measureText(text).width + 14;
@@ -3738,7 +3899,7 @@ function updateCam() {
 }
 
 // vue avant le lancement : zoom (1 à 4) et déplacement à deux doigts
-let view = { z: 1, px: 0, py: 0 }, pinch = null, tapUndo = null, endTap = null, endHide = false, endVis = 1, endVisT = 0;
+let endPan = null, view = { z: 1, px: 0, py: 0 }, pinch = null, tapUndo = null, endTap = null, endHide = false, endVis = 1, endVisT = 0;
 const gamePtrs = new Map();
 function pinchStart() {
   const [a, b] = [...gamePtrs.values()], mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
@@ -3746,11 +3907,11 @@ function pinchStart() {
 }
 function pinchMove() {
   const [a, b] = [...gamePtrs.values()], mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-  const z = Math.max(1, Math.min(4, pinch.z * (Math.hypot(a.x - b.x, a.y - b.y) || 1) / pinch.d));
+  const z = Math.max(state !== 'play' ? 0.55 : 1, Math.min(4, pinch.z * (Math.hypot(a.x - b.x, a.y - b.y) || 1) / pinch.d)); // fin de partie : on peut dézoomer un peu plus que la vue de base
   view.z = z; // le point du monde pris entre les doigts reste sous les doigts
   view.px = mx - baseOx * z - pinch.wx * baseScale * z;
   view.py = my - (baseOy - camY * baseScale) * z - pinch.wy * baseScale * z;
-  const lim = W * z; view.px = Math.max(-lim, Math.min(lim, view.px)); view.py = Math.max(-H * z, Math.min(H * z, view.py));
+  const lim = W * Math.max(1, z); view.px = Math.max(-lim, Math.min(lim, view.px)); view.py = Math.max(-H * Math.max(1, z), Math.min(H * Math.max(1, z), view.py));
 }
 
 function draw() {
@@ -3843,7 +4004,7 @@ function draw() {
   if (showHelp && !departed && helpRes && !helpRes.fail) { ctx.strokeStyle = 'rgba(255,255,255,0.8)'; drawPath(helpRes.path, [2, 5]); }
 
   // simulation vers un point + dérive prévue ensuite
-  if (!departed) {
+  if (planOpen()) {
     if (plan && !plan.fail) { ctx.strokeStyle = '#fff'; drawPath(plan.path, [8, 5]); drawCoast(plan.coast); }
     else if (taps.length) { ctx.strokeStyle = 'rgba(255,255,255,0.35)'; drawPath([[ship.x, ship.y]].concat(taps), [4, 6]); }
     taps.forEach(([x, y], i) => {
@@ -3911,6 +4072,15 @@ function draw() {
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(f.x, f.y, f.r * 1.6, 0, Math.PI * 2); ctx.fill();
   }
 
+  if (gammaOk() && !ship.dead) { // poussée Gamma : une grosse flamme bleue
+    const u = Math.max(1, 1.15 / scale), ex = -gammaTh.x, ey = -gammaTh.y, o = jetOrigin(ex, ey), len = u * HULL_R * (4.5 + 3 * gammaTh.p) * (0.88 + 0.2 * Math.random()), wd = u * HULL_R * 1.1;
+    ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(Math.atan2(ey, ex)); ctx.globalCompositeOperation = 'lighter';
+    for (const [k, c, al] of [[1, '47,125,255', 0.55], [0.72, '90,200,255', 0.75], [0.42, '230,247,255', 0.95]]) {
+      const g = ctx.createLinearGradient(0, 0, len * k, 0); g.addColorStop(0, `rgba(${c},${al})`); g.addColorStop(1, `rgba(${c},0)`);
+      ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(0, -wd * k); ctx.quadraticCurveTo(len * k * 0.55, -wd * k * 0.9, len * k, 0); ctx.quadraticCurveTo(len * k * 0.55, wd * k * 0.9, 0, wd * k); ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+  }
   if (!ship.dead) { const u = Math.max(1, 1.15 / scale) * (ship.suck && B[ship.suck.s] ? 0.25 + 0.75 * Math.max(0, Math.min(1, (ship.suck.rho - B[ship.suck.s].r) / Math.max(1, ship.suck.rho0 - B[ship.suck.s].r))) : 1); drawRocket(ship.x, ship.y, ship.ang, u, shipDarkness(B, ship.x, ship.y)); if (ship.wear > 0) drawShipWear(ship.x, ship.y, ship.ang, u, ship.wear); }
   ctx.restore();
 
@@ -3924,13 +4094,13 @@ function draw() {
   }
 
   // étiquettes
-  if (!departed && taps.length && !planJob && (!plan || plan.fail)) {
+  if (planOpen() && taps.length && !planJob && (!plan || plan.fail)) {
     const [sx, sy] = toScreen(...taps[taps.length - 1]); label('Aucune route jusque-là', sx, sy - 26);
   }
   if (showHelp && !departed) {
-    if (helpJob) label(`Recherche d’une solution… ${Math.round(helpJob.progress * 100)} %`, W / 2, bandTop - 80);
-    else if (helpRes && helpRes.locked) label('Solution non partagée : demande-la à ton ami', W / 2, bandTop - 80);
-    else if (!helpRes || helpRes.fail) label('Aucune solution trouvée', W / 2, bandTop - 80);
+    if (helpJob) banner(`Recherche d’une solution… ${Math.round(helpJob.progress * 100)} %`, 'info');
+    else if (helpRes && helpRes.locked) banner('Solution non partagée : demande-la à ton ami', 'warn');
+    else if (!helpRes || helpRes.fail) banner('Aucune solution trouvée', 'warn');
   }
 
   // indicateur de vitesse : barre juste au-dessus du cercle de commande, qui s'étend du centre vers les côtés
@@ -3944,6 +4114,7 @@ function draw() {
   // bandeau de commande (cercle en pointillés légers ; rouge une fois stabilisé, vert une fois posé)
   const ao = assist && assist.ph === 'out' ? Math.min(1, assist.t) : 0, asc = state === 'play' && assist ? (assist.ph === 'landed' ? '48,209,88' : ao ? `${255},${Math.round(69 + 186 * ao)},${Math.round(58 + 197 * ao)}` : '255,69,58') : null;
   ctx.strokeStyle = asc ? `rgba(${asc},${0.95 - 0.65 * ao})` : 'rgba(255,255,255,0.3)'; ctx.lineWidth = asc ? 2.5 - ao : 1.5; ctx.setLineDash(asc && ao < 0.5 ? [4, 5] : [2, 6]);
+  if (gammaOn && state === 'play') { ctx.strokeStyle = '#87cefa'; ctx.lineWidth = 2.5; ctx.setLineDash([]); } // commandes Gamma : contour bleu ciel
   const live = state === 'play' && curTh;
   const ctlJets = !live ? [] : touches.size ? ctrlJets() : [ctrlUp() ? toShip(curTh, -1) : curTh]; // jets dessinés du côté du doigt
   if (fixedNorth) {
@@ -3981,28 +4152,30 @@ function draw() {
         ctx.beginPath(); ctx.moveTo(ox0, oy0); ctx.lineTo(ox0 + dx * len, oy0 + dy * len); ctx.stroke(); }
     }
   }
+  if (gammaOn && gammaFired && state === 'play') { // « Éjection », au milieu des commandes bleues, dès la première poussée Gamma
+    const r = validBtn().w / 2; ctx.beginPath(); ctx.arc(ctrl.x, ctrl.y, r, 0, Math.PI * 2); ctx.fillStyle = 'rgba(20,60,100,0.85)'; ctx.fill(); ctx.strokeStyle = '#87cefa'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#e6f7ff'; ctx.font = `700 ${Math.round(r * 0.36)}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('Éjection', ctrl.x, ctrl.y);
+  }
   const shadowed = state === 'play' && inShadow(B, ship.x, ship.y);
   ctx.globalAlpha = shadowed ? 0.3 : 1;
-  shipPath(ctx, ctrl.x, ctrl.y, ctrlUp() ? -Math.PI / 2 : ship.ang, ctrl.r * 0.22);
-  ctx.fillStyle = '#fff'; ctx.fill(); ctx.globalAlpha = 1;
+  if (!(gammaOn && gammaFired && state === 'play')) { shipPath(ctx, ctrl.x, ctrl.y, ctrlUp() ? -Math.PI / 2 : ship.ang, ctrl.r * 0.22); ctx.fillStyle = '#fff'; ctx.fill(); }
+  ctx.globalAlpha = 1;
   ctx.font = `600 12px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff';
   ctx.fillText(`${Math.round(speed)} m/s`, ctrl.x, ((ctrl.y - ctrl.r * 0.22) + sby) / 2);
-  if (shadowed) { ctx.fillStyle = '#ffb340'; ctx.fillText('Dans l’ombre', ctrl.x, ctrl.y + ctrl.r * 0.55); }
-  { const t = (performance.now() - assistMsgT) / 1000; // « Stabilisation effectuée » : message bref et vif au-dessus des commandes
-    if (t >= 0 && t < 2.2) {
-      const k = Math.min(1, t / 0.15), al = t < 1.7 ? 1 : 1 - (t - 1.7) / 0.5, pop = 1 + 0.25 * Math.max(0, 1 - t / 0.25);
-      ctx.save(); ctx.translate(W / 2, sby - 26); ctx.scale(pop * k, pop * k); ctx.globalAlpha = al;
-      ctx.font = `800 17px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.shadowColor = 'rgba(255,69,58,0.9)'; ctx.shadowBlur = 14; ctx.fillStyle = '#fff'; ctx.fillText('Stabilisation effectuée', 0, 0);
-      ctx.restore();
-    } }
+  if (shadowed) banner('Dans l’ombre : commandes coupées', 'warn');
+  { const t = (performance.now() - assistMsgT) / 1000; // « Stabilisation effectuée » : bref
+    if (t >= 0 && t < 2.2) banner('Stabilisation effectuée', 'stab', t < 1.7 ? 1 : 1 - (t - 1.7) / 0.5); }
+  if (state === 'play' && gammaOn) banner(!gammaFired ? 'Commandes Gamma' : gamma > 0 ? 'Poussée Gamma active' : 'Gamma épuisé · Éjection', 'gamma');
+  else if (gammaReady()) banner('Gamma prêt', 'gamma');
   for (const t of touches.values()) {
     ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(t.x, t.y, 18, 0, Math.PI * 2); ctx.stroke();
   }
 
   // icônes de statut : en haut trajectoire temps réel, en bas pilote auto ; l'icône active est allumée
-  const autoOn = simFlight || (!departed && taps.length > 0);
+  const autoOn = simFlight || !!auto || (planOpen() && taps.length > 0);
+  if (auto && auto.launchT != null && wt < auto.launchT && state === 'play') banner(`Décollage dans ${(auto.launchT - wt).toFixed(1).replace('.', ',')} s`, 'ok'); // compte à rebours
+  drawBanners(sby);
   const icon = (cy, on, fn) => {
     ctx.globalAlpha = on ? 1 : 0.25; ctx.strokeStyle = '#fff'; ctx.fillStyle = '#fff'; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(30, cy, 18, 0, Math.PI * 2); ctx.stroke(); fn(30, cy); ctx.globalAlpha = 1;
@@ -4081,7 +4254,7 @@ function draw() {
   // jauge de gaz verticale (bas gauche) ; avant le départ, la partie que la simulation (ou l'aide) consommerait clignote
   {
     let need = null;
-    if (!departed && taps.length && plan && !plan.fail) need = plan.used;
+    if (planOpen() && taps.length && plan && !plan.fail) need = plan.used;
     else if (!departed && showHelp && helpRes && !helpRes.fail) need = helpRes.used;
     const gb = { x: 14, y: bandTop - 150, w: 12, h: 120 };
     const ih = gb.h - 4, fh = ih * fuel / L.fuel, nh = need === null ? 0 : Math.min(fh, ih * need / L.fuel);
@@ -4097,6 +4270,32 @@ function draw() {
     ctx.strokeStyle = short ? '#ff3b30' : '#fff'; ctx.lineWidth = 1.5; ctx.strokeRect(gb.x, gb.y, gb.w, gb.h);
     ctx.fillStyle = '#fff'; ctx.font = `600 11px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
     ctx.fillText('Gaz', gb.x - 2, gb.y + gb.h + 6);
+    if (customPlay()) { // jauge Gamma, collée à celle du gaz
+      const gg = { x: gb.x + gb.w + 2, y: gb.y, w: gb.w, h: gb.h }, fh2 = (gg.h - 4) * gamma, pulse = gammaUsed ? 0.75 + 0.25 * Math.sin(performance.now() / 90) : 1;
+      ctx.fillStyle = `rgba(135,206,250,${pulse})`; ctx.fillRect(gg.x + 2, gg.y + 2 + (gg.h - 4) - fh2, gg.w - 4, fh2);
+      ctx.strokeStyle = '#9fdcff'; ctx.lineWidth = 1.5; ctx.strokeRect(gg.x, gg.y, gg.w, gg.h);
+      ctx.fillStyle = '#d6f0ff'; ctx.font = `600 11px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
+      ctx.fillText('Gamma', gb.x - 2, gb.y + gb.h + 20);
+    }
+  }
+  // bouton Gamma (posé sur un astre, jauge pleine ou entamée) : cercle bleu ciel, flamme bleue
+  if (gammaReady() || (gammaOn && !gammaUsed && gamma > 0)) {
+    const gbn = gammaBtn();
+    ctx.beginPath(); ctx.arc(gbn.x, gbn.y, gbn.r, 0, Math.PI * 2); ctx.fillStyle = gammaOn ? 'rgba(135,206,250,0.35)' : 'rgba(0,0,0,0.5)'; ctx.fill();
+    ctx.strokeStyle = '#87cefa'; ctx.lineWidth = 2; ctx.stroke();
+    const fx = gbn.x, fy = gbn.y + gbn.r * 0.5, fr = gbn.r * 0.6, fl = 1 + 0.07 * Math.sin(performance.now() / 70);
+    const flame = (k, c) => { // flamme à trois langues
+      const h = fr * 1.55 * k * fl, w = fr * 0.8 * k;
+      ctx.beginPath(); ctx.moveTo(fx, fy);
+      ctx.bezierCurveTo(fx - w * 1.1, fy - h * 0.05, fx - w * 1.05, fy - h * 0.55, fx - w * 0.45, fy - h * 0.72); // côté gauche jusqu'à la petite langue
+      ctx.quadraticCurveTo(fx - w * 0.35, fy - h * 0.45, fx - w * 0.1, fy - h * 0.5);
+      ctx.quadraticCurveTo(fx - w * 0.2, fy - h * 0.85, fx, fy - h); // grande langue
+      ctx.quadraticCurveTo(fx + w * 0.3, fy - h * 0.7, fx + w * 0.2, fy - h * 0.5);
+      ctx.quadraticCurveTo(fx + w * 0.45, fy - h * 0.55, fx + w * 0.55, fy - h * 0.78); // petite langue droite
+      ctx.bezierCurveTo(fx + w * 1.1, fy - h * 0.5, fx + w * 1.05, fy - h * 0.05, fx, fy);
+      ctx.fillStyle = c; ctx.fill();
+    };
+    flame(1, '#2f7dff'); flame(0.7, '#5ac8ff'); flame(0.4, '#e6f7ff');
   }
 
   // explication d'une icône de statut (avant le lancement)
@@ -4132,7 +4331,7 @@ function draw() {
     if (showHelp) { ctx.fill(); ctx.fillStyle = '#000'; } else ctx.stroke();
     ctx.font = `700 14px ${FONT}`; ctx.fillText('?', cx, cy + 1);
     ctx.fillStyle = '#fff'; ctx.globalAlpha = 1;
-    if (!open && performance.now() - helpTipT < 2500) { const n = HELP_TRIES - failsOf(); label(`Solution après ${HELP_TRIES} tentatives (encore ${n})`, W / 2, bandTop - 80); ctx.fillStyle = '#fff'; }
+    if (!open && performance.now() - helpTipT < 2500) { const n = HELP_TRIES - failsOf(); banner(`Solution après ${HELP_TRIES} tentatives (encore ${n})`, 'info'); ctx.fillStyle = '#fff'; }
   }
 
   // mission complète : étapes faites cochées, étape en cours en blanc (ombre portée pour rester lisible sur les astres)

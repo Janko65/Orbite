@@ -54,6 +54,12 @@ function bodyPos(L, i, t) {
     if (D.gone[i]) return [1e7, 1e7, 0, 0];
     const st = D.st[i]; if (st) { const dt = t - st.t; return [st.x + st.vx * dt, st.y + st.vy * dt, st.vx, st.vy]; }
   }
+  const nu = D && D.nudge && D.nudge[i]; // poussé par un vaisseau écrasé : il glisse un peu puis s'arrête, légèrement décalé (ses lunes suivent)
+  const P0 = railPos(L, p, t); if (!nu) return P0;
+  const e = Math.exp(-nu.k * Math.max(0, t - nu.t0)), off = nu.d * (1 - e), v = t > nu.t0 ? nu.d * nu.k * e : 0;
+  return [P0[0] + nu.ux * off, P0[1] + nu.uy * off, P0[2] + nu.ux * v, P0[3] + nu.uy * v];
+}
+function railPos(L, p, t) {
   if (!p.orbit) return [p.x, p.y, 0, 0];
   const q = L.planets[p.orbit.p], [px, py, pvx, pvy] = bodyPos(L, p.orbit.p, t), d = p.orbit.d;
   const w = (p.orbit.dir || 1) * Math.sqrt(bodyMass(q) / (d * d * d)), a = p.orbit.a0 + w * t;
@@ -114,7 +120,7 @@ function snapshot(L, t) {
   if (D) return withBelts(L.planets.map((p, i) => {
     if (D.gone[i]) return { i, x: 1e7, y: 1e7, vx: 0, vy: 0, r: 0, m: 0, star: !!p.star, gone: true };
     const [x, y, vx, vy] = bodyPos(L, i, t);
-    const r = D.rmax[i] ?? p.r; return { i, x, y, vx, vy, r, m: D.m[i] ?? bodyMass(p), star: !!p.star, bh: !!(D.bh && D.bh[i]), h: p.star ? undefined : D.h[i], w: p.star ? 0 : p.spin || 0, za: p.star ? zoneOf(L, i, 'az') * r : 0 };
+    const r = D.rmax[i] ?? p.r; return { i, x, y, vx, vy, r, m: D.m[i] ?? bodyMass(p), star: !!p.star, bh: !!(D.bh && D.bh[i]), h: p.star ? undefined : D.h[i], w: p.star ? 0 : (p.spin || 0) + ((D.w && D.w[i]) || 0), za: p.star ? zoneOf(L, i, 'az') * r : 0 };
   }));
   if (!hasMoons(L)) {
     if (!L._B) L._B = withBelts(L.planets.map((p, i) => ({ i, x: p.x, y: p.y, vx: 0, vy: 0, r: p.r, m: bodyMass(p), star: !!p.star, w: p.star ? 0 : p.spin || 0, za: p.star ? zoneOf(L, i, 'az') * p.r : 0 })));
@@ -228,6 +234,9 @@ function missionTick(L, B, m, s, dt, landedOn) {
     if (hyp(s.x - o.x, s.y - o.y) < o.r) { m.zoneT += dt; ok = m.zoneT >= ZONE_TIME; } else m.zoneT = 0;
   } else if (o.type === 'land') {
     ok = landedOn === o.p || (landedOn >= 0 && aliasOf(L, o.p) === landedOn); // astre absorbé : on se pose sur celui qui l'a avalé
+  } else if (o.type === 'hit' || o.type === 'feed') { // un astre percuté par un autre élément ; une étoile qui avale quelque chose
+    const D = L._dyn, cnt = (D && (o.type === 'hit' ? D.hitN : D.fedN) || {})[o.p] || 0;
+    if (m.base === undefined) m.base = m.step === 0 ? 0 : cnt; ok = cnt > m.base; // (ce qui arrive après le début de cet objectif)
   } else if (o.type === 'orbit') {
     const op = aliasOf(L, o.p), p = B[op], a = Math.atan2(s.y - p.y, s.x - p.x);
     if (s.airT > 0 && hyp(s.x - p.x, s.y - p.y) < influence(B, op).soi) {
@@ -237,7 +246,7 @@ function missionTick(L, B, m, s, dt, landedOn) {
     ok = Math.abs(m.orbA) >= Math.PI * 2 * o.n;
   }
   if (ok) {
-    m.step++; m.zoneT = 0; m.orbA = 0; m.orbPrev = null;
+    m.step++; m.zoneT = 0; m.orbA = 0; m.orbPrev = null; m.base = undefined;
     if (m.step >= L.steps.length) m.done = true;
   }
 }
@@ -247,6 +256,8 @@ function stepText(L, o) {
   const p = L.planets[o.p];
   if (!p) return '?';
   if (o.type === 'land') return (o.p === L.start.p ? 'Revenir se poser sur ' : 'Se poser sur ') + bodyName(p);
+  if (o.type === 'hit') return 'Percuter ' + bodyName(p);
+  if (o.type === 'feed') return 'Nourrir ' + bodyName(p);
   return `Faire ${o.n} tour${o.n > 1 ? 's' : ''} de ${bodyName(p)}`;
 }
 
@@ -310,6 +321,7 @@ function missionControl(L, B, s, m, P0, ws) {
   while (ws.i < wps.length && hyp(wps[ws.i][0] - s.x, wps[ws.i][1] - s.y) < 70) ws.i++;
   if (ws.i < wps.length) return steer(B, s, wps[ws.i][0], wps[ws.i][1], P.vmax, P);
   if (o.type === 'zone') return steer(B, s, o.x, o.y, 0, P);
+  if (o.type === 'hit' || o.type === 'feed') return null; // (le solveur ne sait pas jouer ces objectifs)
   if (o.type === 'land') {
     const p = B[o.p], a = Math.atan2(s.y - p.y, s.x - p.x);
     if (p.w) return steerGround(B, s, p, a, P.land, P); // astre qui tourne en roue : se caler sur son sol avant de descendre
@@ -339,6 +351,7 @@ function stepCloseness(L, B, m, s) {
   const o = L.steps[m.step];
   if (!o) return 1;
   if (o.type === 'zone') return 1 / (1 + Math.max(0, hyp(s.x - o.x, s.y - o.y) - o.r) / 200);
+  if (o.type === 'hit' || o.type === 'feed') return 0;
   const p = B[o.p], d = hyp(s.x - p.x, s.y - p.y);
   if (o.type === 'land') return 0.9 / (1 + Math.max(0, d - p.r) / 200);
   return 0.5 / (1 + Math.max(0, d - influence(B, o.p).soi) / 200) + 0.45 * Math.min(1, Math.abs(m.orbA) / (2 * Math.PI * o.n));

@@ -454,8 +454,8 @@ function panelSteps(body) {
     if (s.type === 'zone') {
       row.append(el('span', { class: 't' }, 'Rester 5 s dans la zone'));
     } else {
-      row.append(el('span', { class: 't' }, s.type === 'land' ? 'Se poser sur' : 'Tours de'));
-      row.append(el('select', { style: 'flex:1.4', onchange: e => { s.p = +e.target.value; changed(false); } }, bodyOptions(Lv, s.p, q => !q.star || s.type === 'orbit')));
+      row.append(el('span', { class: 't' }, { land: 'Se poser sur', orbit: 'Tours de', hit: 'Percuter', feed: 'Nourrir' }[s.type]));
+      row.append(el('select', { style: 'flex:1.4', onchange: e => { s.p = +e.target.value; changed(false); } }, bodyOptions(Lv, s.p, q => s.type === 'feed' ? !!q.star : (!q.star || s.type === 'orbit'))));
       if (s.type === 'orbit') row.append(el('select', { style: 'flex:.6', onchange: e => { s.n = +e.target.value; changed(false); } }, [1, 2, 3].map(n => el('option', { value: n, selected: n === s.n }, `× ${n}`))));
     }
     row.append(el('button', { disabled: k === 0, onclick: () => { [Lv.steps[k - 1], Lv.steps[k]] = [Lv.steps[k], Lv.steps[k - 1]]; changed(false); renderPanel(); } }, '↑'));
@@ -470,6 +470,10 @@ function panelSteps(body) {
     el('button', { onclick: () => { Lv.steps.push({ type: 'zone', x: 500, y: 500, r: 80 }); ED.sel = { kind: 'zone', i: Lv.steps.length - 1 }; changed(false); renderPanel(); } }, '+ Zone'),
     el('button', { onclick: () => { Lv.steps.push({ type: 'land', p: first >= 0 ? first : Lv.start.p }); changed(false); renderPanel(); } }, '+ Se poser'),
     el('button', { onclick: () => { Lv.steps.push({ type: 'orbit', p: first >= 0 ? first : 0, n: 1 }); changed(false); renderPanel(); } }, '+ Tours')));
+  const star = Lv.planets.findIndex(p => p.star);
+  body.append(el('div', { class: 'row' },
+    el('button', { onclick: () => { Lv.steps.push({ type: 'hit', p: first >= 0 ? first : 0 }); changed(false); renderPanel(); } }, '+ Percuter une planète'),
+    el('button', { disabled: star < 0, onclick: () => { Lv.steps.push({ type: 'feed', p: star }); changed(false); renderPanel(); } }, '+ Nourrir une étoile')));
   body.append(el('div', { class: 'hint' }, 'Les zones se déplacent en les faisant glisser sur la carte ; touchez-en une pour régler sa taille.'));
 }
 
@@ -492,7 +496,14 @@ function panelLevel(body) {
   body.append(slider('Marge gaz', 2, 4, 0.05, mg.fuel, v => `× ${v.toFixed(2)}`, v => { Lv.margins = { ...(Lv.margins || dm), fuel: +v.toFixed(2) }; changed(false); }));
   body.append(slider('Marge chrono', 1.05, 2, 0.05, mg.time, v => `× ${v.toFixed(2)}`, v => { Lv.margins = { ...(Lv.margins || dm), time: +v.toFixed(2) }; changed(false); }));
   body.append(el('div', { class: 'hint' }, 'Gaz du niveau = gaz minimum trouvé par le solveur × marge gaz (au moins ×2 pour que la réserve de 50 % reste faisable). Chrono = meilleur temps avec 50 % de gaz × marge chrono.'));
-  body.append(el('div', { class: 'hint' }, `Actuellement : gaz ${Lv.fuel ?? '—'} · chrono ${Lv.time ?? '—'} s${Lv.dirty || !Lv.hint ? ' · à recalibrer' : ''}`));
+  body.append(el('div', { class: 'hint' }, `Actuellement : gaz ${Lv.fuel ?? '—'} · chrono ${Lv.time ?? '—'} s${Lv.manual ? ' · réglés à la main' : Lv.dirty || !Lv.hint ? ' · à recalibrer' : ''}`));
+  // réglage à la main (niveaux que le solveur ne sait pas résoudre) : gaz et chrono choisis librement
+  const setMan = (k, v, lo, hi) => { const x = +v; if (!(x >= lo && x <= hi)) return; Lv[k] = Math.round(x * 10) / 10; Lv.manual = true; delete Lv.dirty; saveDraft(); refreshLevelSelect(); };
+  body.append(el('div', { class: 'row' }, el('label', {}, 'Gaz (à la main)'),
+    el('input', { type: 'number', min: 0.5, max: 500, step: 0.5, value: Lv.fuel ?? '', placeholder: '—', onchange: e => { setMan('fuel', e.target.value, 0.5, 500); renderPanel(); } })));
+  body.append(el('div', { class: 'row' }, el('label', {}, 'Chrono (s, à la main)'),
+    el('input', { type: 'number', min: 1, max: 2000, step: 1, value: Lv.time ?? '', placeholder: '—', onchange: e => { setMan('time', e.target.value, 1, 2000); renderPanel(); } })));
+  body.append(el('div', { class: 'hint' }, 'Pour un niveau que le solveur ne sait pas résoudre : le gaz et le chrono saisis ici s’appliquent tels quels (le niveau peut alors être joué et partagé sans solution). Relancer le solveur les recalcule.'));
 }
 
 // --- Solveur ---
@@ -540,7 +551,7 @@ function startSolve(seeds) {
       const rc = ED.rec && ED.rec.level === Lv ? ED.rec : null;
       if (res.error && rc) res = { minFuel: rc.used, fuel: Math.ceil(rc.used * mg.fuel * 10) / 10, tFastHalf: rc.t, time: Math.max(1, Math.ceil(rc.t * mg.time)), hint: rc.P, hintUsed: rc.used, hintT: rc.t, fromRec: true };
       ED.lastResult = { ...res, level: Lv };
-      if (!res.error) { Lv.fuel = res.fuel; Lv.time = res.time; Lv.hint = res.hint; delete Lv.dirty; ED.hintCache = null; saveDraft(); refreshLevelSelect(); }
+      if (!res.error) { Lv.fuel = res.fuel; Lv.time = res.time; Lv.hint = res.hint; delete Lv.dirty; delete Lv.manual; ED.hintCache = null; saveDraft(); refreshLevelSelect(); }
       if (ED.tab === 'solveur') renderPanel();
       return;
     }
@@ -784,7 +795,7 @@ function openPerso() {
       el('button', { class: 'pri', onclick: () => chooseTemplate() }, '+ Créer un niveau'),
       el('button', { onclick: pasteCode }, 'Décoder un message reçu')),
     el('h3', { style: 'margin:8px 0 0;font-size:16px' }, 'Mes créations'),
-    mine.length ? mine.map((l, i) => card(l.name || 'Sans nom', l.dirty || !l.hint ? el('span', { class: 'hint' }, 'à calibrer (solveur)') : stars(l), [
+    mine.length ? mine.map((l, i) => card(l.name || 'Sans nom', !(l.manual && l.fuel && l.time) && (l.dirty || !l.hint) ? el('span', { class: 'hint' }, 'à calibrer (solveur)') : stars(l), [
       el('button', { onclick: play('mine', i) }, 'Jouer'),
       el('button', { onclick: () => { closePerso(); openEditor('perso', i); } }, 'Modifier'),
       el('button', { onclick: () => shareLevel(l) }, 'Partager'),
@@ -820,7 +831,7 @@ function shareBox(title, text, note) {
 
 // partage : le même « message extraterrestre » signé que la sauvegarde (t : N = niveau, S = solution)
 function shareLevel(l) {
-  if (l.dirty || !l.hint) { alertBox('Lance d’abord le solveur (onglet Solveur) : il vérifie que ton niveau est faisable et fixe le gaz et le chrono.'); return; }
+  if (!(l.manual && l.fuel && l.time) && (l.dirty || !l.hint)) { alertBox('Lance d’abord le solveur (onglet Solveur), ou règle le gaz et le chrono à la main (onglet Niveau).'); return; }
   const code = alienPack({ t: 'N', l: sharePayload(l) }, '🪐', '🛸');
   shareBox('Partager ce niveau 👽', `Défi Orbite : « ${l.name || 'Niveau perso'} »\nCopie tout ce message, puis dans Orbite : Créer / partager → Décoder un message reçu.\n${code}`,
     'Le niveau part sans sa solution. Tu pourras l’envoyer plus tard avec « Solution ».');
@@ -871,6 +882,7 @@ function sanitizeLevel(o) {
     if (s.type === 'zone') return { type: 'zone', x: num(s.x, -5000, 6000), y: num(s.y, -5000, 7000), r: num(s.r, 10, 500) };
     if (s.type === 'land') return { type: 'land', p: int(s.p, n) };
     if (s.type === 'orbit') return { type: 'orbit', p: int(s.p, n), n: Math.round(num(s.n, 1, 5)) };
+    if (s.type === 'hit' || s.type === 'feed') return { type: s.type, p: int(s.p, n) };
     throw 0;
   });
   const sp = int(o.start && o.start.p, n);
