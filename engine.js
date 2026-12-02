@@ -22,7 +22,7 @@ const BODY_NAMES = {
   soleil: 'le Soleil', mercure: 'Mercure', venus: 'Vénus', terre: 'la Terre', lune: 'la Lune',
   mars: 'Mars', jupiter: 'Jupiter', saturne: 'Saturne', uranus: 'Uranus', neptune: 'Neptune',
 };
-const bodyName = p => p.name || BODY_NAMES[p.type] || 'la planète';
+const bodyName = p => (typeof lookName === 'function' && lookName(p)) || p.name || BODY_NAMES[p.type] || 'la planète'; // lookName : nom retouché (LOOKS, hors empreinte) dans le jeu
 
 // racine exacte (IEEE) au lieu de Math.hypot / Math.pow : résultats identiques d'un moteur JS à l'autre
 const hyp = (x, y) => Math.sqrt(x * x + y * y);

@@ -75,6 +75,7 @@ const LEVELS = [
 // Retouches d'apparence des niveaux officiels (index à partir de 0) : rotations, anneaux, ceintures (couleurs, taille des rochers).
 // Purement visuelles : hors des empreintes des niveaux (sauvegardes et étoiles intactes) et sans effet sur les trajectoires.
 // p : astres (par index), b : ceintures (par index) ; jamais sur l'astre de départ ni sur un astre où il faut se poser.
+// Un astre peut aussi y recevoir un nouveau nom (p: { 3: { name: 'la Cible' } }) : affiché partout, sauvegardes intactes.
 const LOOKS = {
   2: {"p":{"1":{"roll":0.04}}},
   3: {"p":{"1":{"roll":-0.02}}},

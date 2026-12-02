@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 215; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 216; // à garder égal au numéro de CACHE dans sw.js
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
@@ -241,6 +241,8 @@ const starLum = p => p.lum ?? 1;
 // apparence retouchée du niveau officiel en cours (LOOKS, dans niveaux.js) : fusionnée au moment du dessin, jamais écrite dans le niveau
 // (ses empreintes, donc les sauvegardes et les étoiles, ne bougent pas)
 let curLook = null, visCache = [];
+// nom d'astre retouché (LOOKS : { p: { 2: { name: '…' } } }) : affiché partout (objectifs, messages) sans toucher au niveau ni aux sauvegardes
+function lookName(p) { if (!curLook || !curLook.p || !L || !L.planets) return null; const i = L.planets.indexOf(p), lk = i >= 0 && curLook.p[i]; return lk && lk.name || null; }
 const visP = i => { const p = L.planets[i], lk = curLook && curLook.p && curLook.p[i]; if (!lk || !p) return p; return visCache[i] || (visCache[i] = { ...p, ...lk }); };
 const shines = q => q.star && !q.bh && !q.gone; // étoile qui éclaire (un trou noir n'éclaire plus)
 // toutes les étoiles tournent sur elles-mêmes (sens et vitesse propres, réglables) : le disque de matière aspirée tourne avec elles
