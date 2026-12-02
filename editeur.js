@@ -1178,27 +1178,76 @@ const TUTO = [
     <text x="150" y="40" fill="#ffd60a" font-size="20">★ ★ ★</text>`,
     p: ['Les soleils brûlent. Les astéroïdes ne pardonnent pas. L’ombre coupe le réacteur solaire !',
       'Trois étoiles : arriver, garder la moitié du gaz, battre le chrono.'] },
+  // nouveautés (niveau 41 et suivants) : montrées aussi au lancement du niveau 41
+  { t: 'Se stabiliser', svg: `
+    <circle cx="120" cy="150" r="70" fill="#b07a4a"/>
+    <g stroke="#fff" stroke-opacity=".55" stroke-width="2" fill="none"><path d="M70 104 A70 70 0 0 1 120 80"/><path d="M114 75 L121 80 L114 86"/></g>
+    <circle cx="120" cy="150" r="104" fill="none" stroke="#30d158" stroke-width="2" stroke-dasharray="6 5"/>
+    <path d="M120 34 L128 54 L112 54 Z" fill="#fff"/>
+    <path d="M120 58 V74 M114 68 L120 75 L126 68" stroke="#30d158" stroke-width="2.5" fill="none"/>
+    <text x="8" y="22" fill="#30d158" font-size="12">stabilisé :</text>
+    <text x="8" y="36" fill="#fff" fill-opacity=".7" font-size="11">il tourne avec le sol</text>`,
+    p: ['Au-dessus d’un astre qui tourne, reste presque immobile par rapport au sol, l’arrière vers lui, pendant 3 s : le vaisseau se <b>stabilise</b> et tourne avec le sol (cercle vert).',
+      'Seule la gravité de cet astre compte alors. Pousse doucement vers le sol pour descendre et te poser sans glisser.',
+      'L’ombre coupe toujours les commandes.'] },
+  { t: 'L’énergie Gamma', svg: `
+    <circle cx="88" cy="84" r="78" fill="rgba(255,170,90,.18)" stroke="rgba(255,170,90,.6)" stroke-dasharray="4 4"/>
+    <circle cx="88" cy="84" r="44" fill="rgba(255,80,60,.25)" stroke="rgba(255,80,60,.7)" stroke-dasharray="4 4"/>
+    <circle cx="88" cy="84" r="24" fill="#ffb22e"/>
+    <path d="M146 112 L154 132 L138 132 Z" fill="#fff" transform="rotate(-50 146 124)"/>
+    <rect x="196" y="40" width="14" height="110" rx="3" fill="none" stroke="#87cefa" stroke-width="2"/>
+    <rect x="199" y="84" width="8" height="63" rx="2" fill="#87cefa"/>
+    <text x="203" y="30" fill="#87cefa" font-size="11" text-anchor="middle">Gamma</text>
+    <text x="96" y="176" fill="rgba(255,170,90,1)" font-size="11">décomposition</text>
+    <text x="4" y="176" fill="rgba(255,110,90,1)" font-size="11">aspiration</text>
+    <path d="M30 166 L62 112" stroke="rgba(255,110,90,.8)" stroke-width="1"/><path d="M130 165 L140 150" stroke="rgba(255,170,90,.9)" stroke-width="1"/>`,
+    p: ['Près d’une étoile, dans sa <b>zone de décomposition</b> (là où ton vaisseau commence à s’effriter), la jauge <b>Gamma</b> bleu ciel se remplit, d’autant plus vite que tu t’approches.',
+      'Mais la <b>zone d’aspiration</b>, plus près, ne pardonne pas.'] },
+  { t: 'La poussée Gamma', svg: `
+    <circle cx="120" cy="120" r="48" fill="#9a9a9a"/>
+    <path d="M120 54 L128 72 L112 72 Z" fill="#fff"/>
+    <g fill="#87cefa"><path d="M113 50 Q120 18 127 50 Z"/><path d="M106 54 Q104 34 114 48 Z" fill-opacity=".7"/><path d="M134 54 Q136 34 126 48 Z" fill-opacity=".7"/></g>
+    <path d="M120 176 V160 M112 166 L120 176 L128 166" stroke="#87cefa" stroke-width="3" fill="none" transform="translate(0 -4)"/>
+    <circle cx="200" cy="40" r="16" fill="rgba(135,206,250,.35)" stroke="#87cefa" stroke-width="2"/>
+    <path d="M200 30 Q206 40 200 50 Q194 40 200 30" fill="#87cefa"/>
+    <text x="150" y="80" fill="#87cefa" font-size="12">bouton Gamma</text>`,
+    p: ['Posé sur un astre (pas une étoile), touche le bouton <b>Gamma</b> : les commandes passent en bleu et c’est l’astre que tu pousses.',
+      'Une petite vis s’enfonce d’abord sous le vaisseau pour l’arrimer (1 s). Puis pousse dans la direction que tu veux : l’astre part, et une poussée en biais le fait aussi tourner. Une fois entamée, la jauge se vide en quelques secondes. Gamma marche même dans l’ombre.',
+      'Puis <b>Éjection</b>, au centre des commandes : la vis remonte (1 s) et le vaisseau se détache.'] },
+  { t: 'Percuter, nourrir', svg: `
+    <circle cx="190" cy="44" r="30" fill="#c25a30"/>
+    <circle cx="70" cy="120" r="16" fill="#9a9a9a"/>
+    <path d="M88 110 Q140 90 166 60" stroke="#87cefa" stroke-width="2" fill="none" stroke-dasharray="5 4"/>
+    <path d="M158 58 L167 59 L163 67" stroke="#87cefa" stroke-width="2" fill="none"/>
+    <circle cx="200" cy="150" r="22" fill="#ffb22e"/>
+    <circle cx="120" cy="160" r="9" fill="#9a9a9a"/>
+    <path d="M132 158 Q160 150 176 152" stroke="#ffd60a" stroke-width="2" fill="none" stroke-dasharray="4 4"/>
+    <text x="10" y="30" fill="#fff" font-size="12">Percuter</text><text x="10" y="176" fill="#ffd60a" font-size="12">Nourrir</text>`,
+    p: ['Désormais, les astres se percutent pour de vrai.',
+      '<b>Percuter</b> : envoie un astre heurter celui qui est visé. <b>Nourrir</b> : fais avaler un astre à l’étoile.',
+      'Un astre poussé ressent la gravité de tous les autres : vise en comptant avec les courbes.'] },
 ];
+const TUTO_NEW = TUTO.findIndex(T => T.t === 'Se stabiliser'); // première page des nouveautés
 
 
-function openTutorial(page = 0) {
+function openTutorial(page = 0, intro = false) { // intro : seulement les nouveautés, au lancement du niveau 41 (on revient ensuite au jeu)
   document.getElementById('tutoScr')?.remove();
   screen = 'tuto';
-  const T = TUTO[page];
-  const close = () => { document.getElementById('tutoScr')?.remove(); screen = 'home'; };
+  const T = TUTO[page], first = intro ? TUTO_NEW : 0, n = TUTO.length - first;
+  const close = () => { document.getElementById('tutoScr')?.remove(); screen = intro ? 'game' : 'home'; };
   const art = el('div', { style: 'display:flex;justify-content:center' });
   art.innerHTML = `<svg viewBox="0 0 240 180" width="100%" style="max-width:300px" font-family="system-ui,-apple-system,sans-serif">${T.svg}</svg>`;
   const text = el('div', { style: 'display:flex;flex-direction:column;gap:10px;font-size:15px;line-height:1.45' });
   text.innerHTML = T.p.map(x => `<p style="margin:0">${x}</p>`).join('');
-  const dots = el('div', { style: 'display:flex;gap:6px;justify-content:center' }, TUTO.map((_, i) => el('span', { style: `width:8px;height:8px;border-radius:4px;background:${i === page ? '#fff' : 'rgba(255,255,255,.25)'}` })));
+  const dots = el('div', { style: 'display:flex;gap:6px;justify-content:center' }, TUTO.slice(first).map((_, i) => el('span', { style: `width:8px;height:8px;border-radius:4px;background:${i + first === page ? '#fff' : 'rgba(255,255,255,.25)'}` })));
   const scr = el('div', { id: 'tutoScr', class: 'ed', style: 'top:0;bottom:0;overflow-y:auto;padding:calc(env(safe-area-inset-top) + 10px) 18px calc(env(safe-area-inset-bottom) + 16px);background:rgba(0,0,0,.88);display:flex;flex-direction:column;gap:14px' },
-    el('div', { class: 'row' }, el('button', { onclick: close }, '‹ Accueil'), el('span', { style: 'flex:1;text-align:right;color:rgba(255,255,255,.5);font-size:13px' }, `${page + 1} / ${TUTO.length}`)),
+    el('div', { class: 'row' }, el('button', { onclick: close }, intro ? '‹ Jouer' : '‹ Accueil'), el('span', { style: 'flex:1;text-align:right;color:rgba(255,255,255,.5);font-size:13px' }, `${intro ? 'Nouveautés · ' : ''}${page - first + 1} / ${n}`)),
     el('h3', { style: 'margin:4px 0 0;font-size:22px' }, T.t), art, text,
     el('div', { style: 'flex:1' }), dots,
     el('div', { class: 'row' },
-      el('button', { style: 'flex:1', disabled: page === 0, onclick: () => openTutorial(page - 1) }, 'Précédent'),
+      el('button', { style: 'flex:1', disabled: page === first, onclick: () => openTutorial(page - 1, intro) }, 'Précédent'),
       page < TUTO.length - 1
-        ? el('button', { class: 'pri', style: 'flex:1', onclick: () => openTutorial(page + 1) }, 'Suivant')
+        ? el('button', { class: 'pri', style: 'flex:1', onclick: () => openTutorial(page + 1, intro) }, 'Suivant')
         : el('button', { class: 'pri', style: 'flex:1', onclick: close }, 'C’est parti !')));
   document.body.append(scr);
 }
