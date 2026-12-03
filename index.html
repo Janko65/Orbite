@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 240; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 243; // à garder égal au numéro de CACHE dans sw.js
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
@@ -820,7 +820,7 @@ function lightDir(Bs, x, y) {
 let profOff = 0; // décalage d'angle du profil de l'astre dessiné (rotation dans le plan, en dessous d'un secteur)
 function profPath(x, y, h, add = 0) {
   ctx.beginPath();
-  for (let k = 0; k <= PROF_N; k++) { const a = k / PROF_N * Math.PI * 2 + profOff, r = h[k % PROF_N] + add; k ? ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r) : ctx.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); }
+  for (let k = 0, st = GFX.de === 'simple' ? 2 : 1; k <= PROF_N; k += st) { const a = k / PROF_N * Math.PI * 2 + profOff, r = h[k % PROF_N] + add; k ? ctx.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r) : ctx.moveTo(x + Math.cos(a) * r, y + Math.sin(a) * r); }
   ctx.closePath();
 }
 // noyau dur (visible au fond des cratères profonds, ou plus gros que la croûte après une fusion)
@@ -1060,12 +1060,17 @@ function shipDarkness(Bs, x, y) {
   }
   return Math.min(1, 0.8 * sum + 0.2 * all);
 } // la lumière colorée des étoiles est maintenant peinte avec les ombres (drawShadows)
-const shadowCv = [0, 1, 2, 3, 4, 5].map(() => document.createElement('canvas')), SH_SAMPLES = 7, SH_DRAW = 5, SH_MAX = 0.72; // SH_SAMPLES : ombre calculée pour le jeu (inchangée) ; SH_DRAW : tirages pour le dessin
+const shadowCv = [0, 1, 2, 3, 4, 5].map(() => document.createElement('canvas')), SH_SAMPLES = 7, SH_MAX = 0.72;
+// ===== Réglages graphiques (accueil, en bas à gauche) : propres à l'appareil, sans effet sur le jeu ni les sauvegardes =====
+const GFX = (() => { const d = { sh: 'haute', pa: 1, de: 'fin' }; try { return Object.assign(d, JSON.parse(localStorage.getItem('orbite-gfx') || '{}')); } catch (e) { return d; } })();
+const SH_LEVELS = { haute: [4, 5], moyenne: [6, 3], basse: [8, 1] }; // ombres : [résolution du calque (1/n), tirages pour la pénombre]
+const saveGfx = () => { try { localStorage.setItem('orbite-gfx', JSON.stringify(GFX)); } catch (e) {} }; // SH_SAMPLES : ombre calculée pour le jeu (inchangée) ; SH_DRAW : tirages pour le dessin
 function drawShadows(Bs) {
   const stars = Bs.filter(shines);
   if (!stars.length) return;
-  // masques au quart de la résolution : bien moins coûteux, et l'agrandissement adoucit encore les bords
-  const [acc, tmp, msk, lit, lacc, inter] = shadowCv, Q = 1 / 4, cw = Math.ceil(ctx.canvas.width * Q), ch = Math.ceil(ctx.canvas.height * Q), tf = new DOMMatrix([Q, 0, 0, Q, 0, 0]).multiply(ctx.getTransform());
+  // masques à basse résolution (réglable : haute 1/4, moyenne 1/6, basse 1/8) : l'agrandissement adoucit encore les bords
+  const shL = SH_LEVELS[GFX.sh] || SH_LEVELS.haute, SH_DRAW = shL[1];
+  const [acc, tmp, msk, lit, lacc, inter] = shadowCv, Q = 1 / shL[0], cw = Math.ceil(ctx.canvas.width * Q), ch = Math.ceil(ctx.canvas.height * Q), tf = new DOMMatrix([Q, 0, 0, Q, 0, 0]).multiply(ctx.getTransform());
   for (const c of shadowCv) if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
   const [ac, tc, mc, lc, la, ic] = shadowCv.map(c => c.getContext('2d'));
   { // masques réutilisés seulement si rien n'a bougé du tout (scène figée) ; sinon recalculés à chaque image : les ombres suivent exactement
@@ -1118,7 +1123,7 @@ function drawShadows(Bs) {
     mc.setTransform(1, 0, 0, 1, 0, 0); mc.clearRect(0, 0, cw, ch);
     for (let j = 0; j < SH_DRAW; j++) {
       // pénombre : nette avec une seule étoile, plus diffuse quand plusieurs lumières se mêlent ; limitée pour rester lisible
-      const off = (j / (SH_DRAW - 1) - 0.5) * 2 * (stars.length === 1 ? Math.min(0.25 * S.r, 6) : Math.min(0.8 * S.r, 30));
+      const off = SH_DRAW === 1 ? 0 : (j / (SH_DRAW - 1) - 0.5) * 2 * (stars.length === 1 ? Math.min(0.25 * S.r, 6) : Math.min(0.8 * S.r, 30));
       // tous les cônes d'ombre de ce point de l'étoile en un seul tracé (même sens de rotation : leur union ne se cumule pas),
       // ajoutés directement au masque : pas de calque intermédiaire à vider puis recopier à chaque échantillon
       // chaque cône tracé à part, opaque, sur un calque : leur réunion est exacte (une lune dans l'ombre d'une planète ne
@@ -1665,7 +1670,7 @@ function homeLayout() {
   const ship = { cx: W / 2, cy: sy, u, R, py, x: W / 2 + k.l * u - 12, y: sy + k.t * u - 12, w: (k.r - k.l) * u + 24, h: (k.b - k.t) * u + 24 };
   return { titleY, ship, play, levels: { x: W / 2 - bw - 5, y: y1, w: bw, h: 48 }, tuto: { x: W / 2 + 5, y: y1, w: bw, h: 48 },
     editor: { x: W / 2 - bw - 5, y: y1 + 58, w: bw, h: 48 }, update: { x: W / 2 + 5, y: y1 + 58, w: bw, h: 48 }, clear: { x: W / 2 - 100, y: clearY, w: 200, h: 30 },
-    save: { x: W - 56, y: H - Math.max(safeBot, 10) - 52, w: 44, h: 44 } }; // disquette : sauvegarder / récupérer
+    save: { x: W - 56, y: H - Math.max(safeBot, 10) - 52, w: 44, h: 44 }, gfx: { x: 12, y: H - Math.max(safeBot, 10) - 52, w: 44, h: 44 } }; // disquette : sauvegarder / récupérer ; engrenage : réglages graphiques
 }
 const playBtn = () => homeLayout().play;
 const levelsBtn = () => homeLayout().levels;
@@ -1812,7 +1817,7 @@ cv.addEventListener('pointerdown', e => {
   if (screen === 'editor') { editorPointerDown(e); return; }
   if (screen === 'perso' || screen === 'tuto') return;
   if (screen === 'home') {
-    { const hl = homeLayout(); if ([playBtn(), levelsBtn(), hl.tuto, editorBtn(), hl.save, hl.ship, hl.clear, hl.update].some(bx => inBox(e, bx))) homeBg = false; } // un bouton : l'animation s'arrête (nouvelle au retour)
+    { const hl = homeLayout(); if ([playBtn(), levelsBtn(), hl.tuto, editorBtn(), hl.save, hl.gfx, hl.ship, hl.clear, hl.update].some(bx => inBox(e, bx))) homeBg = false; } // un bouton : l'animation s'arrête (nouvelle au retour)
     if (inBox(e, playBtn())) { loadLevel(lvl); screen = 'game'; }
     else if (inBox(e, levelsBtn())) screen = 'levels';
     else if (inBox(e, homeLayout().tuto)) openTutorial();
@@ -1820,6 +1825,7 @@ cv.addEventListener('pointerdown', e => {
     else {
       const hl = homeLayout();
       if (inBox(e, hl.save)) openSaveModal();
+      else if (inBox(e, hl.gfx)) openGfx();
       else if (inBox(e, hl.ship)) openShipPicker();
       else if (inBox(e, hl.clear)) clearProgress();
       else if (inBox(e, hl.update)) checkUpdate();
@@ -2007,6 +2013,24 @@ function jetOrigin(ex, ey) {
   return { x: ship.x + px * -ny - py * nx, y: ship.y + px * nx - py * ny };
 }
 // choix du vaisseau (depuis l'accueil, en touchant le vaisseau)
+function openGfx() { // réglages graphiques : chaque joueur règle selon son appareil (par défaut : la qualité actuelle)
+  modal((box, close) => {
+    const row = (title, hint, key, opts) => {
+      const seg = el('div', { style: 'display:flex;gap:6px;margin-top:6px' });
+      const paint = () => [...seg.children].forEach((b, i) => { const on = String(opts[i][0]) === String(GFX[key]); b.style.background = on ? '#fff' : '#1c1c20'; b.style.color = on ? '#000' : '#fff'; });
+      for (const [v, t] of opts) seg.append(el('button', { style: 'flex:1;padding:9px 4px;border-radius:10px;border:1px solid rgba(255,255,255,.25);font:600 13px system-ui,-apple-system,sans-serif',
+        onclick: () => { GFX[key] = v; saveGfx(); paint(); if (key === 'sh') shadowMemo.k = ''; } }, t));
+      paint();
+      box.append(el('div', { style: 'margin:14px 0 2px;font-weight:700' }, title), el('div', { style: 'font-size:12px;opacity:.65' }, hint), seg);
+    };
+    box.append(el('h3', {}, 'Graphismes'));
+    row('Ombres', 'Finesse des ombres et de leur pénombre.', 'sh', [['haute', 'Haute'], ['moyenne', 'Moyenne'], ['basse', 'Basse']]);
+    row('Particules', 'Débris, magma, poussière et éclats des impacts.', 'pa', [[1, '100 %'], [0.6, '60 %'], [0.3, '30 %']]);
+    row('Déformations', 'Contour dessiné des astres cabossés ou en fusion.', 'de', [['fin', 'Détaillées'], ['simple', 'Simplifiées']]);
+    box.append(el('div', { style: 'font-size:12px;opacity:.65;margin-top:14px' }, 'Réduire ces réglages rend le jeu plus fluide sur les appareils modestes. Ils ne changent ni le jeu ni les sauvegardes.'),
+      el('button', { class: 'primary', style: 'margin-top:14px;width:100%', onclick: close }, 'OK'));
+  });
+}
 function openShipPicker() {
   modal((box, close) => {
     const grid = el('div', { style: 'display:grid;grid-template-columns:repeat(3,1fr);gap:10px' });
@@ -4317,6 +4341,15 @@ function drawHome() {
   button(hl.levels, 'Niveaux', false);
   button(hl.tuto, 'Tutoriel', false);
   button(hl.editor, 'Créer / partager', false);
+  { // engrenage : réglages graphiques
+    const b = hl.gfx, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
+    ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.beginPath(); ctx.arc(cx, cy, 21, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.fillStyle = '#fff'; ctx.beginPath();
+    for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2, r = k % 2 ? 8 : 11; ctx.lineTo(cx + Math.cos(a - 0.12) * r, cy + Math.sin(a - 0.12) * r); ctx.lineTo(cx + Math.cos(a + 0.12) * r, cy + Math.sin(a + 0.12) * r); }
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#222'; ctx.beginPath(); ctx.arc(cx, cy, 3.6, 0, Math.PI * 2); ctx.fill();
+  }
   { // disquette
     const b = hl.save, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
     ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.beginPath(); ctx.arc(cx, cy, 21, 0, Math.PI * 2); ctx.fill();
@@ -4965,6 +4998,7 @@ function frame(now) {
   if (starsHere && screen === 'game') auraEmit(fdt);
   const holes = B ? B.filter(b => b.bh && !b.gone) : []; // rien ne reste visible dans un trou noir
   for (const q of particles) {
+    if (q.nq === undefined) { q.nq = 1; if (GFX.pa < 1 && q.wait === undefined) { if (Math.random() > GFX.pa) { q.life = 0; q.dead = true; continue; } q.fw = 1 / GFX.pa; } } // réglage « Particules » : une part des nouvelles est écartée dès leur naissance (l'épave du vaisseau est toujours complète)
     if (holes.length && holes.some(h => (q.x - h.x) ** 2 + (q.y - h.y) ** 2 < h.r * h.r * 1.1)) { q.life = 0; q.dead = true; continue; }
     if (q.wait > 0) { q.wait -= fdt; continue; } // pixel encore accroché à l'épave : il part quand l'onde de choc l'atteint
     if (!q.grav && !q.rgb && B && screen === 'game') { // gaz du réacteur : il s'écrase sur l'astre et file le long de sa surface (décollage, atterrissage)
@@ -5018,7 +5052,7 @@ function frame(now) {
         if (q.free !== undefined && b.i === q.free) continue;
         const dx = q.x - b.x, dy = q.y - b.y, d2 = dx * dx + dy * dy, br = b.h ? surfR(b, dx, dy) : b.r;
         if (d2 >= br * br) continue;
-        if (!q.slide || b.star) { q.life = 0; if (b.star) starFeed(b.i, 0.00003); break; }
+        if (!q.slide || b.star) { q.life = 0; if (b.star) starFeed(b.i, 0.00003 * (q.fw || 1)); break; } // (fw : un grain gardé compte pour ceux écartés par le réglage « Particules »)
         // morceau du vaisseau : il se pose et glisse sur la surface (petit rebond, frottement)
         const d = Math.sqrt(d2) || 1, nx = dx / d, ny = dy / d, rvx = q.vx - b.vx, rvy = q.vy - b.vy, vn = rvx * nx + rvy * ny;
         q.x = b.x + nx * br; q.y = b.y + ny * br;
