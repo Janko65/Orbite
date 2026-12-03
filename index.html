@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 236; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 238; // à garder égal au numéro de CACHE dans sw.js
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
@@ -3122,6 +3122,15 @@ function mergeSplash(a, nx, ny, power) {
 }
 // grosses bulles de magma arrachées à un astre en fusion : de petits astres liquides, avec leur propre gravité
 let bigBlobs = [];
+// couleurs de remplissage des grains et des bulles, mises en cache : le même texte n'est plus refabriqué des milliers de fois par image
+// (opacité au 1/1024 : la carte graphique ne distingue que 256 niveaux, le rendu est le même)
+const FS_RGB = new Map(), FS_RGBA = new Map(), FS_HALO = [];
+const rgbFS = c => { let f = FS_RGB.get(c); if (!f) { if (FS_RGB.size > 5000) FS_RGB.clear(); FS_RGB.set(c, f = `rgb(${c})`); } return f; };
+const rgbaFS = (c, a) => { let t = FS_RGBA.get(c); if (!t) { if (FS_RGBA.size > 2000) FS_RGBA.clear(); FS_RGBA.set(c, t = []); } const k = Math.round(a * 1024); return t[k] || (t[k] = `rgba(${c},${k / 1024})`); };
+const haloFS = hot => { const k = Math.round(hot * 1024), h = k / 1024; return FS_HALO[k] || (FS_HALO[k] = `rgba(255,${90 + 80 * h | 0},20,${0.22 * h})`); };
+// teinte d'une bulle de magma selon son refroidissement : calculée une fois pour toutes (2048 crans, écart < 1/2 niveau de couleur)
+const MAGMA_TAB = Array.from({ length: 2049 }, (_, i) => { const u = i / 2048 * (MAGMA_RGB.length - 1), k = Math.min(MAGMA_RGB.length - 2, Math.floor(u)), f = u - k; return MAGMA_RGB[k].map((c, m) => Math.round(c + (MAGMA_RGB[k + 1][m] - c) * f)).join(','); });
+const magmaRGB = v => MAGMA_TAB[Math.round(Math.max(0, Math.min(1, v)) * 2048)];
 // flot de marée (astre aspiré par une étoile) : matière lumineuse, de plus en plus chaude en approchant de l'étoile
 const TIDE_MAX = 2600, TIDE_RGB = ['130,30,22', '175,45,26', '215,70,30', '240,105,35', '250,145,45', '255,180,60', '255,205,85', '255,225,120'];
 let tideCount = 0, seamCount = 0, dustCount = 0;
@@ -4510,7 +4519,7 @@ function draw() {
     if (q.mdust !== undefined) { const key = Math.round(q.mdust * 10) * 5 + Math.max(0, Math.min(4, Math.ceil(al * 5) - 1)); (dust[key] || (dust[key] = [])).push(q.x, q.y, qs); continue; }
     if (q.magma !== undefined) { blobs.push(q); continue; }
     if (al >= 1) { if (q.fsr !== q.rgb || !q.fs) { q.fsr = q.rgb; q.fs = `rgb(${q.rgb || '255,255,255'})`; } put(q.fs, q.x - qs, q.y - qs, qs * 2); continue; }
-    ctx.fillStyle = `rgba(${q.rgb || '255,255,255'},${al})`;
+    ctx.fillStyle = rgbaFS(q.rgb || '255,255,255', al);
     ctx.beginPath(); dot(q.x, q.y, qs); ctx.fill();
   }
   dust.forEach((a, key) => { if (!a) return; ctx.fillStyle = DUST_FS[key / 5 | 0][key % 5]; ctx.beginPath(); for (let i = 0; i < a.length; i += 3) ctx.rect(a[i] - a[i + 2], a[i + 1] - a[i + 2], a[i + 2] * 2, a[i + 2] * 2); ctx.fill(); });
@@ -4541,9 +4550,9 @@ function draw() {
   drawBigBlobs(); drawFlyRocks();
   if (blobs.length) { // bulles de magma : un halo tant qu'elles sont chaudes, puis une goutte sombre
     ctx.globalCompositeOperation = 'lighter';
-    for (const q of blobs) { const hot = 1 - q.magma; if (hot < 0.05) continue; const r = q.sz / scale * (q.seam ? 1.4 + hot * 0.6 : 2.2 + hot); ctx.fillStyle = `rgba(255,${90 + 80 * hot | 0},20,${0.22 * hot})`; ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, Math.PI * 2); ctx.fill(); }
+    for (const q of blobs) { const hot = 1 - q.magma; if (hot < 0.05) continue; const r = q.sz / scale * (q.seam ? 1.4 + hot * 0.6 : 2.2 + hot); ctx.fillStyle = haloFS(hot); ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, Math.PI * 2); ctx.fill(); }
     ctx.globalCompositeOperation = 'source-over';
-    for (const q of blobs) { ctx.fillStyle = `rgb(${q.rgb})`; ctx.beginPath(); ctx.arc(q.x, q.y, q.sz / scale, 0, Math.PI * 2); ctx.fill(); }
+    for (const q of blobs) { ctx.fillStyle = rgbFS(q.rgb); ctx.beginPath(); ctx.arc(q.x, q.y, q.sz / scale, 0, Math.PI * 2); ctx.fill(); }
   }
   drawScars(); // par-dessus la poussière et les gouttes de magma retombées
   flashes = flashes.filter(f => performance.now() - f.t0 < (f.dur || 260));
@@ -4939,6 +4948,8 @@ function frame(now) {
   if ((screen === 'game') !== wakeWant) keepAwake(screen === 'game');
   moveWrecks(fdt); moveBigBlobs(fdt); moveFlyRocks(fdt); moveSparks(fdt);
   const starsHere = !!(B && B.some(b => b.star && !b.gone)); // une étoile : les débris qui l'approchent seront happés
+  const hitList = B && bigBlobs.length ? B.concat(bigBlobs) : B, capOf = new Map(); // obstacles des débris, et portée du canal de chaque étoile : une fois par image, pas par grain
+  if (starsHere) for (const S of B) if (S.star && !S.gone) capOf.set(S, Math.max(S.r * 3, zoneOf(L, S.i, 'dz') * S.r));
   if (starsHere && screen === 'game') auraEmit(fdt);
   const holes = B ? B.filter(b => b.bh && !b.gone) : []; // rien ne reste visible dans un trou noir
   for (const q of particles) {
@@ -4963,7 +4974,7 @@ function frame(now) {
       q.vx += ax * fdt; q.vy += ay * fdt;
       if (q.tide === undefined && starsHere) for (const S of B) { // gouttes de magma, roches, poussières qui passent trop près : happées par le canal
         if (!S.star || S.gone) continue;
-        const cap = Math.max(S.r * 3, zoneOf(L, S.i, 'dz') * S.r);
+        const cap = capOf.get(S) ?? Math.max(S.r * 3, zoneOf(L, S.i, 'dz') * S.r);
         if ((q.x - S.x) ** 2 + (q.y - S.y) ** 2 < cap * cap) { q.tide = S.i; q.tb = 0; q.c = quantRGB(q.magma !== undefined && q.magma < 0.6 ? '255,170,80' : q.rgb || '200,180,160'); delete q.magma; tideCount++; break; }
       }
       if (q.tide !== undefined) { // flot de marée : près de l'étoile, il s'enroule en spirale (disque qui tourbillonne) avant d'y tomber
@@ -4989,9 +5000,9 @@ function frame(now) {
         }
       }
       if (q.ae) { const S = B[q.tide]; if (!S || S.gone || hyp(q.x - S.x, q.y - S.y) < S.r) q.life = 0; q.x += q.vx * fdt; q.y += q.vy * fdt; continue; } // pixel du halo : il ne touche rien, il finit dans l'étoile
-      if (bigBlobs.length) { const [bx, by] = blobGravity(q.x, q.y); q.vx += bx * fdt; q.vy += by * fdt; } // mini gravité des grosses bulles
+      if (bigBlobs.length) for (const g of bigBlobs) { const dx = g.x - q.x, dy = g.y - q.y, d2 = Math.max(dx * dx + dy * dy, g.r * g.r), f = g.m / (d2 * Math.sqrt(d2)) * fdt; q.vx += f * dx; q.vy += f * dy; } // mini gravité des grosses bulles
       const rk = q.slide ? beltRockAt(q.x, q.y) : null; // les débris rebondissent et glissent aussi sur les cailloux des ceintures
-      for (const b of rk ? [rk] : bigBlobs.length ? B.concat(bigBlobs) : B) {
+      for (const b of rk ? [rk] : hitList) {
         if (q.free !== undefined && b.i === q.free) continue;
         const dx = q.x - b.x, dy = q.y - b.y, d2 = dx * dx + dy * dy, br = b.h ? surfR(b, dx, dy) : b.r;
         if (d2 >= br * br) continue;
@@ -5005,8 +5016,7 @@ function frame(now) {
     }
     if (q.mdust !== undefined) { q.mdust = Math.min(1, q.mdust + fdt / 4.5); const kd = Math.max(0, 1 - 0.45 * fdt); q.vx *= kd; q.vy *= kd; }
     if (q.magma !== undefined && q.magma < 1) { // bulle de magma : elle refroidit en quelques secondes (orange vif → croûte sombre)
-      q.magma = Math.min(1, q.magma + fdt / 7); const u = q.magma * (MAGMA_RGB.length - 1), k = Math.min(MAGMA_RGB.length - 2, Math.floor(u)), f = u - k;
-      q.rgb = MAGMA_RGB[k].map((c, m) => Math.round(c + (MAGMA_RGB[k + 1][m] - c) * f)).join(',');
+      q.magma = Math.min(1, q.magma + fdt / 7); q.rgb = magmaRGB(q.magma);
     }
     q.x += q.vx * fdt; q.y += q.vy * fdt; q.life -= fdt;
   }
