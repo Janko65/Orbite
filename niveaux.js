@@ -121,3 +121,57 @@ if (typeof module !== 'undefined') module.exports = LEVELS;
 
 // zones des étoiles (décomposition dz, aspiration az, décor ez, en rayons d'étoile) : calées pour que rien ne bouge sans le vaisseau
 for (const [k, z] of Object.entries({"7":{"0":{"dz":4.5,"az":1.6,"ez":6.61}},"8":{"0":{"dz":4.29,"az":1.6,"ez":5.46}},"13":{"0":{"dz":3.59,"az":1.6,"ez":4.59}},"17":{"0":{"dz":1.86,"az":1.6,"ez":2.43}},"19":{"0":{"dz":3.68,"az":1.6,"ez":4.65}},"20":{"0":{"dz":3.35,"az":1.6,"ez":4.29}},"21":{"0":{"dz":1.61,"ez":2.11},"1":{"dz":3.5,"az":1.6,"ez":4.48}},"22":{"0":{"dz":3,"az":1.6,"ez":3.85}},"23":{"2":{"dz":3.6,"az":1.6,"ez":4.75}},"24":{"0":{"dz":2.98,"az":1.6,"ez":3.15}},"25":{"1":{"dz":4.5}},"26":{"0":{"dz":2.85,"az":1.6,"ez":3.66}},"27":{"0":{"dz":2.39,"az":1.6,"ez":3.09}},"28":{"1":{"dz":2.9,"ez":8.59},"2":{"dz":4.5,"az":1.6,"ez":8.53}},"29":{"0":{"dz":3.65,"az":1.6,"ez":4.78}},"30":{"0":{"dz":1.92,"az":1.6,"ez":2.5}},"31":{"1":{"dz":2.94,"az":1.6,"ez":3.77}},"32":{"0":{"dz":3.28,"az":1.52}},"33":{"0":{"dz":4.41,"az":1.6,"ez":5.61},"1":{"dz":4.5,"az":1.6},"2":{"dz":3.06,"az":1.6,"ez":3.93}},"34":{"0":{"dz":2.98,"az":1.6,"ez":3.81}},"35":{"0":{"dz":3.72,"az":1.6,"ez":4.84}},"36":{"0":{"dz":1.69,"ez":2.16}},"37":{"1":{"dz":2.4,"az":1.6,"ez":5.03}},"38":{"0":{"ez":1.31}},"39":{"0":{"dz":2.85,"az":1.6,"ez":3.66},"4":{"dz":3.2,"ez":4.25}}})) (LOOKS[k] = LOOKS[k] || {}).z = z;
+
+// ===== Univers : un voyage en six secteurs (10 niveaux chacun) =====
+// Purement visuel, comme LOOKS : ciel, aspect des astres (skin + palette) et noms. Rien n'est écrit dans LEVELS :
+// les empreintes des niveaux (sauvegardes, étoiles) ne bougent pas. Les astres déjà nommés, teintés ou « perso » gardent leur aspect et leur nom.
+const SECTORS = [
+  { name: 'La Périphérie', sky: 'voie',
+    skin: { terre: ['ocean', '#1d4f7a', '#3f7fa8', '#0f2c48', '#e8f2ff'], mars: ['rouille', '#9a5a3c', '#c8845e', '#5e3222', '#efe0d2'], petit: ['roc', '#8e9094', '#b8babd', '#5c5e63', '#d8dadc'],
+      chaud: ['geante', '#c9b48e', '#e6d6b4', '#8f7354', '#b5523a'], froid: ['geante', '#5e8fc4', '#9cc4e6', '#2f5a8c', '#e0f0ff'], venus: ['geante', '#d8c08c', '#f0dfb6', '#a88a58', '#fff4d8'] },
+    names: ['Halvenne', 'Corvadis', 'Mirrhen', 'Taberos', 'Quillon', 'Séveris', 'Dorvane', 'Kestrel', 'Varsa', 'Lunemar', 'Pellas', 'Brennoch', 'Tollis', 'Neyra', 'Calvos', 'Rhodane', 'Morvith', 'Sélènis', 'Gaudre', 'Fennick', 'Wendar', 'Tarsis'],
+    stars: ['Hespéra', 'Calixte', 'Norrin', 'Vélane'] },
+  { name: "La Mer d'Ambre", sky: 'ambre',
+    skin: { terre: ['dune', '#c98a4b', '#e8b77a', '#8a5530', '#f6e2c0'], mars: ['dune', '#b5633a', '#d89062', '#6e3420', '#f0d0b0'], petit: ['roc', '#a88a6a', '#cbb090', '#6e5640', '#e8d8c0'],
+      chaud: ['geante', '#d69a52', '#f0c88a', '#8a5a2e', '#fff0d0'], froid: ['geante', '#3f8f8a', '#7fc0b4', '#1f5550', '#f0e0b0'], venus: ['dune', '#d8b070', '#f0d49c', '#9a7440', '#fff2d8'] },
+    names: ['Sahrâm', 'Qadesh', 'Tamirah', 'Zahrek', 'Morraq', 'Sayyad', 'Djerran', 'Nashira', 'Thalib', 'Ruqan', 'Kessadûn', 'Bayâd', 'Zafrân', 'Marrâkah', 'Sîrrah', 'Dahna', 'Kharoub', 'Tihâm', 'Wadirân', 'Jâmal', 'Rhâmis', 'Qasbah', 'Sirocco', 'Dhûmar', 'Tafilal', 'Barkhan'],
+    stars: ['Shams', 'Kawkab', 'Najmar', 'Sohaïl'] },
+  { name: "L'Ancien Empire", sky: 'empire',
+    skin: { terre: ['cite', '#3b3a42', '#6a6470', '#1e1d24', '#ffd38a'], mars: ['rouille', '#8a5a44', '#b8866a', '#523022', '#e8d6c8'], petit: ['roc', '#8a8680', '#b4b0a8', '#58544e', '#dcd8d0'],
+      chaud: ['geante', '#a8865a', '#d6b88a', '#5e4630', '#f4e6c8'], froid: ['geante', '#4a5a8a', '#8090c0', '#283258', '#e6e0ff'], venus: ['cite', '#4a4238', '#7a6e5e', '#262018', '#ffcf7a'] },
+    names: ['Imperis', 'Aurelon', 'Valdoria', 'Castrum', 'Palatine', 'Corvinus', 'Magistra', 'Sénéchal', 'Dynastia', 'Prolixe', 'Lucrèce', 'Basileus', 'Trévane', 'Concordia', 'Mausolée', 'Régence', 'Novacour', 'Vespérine', 'Praetor', 'Galbane', 'Tribunal', 'Saturnalis', 'Hégémone', 'Domitia', 'Carolane', 'Mécène', 'Patrice', 'Tétrarque', 'Gonfalon', 'Licteur', 'Vestale'],
+    stars: ['Sol Regis', "Couronne", 'Lanterne', 'Pharos', 'Diadème', 'Sceptre', 'Basilique'] },
+  { name: 'La Nébuleuse de Cendre', sky: 'pourpre',
+    skin: { terre: ['cendre', '#2a2224', '#4a3a3a', '#141012', '#ff7a2a'], mars: ['cendre', '#3a2420', '#5a3a30', '#1a100e', '#ff9a3a'], petit: ['roc', '#4a4450', '#706878', '#2a2630', '#a898b0'],
+      chaud: ['geante', '#7a3f7a', '#b070a8', '#3e1e40', '#ffd0f0'], froid: ['geante', '#4a3f9a', '#8070d0', '#241e58', '#e0d8ff'], venus: ['geante', '#9a5a6a', '#c88a98', '#502a34', '#ffe0e8'] },
+    names: ['Pyrrhos', 'Ignara', 'Fornax', 'Basalte', 'Sulfura', 'Vulcane', 'Brasimon', 'Moloch', 'Cindra', 'Fumerolle', 'Tephra', 'Charbonne', 'Scorie', 'Malebranche', 'Gehenne', 'Karst', 'Tisonne', 'Braséa', 'Néréside', 'Varech', 'Soufrière', 'Lapilli', 'Calderon', 'Magmara', 'Pyroclaste', 'Ténèbre', 'Ustrine', 'Fuligine', 'Crassane', 'Rougeoie', 'Volute'],
+    stars: ['Fournaise', 'Brandon', 'Sanguine', 'Tison', 'Fanal', 'Escarbille', 'Grenat', 'Ardente', 'Pourpre-Feu'] },
+  { name: 'Les Marches de Givre', sky: 'aurore',
+    skin: { terre: ['glace', '#cfe4f0', '#ffffff', '#7fa8c8', '#5fd0c0'], mars: ['rouille', '#a87a6a', '#d0a898', '#6a4a40', '#f4ece8'], petit: ['roc', '#9aa8b4', '#c8d4de', '#64707c', '#eef6ff'],
+      chaud: ['geante', '#8a9ab0', '#c0cede', '#4e5a70', '#f0f4ff'], froid: ['geante', '#3f9a9a', '#8fd0c8', '#1f5658', '#e0fff8'], venus: ['glace', '#d8e8e0', '#ffffff', '#90b0a8', '#a0e0ff'] },
+    names: ['Frimas', 'Glacène', 'Norrvik', 'Skaldis', 'Bérylle', 'Névé', 'Kaltenn', 'Grésil', 'Vindraë', 'Hivernal', 'Sjöhalm', 'Talvane', 'Fjell', 'Brumaire', 'Kristvik', 'Givrelune', 'Rimfrost', 'Pôlaire'],
+    stars: ['Boréale', 'Sverr', 'Vigile', 'Lueur', 'Nordlys'] },
+  { name: 'Le Cœur de la Galaxie', sky: 'coeur',
+    skin: { terre: ['jungle', '#2f6a3a', '#5a9a5a', '#16381e', '#3f8fb0'], mars: ['rouille', '#b07840', '#d8a870', '#684420', '#f8e8c8'], petit: ['cristal', '#a898c8', '#e0d8f8', '#685888', '#ffffff'],
+      chaud: ['geante', '#c07a4a', '#f0b880', '#6a3a22', '#fff0e0'], froid: ['geante', '#3a6ab0', '#7aa8e0', '#1a3a70', '#f0f8ff'], venus: ['cite', '#383848', '#686880', '#1a1a26', '#9ad8ff'] },
+    names: ['Sanctum', 'Nexara', 'Axiomar', 'Primordia', 'Élysande', 'Kairon', 'Solenne', 'Verdance', 'Cælum', 'Oriel', 'Genèse', 'Zénith', 'Omphale', 'Seraphis', 'Lumière-Mère', 'Vaïra', 'Thalès', 'Noosphère', 'Ultima', 'Paradis'],
+    stars: ['Cor Galactis', 'Aïon', 'Origine', 'Phanès'] },
+];
+const SKIN_OF_TYPE = { terre: 'terre', mars: 'mars', lune: 'petit', mercure: 'petit', jupiter: 'chaud', saturne: 'chaud', uranus: 'froid', neptune: 'froid', venus: 'venus' };
+(function buildUniverse() {
+  const cnt = SECTORS.map(() => [0, 0]); // les noms se suivent dans la liste du secteur : chaque monde a le sien
+  LEVELS.forEach((lv, i) => {
+    if (i >= 60) return;
+    const S = SECTORS[Math.floor(i / 10)], c = cnt[Math.floor(i / 10)], lk = LOOKS[i] || (LOOKS[i] = {}), P = lk.p || (lk.p = {});
+    lk.sky = S.sky; lk.sector = S.name;
+    lv.planets.forEach((p, k) => {
+      if (p.frag) return;
+      const q = P[k] || (P[k] = {});
+      if (!p.name) q.name = p.star ? S.stars[c[1]++ % S.stars.length] : S.names[c[0]++ % S.names.length];
+      if (p.star || p.type === 'perso' || p.tint) return;
+      const sk = S.skin[SKIN_OF_TYPE[p.type]]; if (!sk) return;
+      q.skin = sk[0]; q.pal = sk.slice(1);
+    });
+  });
+  if (LOOKS[2] && LOOKS[2].p[1]) LOOKS[2].title = 'Le tour de ' + LOOKS[2].p[1].name; // « Le tour de Mars » : Mars a changé de nom
+})();

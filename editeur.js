@@ -8,7 +8,7 @@
 
 const BODY_TYPES = ['terre', 'lune', 'mars', 'mercure', 'venus', 'jupiter', 'saturne', 'uranus', 'neptune', 'perso', 'soleil'];
 const TYPE_LABEL = { terre: 'Terre', lune: 'Lune', mars: 'Mars', mercure: 'Mercure', venus: 'Vénus', jupiter: 'Jupiter', saturne: 'Saturne', uranus: 'Uranus', neptune: 'Neptune', perso: 'Personnalisée', soleil: 'Soleil (étoile)' };
-const STYLES = { roche: 'Rocheuse', gaz: 'Gazeuse', ocean: 'Océan', glace: 'Glace' };
+const STYLES = { roche: 'Rocheuse', gaz: 'Gazeuse', ocean: 'Océan', glace: 'Glace', dune: 'Dunes', rouille: 'Désert rouge', cite: 'Cité-monde', cendre: 'Volcanique', jungle: 'Jungle', cristal: 'Cristal', geante: 'Géante gazeuse' };
 
 const DEV_PASSWORD = 'admin'; // mode développeur : modifier les niveaux officiels et exporter niveaux.js
 const ED = { mode: 'perso', levels: [], cur: 0, sel: null, tab: 'astre', drag: null, solve: null, showHint: true, hintCache: null, top: 0,
@@ -481,6 +481,10 @@ function panelSteps(body) {
 function panelLevel(body) {
   const Lv = EL(), dm = defaultMargins(ED.cur, ED.levels.length), mg = Lv.margins || dm;
   body.append(el('div', { class: 'row' }, el('label', {}, 'Nom'), el('input', { type: 'text', value: Lv.name || '', oninput: e => { Lv.name = e.target.value; saveDraft(); refreshLevelSelect(); } })));
+  // ciel du niveau (décor seulement : hors empreinte, les étoiles gagnées restent)
+  body.append(el('div', { class: 'row' }, el('label', {}, 'Ciel'),
+    el('select', { onchange: e => { if (e.target.value) Lv.sky = e.target.value; else delete Lv.sky; saveDraft(); } },
+      [['', 'Espace noir'], ['hasard', 'Au hasard'], ...Object.entries(SKY).map(([k, t]) => [k, t.name])].map(([k, t]) => el('option', { value: k, selected: k === (Lv.sky || '') }, t)))));
   body.append(el('div', { class: 'row' }, el('label', {}, 'Départ'),
     el('select', { onchange: e => { Lv.start.p = +e.target.value; changed(false); } }, bodyOptions(Lv, Lv.start.p, q => !q.star && !q.orbit))));
   // grand voyage : carte deux fois plus haute, l'espace ajouté est au-dessus (tout le niveau descend de 2000 m)
@@ -816,7 +820,7 @@ function openPerso() {
 const b64e = s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const b64d = s => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
 // ce qui part avec le niveau : tout sauf la solution
-const sharePayload = l => JSON.parse(JSON.stringify({ name: l.name || 'Niveau perso', h: l.h, planets: l.planets, start: l.start, steps: l.steps, belts: l.belts, fuel: l.fuel, time: l.time }, (k, v) => k === '_B' ? undefined : v));
+const sharePayload = l => JSON.parse(JSON.stringify({ name: l.name || 'Niveau perso', h: l.h, sky: l.sky, planets: l.planets, start: l.start, steps: l.steps, belts: l.belts, fuel: l.fuel, time: l.time }, (k, v) => k === '_B' ? undefined : v));
 
 function shareBox(title, text, note) {
   modal((box, close) => {
@@ -889,6 +893,7 @@ function sanitizeLevel(o) {
   if (planets[sp].star || planets[sp].orbit) throw 0;
   const lv = { name: str(o.name, 40) || 'Niveau reçu', planets, start: { p: sp, a: num(o.start.a, -10, 10) }, steps, fuel: num(o.fuel, 0.1, 500), time: num(o.time, 1, 2000) };
   if (o.h === 2 * WORLD_H) lv.h = o.h;
+  if (o.sky === 'hasard' || (typeof SKY !== 'undefined' && SKY[o.sky])) lv.sky = o.sky;
   if (Array.isArray(o.belts) && o.belts.length) lv.belts = o.belts.slice(0, 10).map(b => { const q = { p: int(b.p, n), r: num(b.r, 10, 3000), w: num(b.w, 2, 400) }; if (b.e !== undefined && +b.e < 1) q.e = num(b.e, 0.3, 1); if (b.tilt) q.tilt = num(b.tilt, -90, 90); if (+b.vc) q.vc = num(b.vc, 0, 1); if (b.rs !== undefined && +b.rs !== 1) q.rs = num(b.rs, 0.5, 2.5); return q; });
   return lv;
 }
@@ -1106,126 +1111,35 @@ function editorDraw() {
 }
 
 // ===== Tutoriel (bouton de l'accueil) =====
-// pages illustrées : commandes, puissance des gaz, réserve de gaz, vitesse et atterrissage, gravité, étoiles et ceintures, outils, objectifs
+// pages illustrées par des captures du jeu (tuto-1.jpg à tuto-11.jpg, à côté des autres fichiers)
 const TUTO = [
-  { t: 'Le vide', svg: `
-    <circle cx="60" cy="150" r="42" fill="#1f5fae"/><path d="M60 100 L66 112 L54 112 Z" fill="#fff"/>
-    <path d="M62 98 C90 40 170 20 215 60" stroke="#fff" stroke-width="2" fill="none" stroke-dasharray="6 5"/>
-    <circle cx="200" cy="110" r="26" fill="#c25a30"/>
-    <g fill="#ffd60a"><circle cx="62" cy="96" r="4"/><circle cx="140" cy="34" r="3"/><circle cx="205" cy="52" r="3"/></g>
-    <text x="74" y="94" fill="#ffd60a" font-size="11">1 décollage</text><text x="118" y="22" fill="#ffd60a" font-size="11">petites tapes</text>`,
-    p: ['L’espace est immense. Ton réservoir, non.',
-      'Chaque voyage se gagne à l’élan et à la gravité.'] },
-  { t: 'Le réacteur', svg: `
-    <circle cx="120" cy="80" r="62" fill="none" stroke="#fff" stroke-opacity=".35" stroke-dasharray="3 6"/>
-    <path d="M120 64 L131 92 L109 92 Z" fill="#fff"/>
-    <circle cx="170" cy="80" r="12" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="2"/>
-    <g stroke="#fff" stroke-width="2"><line x1="134" y1="80" x2="160" y2="80"/><line x1="134" y1="74" x2="156" y2="70"/><line x1="134" y1="86" x2="156" y2="90"/></g>
-    <path d="M100 80 H50 M58 72 L50 80 L58 88" stroke="#30d158" stroke-width="3" fill="none"/>
-    <text x="40" y="112" fill="#30d158" font-size="12">le vaisseau part par ici</text>`,
-    p: ['Le gaz sort du côté de ton doigt. Le vaisseau part à l’opposé.',
-      'Plusieurs doigts, plusieurs jets. Au clavier, les flèches.'] },
-  { t: 'La poussée', svg: `
-    <circle cx="120" cy="80" r="62" fill="none" stroke="#fff" stroke-opacity=".35" stroke-dasharray="3 6"/>
-    <circle cx="151" cy="80" r="6" fill="#ffd60a"/><text x="136" y="102" fill="#ffd60a" font-size="11">doux</text>
-    <circle cx="182" cy="80" r="6" fill="#ff6b61"/><text x="172" y="66" fill="#ff6b61" font-size="11">fort</text>`,
-    p: ['Au bord du cercle, toute la puissance.',
-      'Près du centre, une simple correction.'] },
-  { t: 'Boussole ou Fixe', svg: `
-    <circle cx="62" cy="82" r="46" fill="none" stroke="#fff" stroke-opacity=".35" stroke-dasharray="3 6"/>
-    <g transform="translate(62 82) rotate(35)"><path d="M0 -13 L9 9 L-9 9 Z" fill="#fff"/></g>
-    <text x="62" y="150" fill="#fff" font-size="12" text-anchor="middle">Boussole</text>
-    <g fill="none" stroke="#fff" stroke-opacity=".5" stroke-dasharray="3 4">
-      <rect x="166" y="34" width="20" height="34" rx="6"/><rect x="166" y="96" width="20" height="34" rx="6"/>
-      <rect x="128" y="72" width="34" height="20" rx="6"/><rect x="190" y="72" width="34" height="20" rx="6"/></g>
-    <path d="M176 70 L184 90 L168 90 Z" fill="#fff"/>
-    <text x="176" y="150" fill="#fff" font-size="12" text-anchor="middle">Fixe</text>`,
-    p: ['<b>Boussole</b> : les directions de l’écran.',
-      '<b>Fixe</b> : celles du vaisseau.',
-      'Le bouton Boussole, à droite du réacteur, change de mode.'] },
-  { t: 'La gravité', svg: `
-    <circle cx="140" cy="90" r="34" fill="#c25a30"/>
-    <path d="M10 165 C120 160 205 135 192 90 S170 30 228 18" stroke="#fff" stroke-width="2" fill="none" stroke-dasharray="6 5"/>
-    <path d="M219 13 L229 18 L221 26" stroke="#fff" stroke-width="2" fill="none"/>
-    <text x="10" y="20" fill="#ffd60a" font-size="12">virage gratuit</text>`,
-    p: ['Chaque astre t’attire.',
-      'Frôle-le pour virer sans brûler de gaz.'] },
-  { t: 'L’atterrissage', svg: `
-    <path d="M10 165 Q120 140 230 165 L230 180 L10 180 Z" fill="#3d7f3b"/>
-    <g transform="translate(55 60) rotate(-50)"><path d="M0 -11 L8 9 L-8 9 Z" fill="#fff" fill-opacity=".5"/></g>
-    <path d="M78 66 Q100 66 110 80" stroke="#fff" stroke-opacity=".5" fill="none" stroke-dasharray="3 4"/>
-    <path d="M120 84 L128 106 L112 106 Z" fill="#fff"/>
-    <g stroke="#ffb340" stroke-width="3"><line x1="120" y1="112" x2="120" y2="138"/><line x1="114" y1="110" x2="108" y2="132"/><line x1="126" y1="110" x2="132" y2="132"/></g>
-    <g stroke="#30d158" stroke-width="3"><line x1="188" y1="146" x2="200" y2="158"/><line x1="200" y1="146" x2="188" y2="158"/></g>
-    <text x="140" y="96" fill="#ffd60a" font-size="11">grosse poussée</text><text x="140" y="110" fill="#ffd60a" font-size="11">pour freiner</text>
-    <text x="12" y="40" fill="#fff" fill-opacity=".7" font-size="11">redresse-le doucement</text>`,
-    p: ['Sur l’arrière, et lentement.',
-      'La croix au bout de ta trajectoire verdit quand l’approche est bonne.',
-      'Le bouton Réglages peut redresser le vaisseau pour toi, contre du gaz.'] },
-  { t: 'La route', svg: `
-    <path d="M40 120 Q60 40 170 30" stroke="#fff" stroke-width="2" fill="none" stroke-dasharray="8 5"/>
-    <circle cx="170" cy="30" r="9" fill="#000" stroke="#fff"/><text x="166" y="34" fill="#fff" font-size="10">1</text>
-    <circle cx="120" cy="140" r="34" fill="#fff"/><text x="120" y="138" fill="#000" font-size="13" font-weight="700" text-anchor="middle">Valider</text>
-    <text x="120" y="152" fill="#000" font-size="8" text-anchor="middle">la trajectoire</text>`,
-    p: ['Touche l’espace : une route s’affiche, avec son coût en gaz.',
-      '<b>Valider</b> confie le vaisseau au pilote auto. Le réacteur te rend la main.',
-      'Le bouton ? montre une solution.'] },
-  { t: 'Les étoiles', svg: `
-    <circle cx="20" cy="20" r="40" fill="#ffb22e"/>
-    <circle cx="120" cy="80" r="24" fill="#3b6ee0"/>
-    <path d="M108 101 L180 160 L215 132 L138 62 Z" fill="#000" fill-opacity=".55"/>
-    <g fill="#8d8070"><circle cx="30" cy="140" r="4"/><circle cx="48" cy="150" r="3"/><circle cx="66" cy="157" r="4"/><circle cx="14" cy="128" r="3"/></g>
-    <text x="150" y="40" fill="#ffd60a" font-size="20">★ ★ ★</text>`,
-    p: ['Les soleils brûlent. Les astéroïdes ne pardonnent pas. L’ombre coupe le réacteur solaire !',
-      'Trois étoiles : arriver, garder la moitié du gaz, battre le chrono.'] },
-  // nouveautés (niveau 41 et suivants) : montrées aussi au lancement du niveau 41
-  { t: 'Se stabiliser', svg: `
-    <circle cx="120" cy="150" r="70" fill="#b07a4a"/>
-    <g stroke="#fff" stroke-opacity=".55" stroke-width="2" fill="none"><path d="M70 104 A70 70 0 0 1 120 80"/><path d="M114 75 L121 80 L114 86"/></g>
-    <circle cx="120" cy="150" r="104" fill="none" stroke="#30d158" stroke-width="2" stroke-dasharray="6 5"/>
-    <path d="M120 34 L128 54 L112 54 Z" fill="#fff"/>
-    <path d="M120 58 V74 M114 68 L120 75 L126 68" stroke="#30d158" stroke-width="2.5" fill="none"/>
-    <text x="8" y="22" fill="#30d158" font-size="12">stabilisé :</text>
-    <text x="8" y="36" fill="#fff" fill-opacity=".7" font-size="11">il tourne avec le sol</text>`,
-    p: ['Au-dessus d’un astre qui tourne, reste presque immobile par rapport au sol, l’arrière vers lui, pendant 3 s : le vaisseau se <b>stabilise</b> et tourne avec le sol (cercle vert).',
-      'Seule la gravité de cet astre compte alors. Pousse doucement vers le sol pour descendre et te poser sans glisser.',
-      'L’ombre coupe toujours les commandes.'] },
-  { t: 'L’énergie Gamma', svg: `
-    <circle cx="88" cy="84" r="78" fill="rgba(255,170,90,.18)" stroke="rgba(255,170,90,.6)" stroke-dasharray="4 4"/>
-    <circle cx="88" cy="84" r="44" fill="rgba(255,80,60,.25)" stroke="rgba(255,80,60,.7)" stroke-dasharray="4 4"/>
-    <circle cx="88" cy="84" r="24" fill="#ffb22e"/>
-    <path d="M146 112 L154 132 L138 132 Z" fill="#fff" transform="rotate(-50 146 124)"/>
-    <rect x="196" y="40" width="14" height="110" rx="3" fill="none" stroke="#87cefa" stroke-width="2"/>
-    <rect x="199" y="84" width="8" height="63" rx="2" fill="#87cefa"/>
-    <text x="203" y="30" fill="#87cefa" font-size="11" text-anchor="middle">Gamma</text>
-    <text x="96" y="176" fill="rgba(255,170,90,1)" font-size="11">décomposition</text>
-    <text x="4" y="176" fill="rgba(255,110,90,1)" font-size="11">aspiration</text>
-    <path d="M30 166 L62 112" stroke="rgba(255,110,90,.8)" stroke-width="1"/><path d="M130 165 L140 150" stroke="rgba(255,170,90,.9)" stroke-width="1"/>`,
-    p: ['Près d’une étoile, dans sa <b>zone de décomposition</b> (là où ton vaisseau commence à s’effriter), la jauge <b>Gamma</b> bleu ciel se remplit, d’autant plus vite que tu t’approches.',
-      'Mais la <b>zone d’aspiration</b>, plus près, ne pardonne pas.'] },
-  { t: 'La poussée Gamma', svg: `
-    <circle cx="120" cy="120" r="48" fill="#9a9a9a"/>
-    <path d="M120 54 L128 72 L112 72 Z" fill="#fff"/>
-    <g fill="#87cefa"><path d="M113 50 Q120 18 127 50 Z"/><path d="M106 54 Q104 34 114 48 Z" fill-opacity=".7"/><path d="M134 54 Q136 34 126 48 Z" fill-opacity=".7"/></g>
-    <path d="M120 176 V160 M112 166 L120 176 L128 166" stroke="#87cefa" stroke-width="3" fill="none" transform="translate(0 -4)"/>
-    <circle cx="200" cy="40" r="16" fill="rgba(135,206,250,.35)" stroke="#87cefa" stroke-width="2"/>
-    <path d="M200 30 Q206 40 200 50 Q194 40 200 30" fill="#87cefa"/>
-    <text x="150" y="80" fill="#87cefa" font-size="12">bouton Gamma</text>`,
-    p: ['Posé sur un astre (pas une étoile), touche le bouton <b>Gamma</b> : les commandes passent en bleu et c’est l’astre que tu pousses.',
-      'Une petite vis s’enfonce d’abord sous le vaisseau pour l’arrimer (1 s). Puis pousse dans la direction que tu veux : l’astre part, et une poussée en biais le fait aussi tourner. Une fois entamée, la jauge se vide en quelques secondes. Gamma marche même dans l’ombre.',
-      'Puis <b>Éjection</b>, au centre des commandes : la vis remonte (1 s) et le vaisseau se détache.'] },
-  { t: 'Percuter, nourrir', svg: `
-    <circle cx="190" cy="44" r="30" fill="#c25a30"/>
-    <circle cx="70" cy="120" r="16" fill="#9a9a9a"/>
-    <path d="M88 110 Q140 90 166 60" stroke="#87cefa" stroke-width="2" fill="none" stroke-dasharray="5 4"/>
-    <path d="M158 58 L167 59 L163 67" stroke="#87cefa" stroke-width="2" fill="none"/>
-    <circle cx="200" cy="150" r="22" fill="#ffb22e"/>
-    <circle cx="120" cy="160" r="9" fill="#9a9a9a"/>
-    <path d="M132 158 Q160 150 176 152" stroke="#ffd60a" stroke-width="2" fill="none" stroke-dasharray="4 4"/>
-    <text x="10" y="30" fill="#fff" font-size="12">Percuter</text><text x="10" y="176" fill="#ffd60a" font-size="12">Nourrir</text>`,
-    p: ['Désormais, les astres se percutent pour de vrai.',
-      '<b>Percuter</b> : envoie un astre heurter celui qui est visé. <b>Nourrir</b> : fais avaler un astre à l’étoile.',
-      'Un astre poussé ressent la gravité de tous les autres : vise en comptant avec les courbes.'] },
+  { t: 'Le voyage', img: 1, p: ['Un vaisseau, un réservoir, et le vide entre les mondes.',
+    'En haut, tes objectifs : celui en cours et le suivant. Le reste viendra en route.',
+    'Avant de partir, <b>Repérage</b> te laisse parcourir la carte : un doigt pour la déplacer, deux pour zoomer.'] },
+  { t: 'Le réacteur', img: 2, p: ['Pose le doigt dans le cercle. Le gaz jaillit de ton côté, le vaisseau file à l’opposé.',
+    'Au bord, toute la puissance. Près du centre, un souffle. Plusieurs doigts, plusieurs jets.'] },
+  { t: 'Boussole ou Fixe', img: 3, p: ['<b>Boussole</b> : tu pousses selon l’écran. <b>Fixe</b> : selon le vaisseau.',
+    'Le bouton à droite du cercle passe de l’un à l’autre. <b>Réglages</b> dose le redressement automatique.'] },
+  { t: 'La gravité', img: 4, p: ['Chaque astre t’attire. Les pointillés dessinent ta route à l’avance.',
+    'Frôle un monde : il courbe ta trajectoire sans te coûter une goutte de gaz.'] },
+  { t: 'Se poser', img: 5, p: ['Arrive par l’arrière, et lentement.',
+    'La croix au bout de ta trajectoire passe au vert quand l’approche est bonne.'] },
+  { t: 'La route', img: 6, p: ['Avant le départ, touche le vide : une route s’y dessine, avec son coût en gaz.',
+    '<b>Valider</b> la confie au pilote automatique ; le réacteur te rend la main.',
+    'Après quelques échecs, le <b>?</b> révèle une solution.'] },
+  { t: 'Lumière et ombre', img: 7, p: ['Les soleils brûlent, les ceintures d’astéroïdes ne pardonnent pas.',
+    'Dans l’ombre d’un astre, le réacteur se tait.',
+    'Trois étoiles par niveau : arriver, garder la moitié du gaz, battre le chrono.'] },
+  // nouveautés (niveau 41 et suivants)
+  { t: 'Se stabiliser', img: 8, p: ['Au-dessus d’un monde qui tourne, reste immobile face au sol, l’arrière vers lui, trois secondes : le vaisseau se <b>stabilise</b> et tourne avec lui.',
+    'Seule sa gravité compte alors. Pousse doucement vers le sol pour te poser sans glisser. L’ombre coupe toujours les commandes.'] },
+  { t: 'L’énergie Gamma', img: 9, p: ['Près d’une étoile, là où ta coque commence à s’effriter, la jauge <b>Gamma</b> se remplit. Plus tu approches, plus vite.',
+    'Plus près encore, l’étoile aspire tout. Ne t’y attarde pas.'] },
+  { t: 'La poussée Gamma', img: 11, p: ['Posé sur un astre, touche le bouton <b>Gamma</b> : une vis t’arrime au sol, et c’est le monde entier que tu pousses, dans la direction de ton choix. Même dans l’ombre.',
+    '<b>Éjection</b>, au centre du cercle, te libère.'] },
+  { t: 'Percuter, nourrir', img: 10, p: ['Ici, les mondes se heurtent pour de vrai.',
+    '<b>Percuter</b> : lance un astre contre celui qui est désigné. <b>Nourrir</b> : offre-le à une étoile.',
+    'Un astre poussé subit la gravité de tous les autres. Vise en comptant avec les courbes.'] },
 ];
 const TUTO_NEW = TUTO.findIndex(T => T.t === 'Se stabiliser'); // première page des nouveautés
 
@@ -1233,20 +1147,21 @@ const TUTO_NEW = TUTO.findIndex(T => T.t === 'Se stabiliser'); // première page
 function openTutorial(page = 0, intro = false) { // intro : seulement les nouveautés, au lancement du niveau 41 (on revient ensuite au jeu)
   document.getElementById('tutoScr')?.remove();
   screen = 'tuto';
-  const T = TUTO[page], first = intro ? TUTO_NEW : 0, n = TUTO.length - first;
+  const last = intro || (typeof levelOpen === 'function' && levelOpen(40)) ? TUTO.length : TUTO_NEW; // les nouveautés apparaissent une fois le niveau 41 débloqué
+  const T = TUTO[page], first = intro ? TUTO_NEW : 0, n = last - first;
   const close = () => { document.getElementById('tutoScr')?.remove(); screen = intro ? 'game' : 'home'; };
   const art = el('div', { style: 'display:flex;justify-content:center' });
-  art.innerHTML = `<svg viewBox="0 0 240 180" width="100%" style="max-width:300px" font-family="system-ui,-apple-system,sans-serif">${T.svg}</svg>`;
+  art.append(el('img', { src: `tuto-${T.img}.jpg`, alt: '', style: 'display:block;max-width:100%;max-height:42vh;border-radius:14px;border:1px solid rgba(255,255,255,.12)' }));
   const text = el('div', { style: 'display:flex;flex-direction:column;gap:10px;font-size:15px;line-height:1.45' });
   text.innerHTML = T.p.map(x => `<p style="margin:0">${x}</p>`).join('');
-  const dots = el('div', { style: 'display:flex;gap:6px;justify-content:center' }, TUTO.slice(first).map((_, i) => el('span', { style: `width:8px;height:8px;border-radius:4px;background:${i + first === page ? '#fff' : 'rgba(255,255,255,.25)'}` })));
+  const dots = el('div', { style: 'display:flex;gap:6px;justify-content:center' }, TUTO.slice(first, last).map((_, i) => el('span', { style: `width:8px;height:8px;border-radius:4px;background:${i + first === page ? '#fff' : 'rgba(255,255,255,.25)'}` })));
   const scr = el('div', { id: 'tutoScr', class: 'ed', style: 'top:0;bottom:0;overflow-y:auto;padding:calc(env(safe-area-inset-top) + 10px) 18px calc(env(safe-area-inset-bottom) + 16px);background:rgba(0,0,0,.88);display:flex;flex-direction:column;gap:14px' },
     el('div', { class: 'row' }, el('button', { onclick: close }, intro ? '‹ Jouer' : '‹ Accueil'), el('span', { style: 'flex:1;text-align:right;color:rgba(255,255,255,.5);font-size:13px' }, `${intro ? 'Nouveautés · ' : ''}${page - first + 1} / ${n}`)),
     el('h3', { style: 'margin:4px 0 0;font-size:22px' }, T.t), art, text,
     el('div', { style: 'flex:1' }), dots,
     el('div', { class: 'row' },
       el('button', { style: 'flex:1', disabled: page === first, onclick: () => openTutorial(page - 1, intro) }, 'Précédent'),
-      page < TUTO.length - 1
+      page < last - 1
         ? el('button', { class: 'pri', style: 'flex:1', onclick: () => openTutorial(page + 1, intro) }, 'Suivant')
         : el('button', { class: 'pri', style: 'flex:1', onclick: close }, 'C’est parti !')));
   document.body.append(scr);
