@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 243; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 244; // à garder égal au numéro de CACHE dans sw.js
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
@@ -101,6 +101,16 @@ function gammaTick() {
     for (let k = 0; k < 3; k++) { const o = jetOrigin(-gammaTh.x, -gammaTh.y), sp = (Math.random() - 0.5) * 0.5, ex = -gammaTh.x, ey = -gammaTh.y, v = 120 + Math.random() * 120;
       particles.push({ x: o.x, y: o.y, vx: ship.vx + (ex * Math.cos(sp) - ey * Math.sin(sp)) * v, vy: ship.vy + (ex * Math.sin(sp) + ey * Math.cos(sp)) * v, life: 0.25 + Math.random() * 0.35, max: 0.6, rgb: Math.random() < 0.5 ? '120,200,255' : '200,235,255', sz: 1.4 }); }
   }
+}
+function anchoredHit() {
+  if (inBelt(B, ship.x, ship.y)) { const bl = (B.belts || []).find(b => beltDist(b, ship.x, ship.y) < b.w / 2 + HULL_R); return { crash: 'belt', p: bl ? bl.p : -1 }; }
+  for (const b of B) {
+    if (b.gone || b.i === gammaAtt.b) continue;
+    const dx = ship.x - b.x, dy = ship.y - b.y, d = hyp(dx, dy) || 1;
+    if (b.za && d < b.za) return { crash: 'aspire', p: b.i };
+    if (d < Math.max(b.r, surfR(b, dx / d, dy / d)) + HULL_R * 0.9) return { crash: b.star ? 'star' : 'speed', p: b.i }; // (rayon d'origine : même dans le cratère qu'il creuse, l'astre écrase le vaisseau)
+  }
+  return null;
 }
 // poussée Gamma dans toutes les directions, une fois la vis enfoncée (et tant qu'elle ne remonte pas)
 const gammaOk = () => !!(gammaOn && !gammaOut && gammaScrew >= 1 && gammaTh && gammaTh.p > 0 && gamma > 0);
@@ -368,6 +378,7 @@ function paintBody(p, R, seed, flat = false, lo = false) { // flat : carte sans 
   const S = Math.max(8, Math.ceil(R * 2)), c = document.createElement('canvas');
   c.width = c.height = S;
   const g = c.getContext('2d'), m = S / 2, rnd = rng(seed);
+  if (!g) return c; // mémoire graphique saturée : une texture vide plutôt qu'une erreur qui bloquerait l'affichage
   if (!flat) { g.beginPath(); g.arc(m, m, m, 0, Math.PI * 2); g.clip(); }
   const fill = col => { g.fillStyle = col; g.fillRect(0, 0, S, S); };
   const blob = (x, y, rad, col, n) => {
@@ -1409,7 +1420,7 @@ function loadLevel(i, obj) {
   wt = 0; launched = false; B = snapshot(L, 0);
   ship = startState(L); assist = null; stabT = 0; assistMsgT = -1e9;
   gammaFired = false; gamma = 0; gammaZ = 0; gammaOn = false; gammaUsed = false; gammaAtt = null; gammaTh = null; groundBody = -1;
-  fuel = L.fuel; flashes = []; particles = []; sparks = []; shocks = []; contactGlow = {}; touchT = {}; tideCount = 0; wrecks = []; bigBlobs = []; delete L._dyn; texCache.clear(); touches.clear(); idleT = 0; waitLight = null; view = { z: 1, px: 0, py: 0 }; pinch = null; gamePtrs.clear(); endTap = null; endHide = false; endVis = 1;
+  fuel = L.fuel; flashes = []; particles = []; sparks = []; shocks = []; contactGlow = {}; touchT = {}; tideCount = 0; wrecks = []; bigBlobs = []; delete L._dyn; texCache = new WeakMap(); touches.clear(); idleT = 0; waitLight = null; view = { z: 1, px: 0, py: 0 }; pinch = null; gamePtrs.clear(); endTap = null; endHide = false; endVis = 1;
   mission = missionInit(); departed = false; elapsed = 0; result = null; scouting = false; stepA = 0; stepAT = 0; starA = 1;
   selPlanet = -1; taps = []; plan = null; showHelp = false; helpRes = null;
   auto = null; simFlight = false; curTh = null; tip = null; predHit = -1; ringHoles = {}; beltGone = {}; flyRocks = [];
@@ -2230,6 +2241,9 @@ function tick() {
   elapsed = wt;
   B = snapshot(L, wt);
   if (gammaOn) { gammaAttach(); landed = true; }
+  if (gammaOn && gammaAtt && !ship.dead && state === 'play') { // arrimé, le vaisseau reste vulnérable : un autre astre, une étoile ou une ceinture qui le touche le détruit
+    const hit = anchoredHit(); if (hit) { gammaOn = false; gammaAtt = null; lose(hit.crash, hit.p); return; }
+  }
   if (hold) { // au-dessus du sol, qui tourne avec l'astre
     const b = B[assist.b], q = assist.hold, w = b.w || 0, a = q.phi + rotOf(b), ux = Math.cos(a), uy = Math.sin(a);
     const floor = surfR(b, ux, uy) + HULL_R, rho = Math.max(q.rho, floor - 0.02), dx = ux * rho, dy = uy * rho;
@@ -2562,7 +2576,7 @@ function pushBody(i, cx, cy, ivx, ivy, mi) {
   st.vx += (vn * nx + (rvx - vn * nx) * 0.25) * k; st.vy += (vn * ny + (rvy - vn * ny) * 0.25) * k;
 }
 // image de la texture d'un astre (couleurs des éclats)
-const texCache = new Map();
+let texCache = new WeakMap(); // (clé faible : une texture remplacée — étoile qui grossit, zoom — libère aussi sa copie de pixels)
 function texPixel(i, lx, ly) {
   const tx = textures[i], p = L.planets[i]; if (!tx) return null;
   let e = texCache.get(tx);
