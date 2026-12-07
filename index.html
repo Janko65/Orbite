@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 244; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 248; // à garder égal au numéro de CACHE dans sw.js
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
@@ -2226,6 +2226,7 @@ function tick() {
     const [gx, gy] = gravity([b], ship.x, ship.y); let ar = gx * ux + gy * uy, at = -gx * uy + gy * ux; // stabilisé : seule la gravité de cet astre compte (plus celle des autres)
     if (th && th.p > 0) { ar += (th.x * ux + th.y * uy) * THRUST * th.p; at += (-th.x * uy + th.y * ux) * THRUST * th.p; fuel = Math.max(0, fuel - DT * (th.fuel ?? th.p)); }
     q.vr += ar * DT; q.vt += at * DT; q.rho += q.vr * DT; q.phi += q.vt / Math.max(1, q.rho) * DT;
+    q.lo = Math.min(q.lo ?? q.rho, q.rho); // point le plus bas atteint depuis la stabilisation
   }
   gammaTick();
   for (let k = 0; k < SUB && !hold && !gammaOn && (launched || !sp0.spin || sp0.star); k++) {
@@ -2262,6 +2263,10 @@ function tick() {
     if (hasRings(p) && !(L._dyn && L._dyn.ringFree && L._dyn.ringFree[b.i]) && inRings(p, b.x, b.y, ship.x, ship.y)) breakRings(p, b.i, b.x, b.y);
   }
   shipWear(DT); shipOnGround = landed; assistTick(landed);
+  { // « Se poser sur… » alors qu'on y est déjà posé : l'objectif est validé sans avoir à redécoller
+    const st = L.steps[mission.step], ti = st && st.type === 'land' ? (B[st.p] && !B[st.p].gone ? st.p : aliasOf(L, st.p)) : -1, tb = ti >= 0 ? B[ti] : null;
+    if (landedOn < 0 && landed && departed && tb && !tb.gone && !tb.star) { const dx = ship.x - tb.x, dy = ship.y - tb.y, d = hyp(dx, dy) || 1; if (d <= surfR(tb, dx / d, dy / d) + HULL_R + 1.5) landedOn = ti; }
+  }
   missionTick(L, B, mission, ship, DT, landedOn);
   if (mission.done) { win(); return; }
   if (landed && (fuel <= 0 || shadowNow) && !gammaOn && !gammaReady() && Math.hypot(ship.vx, ship.vy) < 2) {
@@ -2284,7 +2289,7 @@ const rotOf = b => { const D = L._dyn; return D && D.rot && D.rot[b.i] !== undef
 const orbitLimit = (Bs, b) => Math.max(b.r + HULL_R + 30, influence(Bs, b.i).rorb); // l'orbite d'une planète : le cercle blanc tracé quand on la sélectionne
 function stabPredict() {
   if (!assist.hold || assist.frozen) return null; // stabilisé (vol stationnaire) : pas de trajectoire
-  const q = assist.hold;
+  const q = assist.hold, low = q.rho < (q.lo ?? q.rho) + 19; // descente freinée par petits coups de gaz : la route vers le haut n'est montrée qu'une fois le vaisseau remonté d'au moins sa taille
   const th = curTh && curTh.p > 0 ? curTh : null, b0 = B[assist.b], r0 = rotOf(b0), a0 = q.phi + r0;
   const tr = th ? th.x * Math.cos(a0) + th.y * Math.sin(a0) : 0, tt = th ? -th.x * Math.sin(a0) + th.y * Math.cos(a0) : 0, f = th ? THRUST * th.p : 0;
   let rho = q.rho, phi = q.phi, vr = q.vr, vt = q.vt; const h = 1 / 60, path = [[ship.x, ship.y]];
@@ -2297,10 +2302,11 @@ function stabPredict() {
     if (k % 3 === 0) path.push([b.x + u2x * rho, b.y + u2y * rho]);
     if (rho > Math.max(orbitLimit(Bt, b), assist.lim || 0)) { // il passe l'orbite : la suite est un vol libre (gravité seule), qui garde la vitesse acquise et reste courbé
       const w = b.w || 0, x = b.x + u2x * rho, y = b.y + u2y * rho, dx = x - b.x, dy = y - b.y;
+      if (low) return null; // elle repart vers l'espace : cachée tant que le vaisseau n'est pas remonté
       return freeCoast(path, x, y, b.vx - w * dy + u2x * vr - u2y * vt, b.vy + w * dx + u2y * vr + u2x * vt, t, k * h);
     }
   }
-  return { path, hit: null };
+  return low ? null : { path, hit: null };
 }
 function freeCoast(path, x, y, vx, vy, t0, dt0) { // prolonge la trajectoire prévue en vol libre, jusqu'à 8 s de plus
   const h = 1 / 120;
