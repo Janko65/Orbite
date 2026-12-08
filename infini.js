@@ -6,7 +6,8 @@
 // - on ne se pose jamais : toucher un astre, c'est s'écraser (sauf avec le bouclier) ; le nez reste vers l'avant, incliné selon
 //   la trajectoire, jamais tête en bas ;
 // - le gaz est remis à plein à chaque zone passée ; pas d'ombre (les gaz ne sont jamais coupés) ;
-// - Gamma (jauge remplie près des étoiles) est une propulsion, à lancer quand on veut avec son bouton ;
+// - Gamma (jauge remplie près des étoiles) est une propulsion, à lancer quand on veut avec son bouton ; jauge vide, le bouton
+//   consomme un bouclier (s'il y en a) comme une jauge pleine ;
 // - jauge Gamma pleine, si on continue de la remplir, un bouclier en V se forme devant le vaisseau (jusqu'à 3) : au choc contre un
 //   astre (pas une étoile), l'astre est coupé en deux et le vaisseau passe ; il ouvre aussi une ceinture (et reste actif pour la
 //   planète qui la porte) ; il disparaît après usage ; chaque impact encaissé freine de 100 m/s ; avec trois boucliers, une étoile
@@ -53,6 +54,46 @@ const infFmt = n => Math.round(n).toLocaleString('fr-FR');
 const infMult = () => Math.min(10, 1 + Math.floor(hyp(ship.vx, ship.vy) / 100));
 const infTitle = () => `Zone ${infZone}`;
 
+// noms des astres : tirés au hasard parmi ceux des niveaux 1 à 60 (noms d'étoiles pour les étoiles, de planètes pour les autres)
+let infNamePool = null;
+function infNamePick(star) {
+  if (!infNamePool) {
+    const s = new Set(), p = new Set();
+    (typeof LEVELS !== 'undefined' ? LEVELS : []).slice(0, 60).forEach((lv, i) => lv.planets.forEach((q, j) => {
+      const lk = typeof LOOKS !== 'undefined' && LOOKS[i] && LOOKS[i].p && LOOKS[i].p[j], n = (lk && lk.name) || q.name;
+      if (n) (q.star ? s : p).add(n);
+    }));
+    infNamePool = { s: [...s], p: [...p] };
+  }
+  const a = star && infNamePool.s.length ? infNamePool.s : infNamePool.p;
+  return a.length ? a[Math.floor(Math.random() * a.length)] : undefined;
+}
+
+// réglage du débit de gaz (bouton « Réglages ») : plus de débit, vaisseau plus vif, mais plus de gaz consommé
+let infDebit = 1;
+try { infDebit = Math.max(0.5, Math.min(2, +localStorage.getItem('orbite-infini-debit') || 1)); } catch (e) {}
+function infOpenCfg() {
+  const save = () => { try { localStorage.setItem('orbite-infini-debit', String(infDebit)); } catch (e) {} };
+  const TH = 190, fill = el('div', { style: 'position:absolute;left:0;right:0;bottom:0;border-radius:7px;background:linear-gradient(#ff9f0a,#30d158)' });
+  const knob = el('div', { style: 'position:absolute;left:50%;width:30px;height:30px;margin-left:-15px;border-radius:15px;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.5)' });
+  const track = el('div', { style: `position:relative;width:14px;height:${TH}px;border-radius:7px;background:rgba(255,255,255,.12)` }, fill, knob);
+  const val = el('div', { style: 'font-size:15px;font-weight:700;min-height:18px' });
+  const show = () => { const v = (infDebit - 0.5) / 1.5; fill.style.height = v * 100 + '%'; knob.style.bottom = `calc(${v * 100}% - 15px)`; val.textContent = Math.round(infDebit * 100) + ' %'; };
+  const set = y => { const r = track.getBoundingClientRect(), v = Math.max(0, Math.min(1, 1 - (y - r.top) / r.height)); infDebit = Math.round((0.5 + v * 1.5) * 20) / 20; save(); show(); };
+  const zone = el('div', { style: 'padding:15px 20px;touch-action:none;cursor:pointer;display:flex;justify-content:center' }, track);
+  zone.addEventListener('pointerdown', e => { e.preventDefault(); zone.setPointerCapture(e.pointerId); set(e.clientY); });
+  zone.addEventListener('pointermove', e => { if (zone.hasPointerCapture(e.pointerId)) set(e.clientY); });
+  const card = el('div', { style: 'background:#1c1c20;border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:12px 10px;display:flex;flex-direction:column;align-items:center;gap:10px' },
+    el('div', { style: 'font-size:13px;font-weight:700;text-align:center' }, 'Débit de gaz'), val, zone,
+    el('div', { style: 'font-size:11px;line-height:1.35;color:rgba(255,255,255,.55);text-align:center' }, 'Plus de débit : le vaisseau est plus vif dans les virages, mais consomme plus de gaz.'),
+    el('button', { style: 'min-height:36px;padding:0 8px;font-size:13px;width:100%', onclick: () => { infDebit = 1; save(); show(); } }, 'Reset'));
+  modal((box, close) => {
+    box.style.width = 'min(100%,300px)';
+    box.append(el('h3', {}, 'Réglages du vaisseau'), card, el('button', { class: 'pri', onclick: close }, 'OK'));
+    show();
+  });
+}
+
 // ===== Génération d'une zone =====
 // des « systèmes » (un astre, ses lunes, sa ceinture ; ou une étoile, ses planètes et parfois une étoile compagne en orbite),
 // posés sans se chevaucher, avec toujours un passage entre deux (les astres qui dérivent finiront, eux, par percuter quelque chose)
@@ -70,7 +111,7 @@ function infGen(Lx, z) {
         : rndR(Math.min(WORLD_W / 2, e * 0.4), Math.max(WORLD_W / 2, WORLD_W - e * 0.4)), y = rndR(yTop + e, yBot - e);
       if (infSys.some(s => hyp(s.x - x, s.y - y) < s.ext + e + gap + (s.drift || sys.drift ? 120 : 0))) continue;
       const base = P.length;
-      sys.bodies.forEach(p => { p.x = x; p.y = y; if (p.orbit) p.orbit.p = base + p.orbit.p; P.push(p); });
+      sys.bodies.forEach(p => { p.x = x; p.y = y; p.name = infNamePick(p.star); if (p.orbit) p.orbit.p = base + p.orbit.p; P.push(p); });
       for (const bl of sys.belts) Lx.belts.push({ ...bl, p: base + bl.p });
       infSys.push({ x, y, ext: e, drift: !!sys.drift });
       break;
@@ -153,7 +194,7 @@ function infDrift() {
 }
 
 // ===== Gamma, bouclier, chocs =====
-function infBoostStart() { gammaUsed = true; }
+function infBoostStart() { if (gamma <= 0.02 && infShield > 0) { infShield--; gamma = 1; } gammaUsed = true; } // jauge vide : un bouclier vaut une jauge pleine
 const infBoosting = () => infMode && state === 'play' && gammaUsed && gamma > 0 && !ship.dead;
 // choc (crash rendu par la physique) : true = le vaisseau continue (bouclier, ou juste après l'avoir utilisé)
 function infCrash(r) {
@@ -361,6 +402,41 @@ function infDrawSky() {
   if (skyCv) ctx.drawImage(skyCv, 0, 0, W, H);
   ctx.globalAlpha = 1;
   if (skyLight) skyLight.k = infSkyK * e; // le liseré coloré des astres suit le fondu
+}
+
+// ===== Fluidité =====
+// image lissée : la physique avance par pas fixes de 1/60 s, l'écran à son propre rythme ; le vaisseau (et la caméra calée sur lui)
+// est dessiné entre sa position d'avant le dernier pas et l'actuelle, au prorata du temps écoulé : plus de saccades ni de vibrations
+let infPrevX = 0, infPrevY = 0;
+function infDrawInterp() {
+  const live = state === 'play' && !ship.dead && Math.abs(ship.y - infPrevY) < 200 && Math.abs(ship.x - infPrevX) < 200;
+  if (!live) { draw(); return; }
+  const a = Math.max(0, Math.min(1, acc / DT)), sx = ship.x, sy = ship.y;
+  ship.x = sx + (infPrevX - sx) * (1 - a); ship.y = sy + (infPrevY - sy) * (1 - a);
+  try { draw(); } finally { ship.x = sx; ship.y = sy; }
+}
+// trajectoire prévue, allégée : seuls les astres proches comptent, pas de 1/60 s (même tracé à l'œil, bien moins de calcul)
+function infPredict(Lx, o) {
+  const t0 = o.tw || 0, B0 = snapshot(Lx, t0), D = Lx._dyn;
+  const near = B0.filter(b => !b.gone && Math.abs(b.y - o.y) < 5000).map(b => ({ i: b.i, r: b.r, m: b.m, star: b.star, w: b.w || 0, x: b.x, y: b.y, vx: 0, vy: 0 }));
+  const belts = (B0.belts || []).filter(bl => near.some(b => b.i === bl.p)).map(bl => ({ ...bl }));
+  let x = o.x, y = o.y, vx = o.vx, vy = o.vy;
+  const h = 1 / 60, path = [[x, y]];
+  for (let k = 1; k <= 600; k++) {
+    const t = t0 + k * h;
+    for (const b of near) { const q = bodyPos(Lx, b.i, t); b.x = q[0]; b.y = q[1]; b.vx = q[2]; b.vy = q[3]; }
+    const [ax, ay] = gravity(near, x, y);
+    vx += ax * h; vy += ay * h; x += vx * h; y += vy * h;
+    if (k % 3 === 0) path.push([x, y]);
+    for (const bl of belts) { const b = near.find(q => q.i === bl.p); bl.x = b.x; bl.y = b.y; }
+    if (inBelt({ belts }, x, y)) { path.push([x, y]); return { path, hit: { x, y, t: k * h, crash: true } }; }
+    for (const p of near) {
+      const d = hyp(x - p.x, y - p.y);
+      if (d < p.r + HULL_R) { path.push([x, y]); return { path, hit: { x, y, t: k * h, p: p.i, v: hyp(vx - p.vx, vy - p.vy), da: 0, star: p.star, crash: true } }; }
+    }
+    if (x < -OUT_MARGIN || x > WORLD_W + OUT_MARGIN) break;
+  }
+  return { path, hit: null };
 }
 
 // ===== Dessin =====

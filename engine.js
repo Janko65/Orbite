@@ -140,6 +140,7 @@ const invalidate = L => { delete L._B; };
 function gravity(B, x, y) {
   let ax = 0, ay = 0;
   for (const b of B) {
+    if (!b.m) continue; // astre disparu (masse nulle) : rien à ajouter, calcul évité
     const dx = b.x - x, dy = b.y - y, d2 = dx * dx + dy * dy, d = Math.sqrt(d2), g = b.m / d2;
     ax += g * dx / d; ay += g * dy / d;
   }

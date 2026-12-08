@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 272; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 274; // à garder égal au numéro de CACHE dans sw.js
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
@@ -63,7 +63,7 @@ let gammaScrew = 0, gammaOut = 0; // vis d'arrimage : 0 → 1 en 1 s à l'enclen
 let gammaFired = false, gamma = 0, gammaZ = 0, gammaOn = false, gammaUsed = false, gammaAtt = null, gammaTh = null, groundBody = -1;
 const GAMMA_A = 8, GAMMA_TIME = 2.5; // poussée (accélération donnée à un astre de référence, r = 100) ; durée de la jauge une fois entamée
 const gammaBtn = () => ({ x: ctrl.x - ctrl.r - 52, y: ctrl.y, r: 22 });
-const gammaReady = () => infMode ? state === 'play' && departed && !ship.dead && !gammaUsed && gamma > 0.02 : customPlay() && state === 'play' && departed && !gammaOn && gamma > 0.02 && shipOnGround && groundBody >= 0 && B[groundBody] && !B[groundBody].gone && !B[groundBody].star && !ship.dead;
+const gammaReady = () => infMode ? state === 'play' && departed && !ship.dead && !gammaUsed && (gamma > 0.02 || infShield > 0) : customPlay() && state === 'play' && departed && !gammaOn && gamma > 0.02 && shipOnGround && groundBody >= 0 && B[groundBody] && !B[groundBody].gone && !B[groundBody].star && !ship.dead;
 function gammaStart() { // le vaisseau s'arrime à l'astre
   if (infMode) { infBoostStart(); return; } // « Vers l'infini » : Gamma est une propulsion, à lancer quand on veut
   const b = B[groundBody], D = dynBody(groundBody), rot = (D.rot && D.rot[groundBody]) || 0;
@@ -1917,7 +1917,7 @@ cv.addEventListener('pointerdown', e => {
   }
   if (inBox(e, menuBtn())) { cancelJobs(); if (infMode) infQuit(); else if (testMode) backToEditor(); else if (playCtx) openPerso(); else screen = 'levels'; return; }
   if (inBox(e, restartBtn())) { if (infMode) infStart(); else loadLevel(lvl, testMode || playCtx ? L : undefined); return; }
-  if (state === 'play' && !infMode && inBox(e, gBtn())) { touches.clear(); keys.clear(); openGModal(); return; }
+  if (state === 'play' && inBox(e, gBtn())) { touches.clear(); keys.clear(); if (infMode) infOpenCfg(); else openGModal(); return; }
   if (state === 'play' && inBox(e, modeBtn())) { fixedNorth = !fixedNorth; try { localStorage.setItem('orbite-commande', fixedNorth ? 'fixe' : 'boussole'); } catch (err) {} return; }
   // avant le lancement : un appui sur une icône de statut l'explique
   if (!departed && !infMode) {
@@ -2174,7 +2174,7 @@ function nearBody(Bs, s) { // l'astre le plus proche, s'il est à portée (pas u
   return best && bd < best.r * 1.5 + 80 ? best : null;
 }
 function tick() {
-  if (infMode) infDustTick(); // grains autour des étoiles : avant le départ, en vol et après la destruction
+  if (infMode) { infDustTick(); infPrevX = ship.x; infPrevY = ship.y; } // grains autour des étoiles (toujours) ; position d'avant ce pas (image lissée)
   if (state !== 'play') { // fin de partie : le temps continue (astres, lunes, vaisseau posé), rien ne se commande
     const h = DT / SUB;
     if (!ship.dead) for (let k = 0; k < SUB; k++) { // le vaisseau reste destructible (le résultat obtenu ne change pas)
@@ -2191,6 +2191,7 @@ function tick() {
   }
   const B0 = snapshot(L, wt);
   let th = thrustInput();
+  if (infMode && th) th = { ...th, p: th.p * infDebit, fuel: (th.fuel ?? th.p) * infDebit }; // débit de gaz réglé : poussée et consommation
   const byPlayer = !!th;
   if (th) auto = null; // le joueur reprend la main
   else if (auto && auto.launchT != null && wt < auto.launchT) th = null; // posé : il attend le bon moment pour décoller
@@ -4484,10 +4485,11 @@ function computeCamBase() {
   const sy = baseOy + (y + p.r - low) * baseScale; // bas de l'astre de départ, à l'écran
   camBase = Math.max(0, (sy - (bandTop - 12)) / baseScale); camStartY = y - p.r;
 }
-const camTarget = () => Math.max(0, Math.min(Math.max(0, worldH(L) - WORLD_H) + camBase, infMode ? ship.y - (bandTop - 70 - baseOy) / baseScale : worldH(L) > WORLD_H ? ship.y - WORLD_H * 0.6 + camBase : camBase - Math.max(0, camStartY - ship.y)));
+const camTarget = () => infMode ? ship.y - (bandTop - 25 - baseOy) / baseScale /* « Vers l'infini » : le vaisseau tout en bas, même au décollage */ : Math.max(0, Math.min(Math.max(0, worldH(L) - WORLD_H) + camBase, worldH(L) > WORLD_H ? ship.y - WORLD_H * 0.6 + camBase : camBase - Math.max(0, camStartY - ship.y)));
 function updateCam() {
   const now = performance.now(), dt = Math.min(0.1, (now - camLast) / 1000); camLast = now;
-  if (worldH(L) <= WORLD_H) camY += (camTarget() - camY) * Math.min(1, dt * 4);
+  if (infMode) camY = camTarget(); // « Vers l'infini » : caméra calée sur le vaisseau (sans retard qui le ferait glisser et trembler)
+  else if (worldH(L) <= WORLD_H) camY += (camTarget() - camY) * Math.min(1, dt * 4);
   else {
     const a = (now - sweepT) / 1000 / SWEEP;
     if (a < 1) { const e = a < 0.15 ? 0 : (a - 0.15) / 0.85, k = e * e * (3 - 2 * e); camY = camTarget() * k; } // un temps en haut, puis descente douce
@@ -4624,7 +4626,7 @@ function draw() {
   }
 
   // trajectoire prévue sans poussée : visible en vol seulement si on est parti sans simulation
-  const pred = departed && state === 'play' && !ship.dead && !shipOnGround ? (assist && assist.ph === 'stab' ? stabPredict() : predict(L, { ...ship, tw: wt })) : null;
+  const pred = departed && state === 'play' && !ship.dead && !shipOnGround ? (assist && assist.ph === 'stab' ? stabPredict() : (infMode ? infPredict : predict)(L, { ...ship, tw: wt })) : null;
   predHit = pred && pred.hit && pred.hit.p != null ? pred.hit.p : -1;
   if (pred && !simFlight) drawCoast(pred, true);
 
@@ -4828,8 +4830,8 @@ function draw() {
     ctx.font = `600 10px ${FONT}`; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
     ctx.fillText(fixedNorth ? 'Fixe' : 'Boussole', mx - 23, my);
   }
-  // bouton des réglages du vaisseau : clé à molette
-  if (!infMode) {
+  // bouton des réglages du vaisseau : clé à molette (« Vers l'infini » : réglage du débit de gaz)
+  {
     const mx = W - 30, my = ctrl.y - 24;
     ctx.strokeStyle = '#fff'; ctx.fillStyle = '#fff'; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(mx, my, 18, 0, Math.PI * 2); ctx.stroke();
@@ -5148,7 +5150,7 @@ function frame(now) {
   particles = particles.filter(q => q.life > 0 && (!q.slide || (q.x > -2000 && q.x < WORLD_W + 2000 && q.y > -2000 && q.y < worldH(L) + 2000))); // l'épave partie très loin est oubliée
   tideCount = 0; seamCount = 0; dustCount = 0; for (const q of particles) { if (q.tide !== undefined) tideCount++; if (q.seam) seamCount++; else if (q.mdust !== undefined) dustCount++; }
   if (particles.length > 16000) particles = particles.slice(particles.length - 16000); // plafond (les plus anciens partent)
-  draw();
+  if (infMode) infDrawInterp(); else draw();
 }
 
 addEventListener('resize', resize);
