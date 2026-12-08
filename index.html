@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 274; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 275; // à garder égal au numéro de CACHE dans sw.js
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
@@ -4108,6 +4108,7 @@ let banners = [];
 const BANNER_RGB = { warn: '255,179,64', stab: '255,69,58', ok: '48,209,88', info: '100,210,255', gamma: '135,206,250' };
 function banner(text, kind = 'info', alpha = 1) { if (!banners.some(b => b.text === text)) banners.push({ text, kind, alpha }); }
 function drawBanners(y0) {
+  if (infMode) { banners = infBanners(banners); y0 = safeTop + 104; } // « Vers l'infini » : un seul message à la fois, temporaire, en haut (plus devant le vaisseau)
   if (!banners.length) return;
   const h = 22, gap = 4;
   ctx.save(); ctx.font = `600 11.5px ui-monospace, Menlo, Consolas, monospace`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
@@ -5079,7 +5080,7 @@ function frame(now) {
   if (starsHere && screen === 'game') auraEmit(fdt);
   const holes = B ? B.filter(b => b.bh && !b.gone) : []; // rien ne reste visible dans un trou noir
   for (const q of particles) {
-    if (q.nq === undefined) { q.nq = 1; if (GFX.pa < 1 && q.wait === undefined) { if (Math.random() > GFX.pa) { q.life = 0; q.dead = true; continue; } q.fw = 1 / GFX.pa; } } // réglage « Particules » : une part des nouvelles est écartée dès leur naissance (l'épave du vaisseau est toujours complète)
+    if (q.nq === undefined) { q.nq = 1; const pa = infMode ? GFX.pa * infPaK() : GFX.pa; if (pa < 1 && q.wait === undefined) { if (Math.random() > pa) { q.life = 0; q.dead = true; continue; } q.fw = 1 / pa; } } // (« Vers l'infini » : bien moins de particules, encore moins à grande vitesse) // réglage « Particules » : une part des nouvelles est écartée dès leur naissance (l'épave du vaisseau est toujours complète)
     if (holes.length && holes.some(h => (q.x - h.x) ** 2 + (q.y - h.y) ** 2 < h.r * h.r * 1.1)) { q.life = 0; q.dead = true; continue; }
     if (q.wait > 0) { q.wait -= fdt; continue; } // pixel encore accroché à l'épave : il part quand l'onde de choc l'atteint
     if (!q.grav && !q.rgb && B && screen === 'game') { // gaz du réacteur : il s'écrase sur l'astre et file le long de sa surface (décollage, atterrissage)

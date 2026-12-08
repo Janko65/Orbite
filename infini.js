@@ -353,12 +353,16 @@ function infAfterTick() {
   let added = false;
   while (INF_H - infGenZ * INF_ZONE > infTopY - 5000) { infGen(L, infGenZ++); added = true; }
   if (added) { invalidate(L); infDrift(); B = snapshot(L, wt); }
-  if (++infN % 15) return;
+  if (++infN % 6) return;
   // textures des astres qui approchent ; ceux laissés loin derrière (ou partis sur les côtés) disparaissent
   const D = launched ? (L._dyn || (L._dyn = newDyn())) : null;
+  // tout ce qui est sorti de l'écran par le bas n'existe plus (astres, particules)
+  const yGone = ship.y + (H - (bandTop - 25)) / baseScale + 80;
+  for (const q of particles) if (q.y > yGone) { q.life = 0; q.dead = true; }
+  for (let k = 0, n = particles.length - 2500; k < n; k++) { particles[k].life = 0; particles[k].dead = true; } // plafond : les plus anciennes partent
   B.forEach((b, i) => {
     if (b.gone) return;
-    if (D && (b.y - b.r > ship.y + 6000 || b.x < -3000 || b.x > WORLD_W + 3000)) { D.gone[i] = true; delete D.st[i]; textures[i] = null; nightTex[i] = null; globeMaps[i] = null; return; }
+    if (D && (b.y - infExt(b) > yGone || b.x < -3000 || b.x > WORLD_W + 3000)) { D.gone[i] = true; delete D.st[i]; textures[i] = null; nightTex[i] = null; globeMaps[i] = null; return; }
     if (!textures[i] && infNear(i)) infPaint(i);
   });
 }
@@ -405,6 +409,32 @@ function infDrawSky() {
 }
 
 // ===== Fluidité =====
+// étendue d'un astre (anneaux, ceinture) : il n'est oublié qu'une fois entièrement sorti de l'écran
+function infExt(b) {
+  let e = b.r * (hasRings(L.planets[b.i]) ? 2.4 : 1);
+  for (const bl of (B.belts || [])) if (bl.p === b.i) e = Math.max(e, bl.r + bl.w / 2);
+  return e + 20;
+}
+// part des particules gardées : 35 % de base, jusqu'à 9 % à grande vitesse (on n'a pas le temps de les voir)
+function infPaK() {
+  const sp = ship ? hyp(ship.vx, ship.vy) : 0;
+  return 0.35 * Math.max(0.25, Math.min(1, 1 - (sp - 150) / 400));
+}
+// messages : un seul à la fois (le plus récent), chacun visible ~2 s puis masqué, même si sa raison dure encore
+const infBanSeen = new Map();
+function infBanners(list) {
+  const now = performance.now();
+  let best = null, bestAge = Infinity;
+  for (const b of list) {
+    let s = infBanSeen.get(b.text);
+    if (!s || now - s.last > 700) { s = { t0: now }; infBanSeen.set(b.text, s); }
+    s.last = now;
+    const age = now - s.t0;
+    if (age < 2200 && age < bestAge) { bestAge = age; best = { ...b, alpha: b.alpha * Math.min(1, age / 150) * (age > 1800 ? (2200 - age) / 400 : 1) }; }
+  }
+  for (const [k, s] of infBanSeen) if (now - s.last > 5000) infBanSeen.delete(k);
+  return best ? [best] : [];
+}
 // image lissée : la physique avance par pas fixes de 1/60 s, l'écran à son propre rythme ; le vaisseau (et la caméra calée sur lui)
 // est dessiné entre sa position d'avant le dernier pas et l'actuelle, au prorata du temps écoulé : plus de saccades ni de vibrations
 let infPrevX = 0, infPrevY = 0;
