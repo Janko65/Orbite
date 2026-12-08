@@ -360,7 +360,7 @@ function fly(L, P, pts, tmax) {
   const s = startState(L), m = missionInit(), ws = { step: -1, i: 0 }, ps = pilotInit(), path = [[s.x, s.y]], steps = [0];
   const rec = P && P.rec ? decodeRec(P.rec) : null;
   let used = 0, t = 0, tw = 0, launched = false, frame = 0, pi = 0, best = 0, bStep = 0;
-  tmax = rec ? rec.length * DT + 0.5 : tmax || (pts ? 40 : Math.max(150, 70 * L.steps.length)) * worldH(L) / WORLD_H;
+  tmax = rec ? rec.length * DT + 0.5 : tmax || (pts ? 40 : Math.max(150, 70 * L.steps.length)) * Math.min(worldH(L), L.simH || Infinity) / WORLD_H; // simH : borne du « Vers l'infini » (monde sans fin)
   const h = DT / SUB;
   const res = ok => (path.push([s.x, s.y]), steps.push(m.step), { ok, used, t: tw, path, steps, prog: ok ? L.steps.length : m.step + best, end: { x: s.x, y: s.y, vx: s.vx, vy: s.vy, ang: s.ang, tw } });
   while (t < tmax) {

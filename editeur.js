@@ -1089,8 +1089,9 @@ function editorDraw() {
     ctx.fillStyle = ctx.strokeStyle; ctx.font = `600 ${14 / scale}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(String(i + 1), s.x, s.y);
   });
-  drawBelts(Bs, performance.now() / 1000);
+  drawBelts(Bs, performance.now() / 1000, 'back');
   Bs.forEach(b => drawBody(Bs, b));
+  drawBelts(Bs, performance.now() / 1000, 'front');
   drawShadows(Bs);
   // numéros des astres (repères pour les listes)
   Bs.forEach(b => {
