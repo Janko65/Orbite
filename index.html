@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 275; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 276; // à garder égal au numéro de CACHE dans sw.js
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
@@ -829,8 +829,15 @@ function drawBelts(Bs, t, part) {
 // direction de la lumière pour un astre : vers la première étoile, sinon depuis le haut à gauche
 // « Vers l'infini » : chaque étoile éclaire d'autant moins qu'elle est loin, et une faible lumière d'ambiance (du haut à gauche)
 // prend le relais loin de tout : l'éclairage glisse en douceur quand on passe d'une étoile à l'autre, qu'elles apparaissent ou disparaissent
-const INF_LIGHT_D = 900, INF_AMB = 800;
-const infLightW = (S, x, y) => { const d = Math.hypot(S.x - x, S.y - y) / INF_LIGHT_D; return starWeight(S) / (1 + d * d); };
+// Le poids d'une étoile baisse vite avec la distance (une grosse étoile lointaine ne vole plus la lumière d'une proche), monte en
+// douceur quand elle apparaît, et s'éteint en douceur avant de disparaître par le bas de l'écran : l'ombre est faible loin des
+// étoiles et s'accentue progressivement en approchant de l'une d'elles
+const INF_LIGHT_D = 700, INF_AMB = 20, infStarSeen = {};
+const infLightW = (S, x, y) => {
+  const d = Math.hypot(S.x - x, S.y - y) / INF_LIGHT_D, now = performance.now(), t0 = infStarSeen[S.i] ?? (infStarSeen[S.i] = now);
+  const fin = Math.min(1, (now - t0) / 2500), yG = ship.y + (H - (bandTop - 25)) / baseScale + 80, fout = Math.max(0, Math.min(1, (yG - S.y) / 700));
+  return S.r * Math.sqrt(liveLum(S.i)) / (1 + d * d * d) * fin * fout;
+};
 function lightDir(Bs, x, y) {
   if (infMode) { let lx = -0.6 * INF_AMB, ly = -0.8 * INF_AMB; for (const S of Bs) { if (!shines(S)) continue; const dx = S.x - x, dy = S.y - y, d = Math.hypot(dx, dy) || 1, w = infLightW(S, x, y); lx += dx / d * w; ly += dy / d * w; } const l = Math.hypot(lx, ly) || 1; return [lx / l, ly / l]; }
   const S = Bs.find(shines);
@@ -941,7 +948,7 @@ function drawBody0(Bs, b) {
       const ws = stars.map(S => infLightW(S, x, y)), wt0 = ws.reduce((a, w) => a + w, INF_AMB);
       { const k = INF_AMB / wt0, lx = -0.6, ly = -0.8; // part de l'ambiance
         const lg = ctx.createLinearGradient(x + lx * p.r, y + ly * p.r, x - lx * p.r, y - ly * p.r);
-        lg.addColorStop(0, 'rgba(0,0,0,0)'); lg.addColorStop(0.4, `rgba(0,0,0,${0.05 * k})`); lg.addColorStop(0.52, `rgba(0,0,0,${0.35 * k})`); lg.addColorStop(0.64, `rgba(0,0,0,${0.7 * k})`); lg.addColorStop(1, `rgba(0,0,0,${0.85 * k})`);
+        lg.addColorStop(0, 'rgba(0,0,0,0)'); lg.addColorStop(0.4, `rgba(0,0,0,${0.03 * k})`); lg.addColorStop(0.52, `rgba(0,0,0,${0.14 * k})`); lg.addColorStop(0.64, `rgba(0,0,0,${0.28 * k})`); lg.addColorStop(1, `rgba(0,0,0,${0.38 * k})`); // ambiance : ombre légère
         ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(x, y, p.r, 0, Math.PI * 2); ctx.fill(); }
       stars.forEach((S, n) => {
         const k = ws[n] / wt0; if (k < 0.004) return;

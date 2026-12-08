@@ -44,6 +44,7 @@ function infStart() {
   infMode = true; sweepT = -1e9; camY = camTarget(); nameT = performance.now();
   infDrift();
   infStartY = infTopY = ship.y; infZone = 1; infFuelT = -1e9; infN = 0;
+  for (const k in infStarSeen) delete infStarSeen[k];
   infDust = []; infDustAng = {}; infSkyPrev = null; infSkyT = -1e9; infSkyK = skyLight ? skyLight.k : 0;
   infScore = 0; infShieldBelt = null; infShield = 0; infShieldC = 0; infShieldT = -1e9; infGraceT = -1e9; infStarGraceT = -1e9; infStarFrags = new Set(); infRecD = infRecS = false;
   screen = 'game';
