@@ -261,7 +261,11 @@ function infCrash(r) {
   if (infRage) return infRageCrash(r);
   if (r.crash === 'star' || r.crash === 'aspire') { // trois boucliers : l'étoile éclate en deux, les trois boucliers partent d'un coup
     if (now < infStarGraceT || infStarFrags.has(r.p)) return true;
-    if (r.crash === 'aspire' && infAspire === r.p) return true; // déjà freiné en entrant : il traverse (la surface reste mortelle)
+    if (r.crash === 'aspire' && infAspire === r.p && infShield < INF_SHIELD_MAX) { // déjà freiné en entrant : il traverse la zone d'aspiration…
+      const S = snapshot(L, wt)[r.p];
+      if (!S || hyp(ship.x - S.x, ship.y - S.y) > S.r + HULL_R) return true;
+      r.crash = 'star'; infWarpHit(r.p, 0, true); return false; // …mais toucher l'étoile sans les trois boucliers tue
+    }
     if (infShield < INF_SHIELD_MAX) {
       if (r.crash !== 'aspire' || hyp(ship.vx, ship.vy) < INF_ASPIRE_V) { if (r.crash === 'star') infWarpHit(r.p, 0, true); return false; }
       infAspire = r.p; infBrake(INF_ASPIRE_DV); // lancé très très vite : l'aspiration ne fait que le freiner violemment
