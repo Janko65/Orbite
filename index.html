@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 276; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 289; // à garder égal au numéro de CACHE dans sw.js
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
@@ -63,7 +63,7 @@ let gammaScrew = 0, gammaOut = 0; // vis d'arrimage : 0 → 1 en 1 s à l'enclen
 let gammaFired = false, gamma = 0, gammaZ = 0, gammaOn = false, gammaUsed = false, gammaAtt = null, gammaTh = null, groundBody = -1;
 const GAMMA_A = 8, GAMMA_TIME = 2.5; // poussée (accélération donnée à un astre de référence, r = 100) ; durée de la jauge une fois entamée
 const gammaBtn = () => ({ x: ctrl.x - ctrl.r - 52, y: ctrl.y, r: 22 });
-const gammaReady = () => infMode ? state === 'play' && departed && !ship.dead && !gammaUsed && (gamma > 0.02 || infShield > 0) : customPlay() && state === 'play' && departed && !gammaOn && gamma > 0.02 && shipOnGround && groundBody >= 0 && B[groundBody] && !B[groundBody].gone && !B[groundBody].star && !ship.dead;
+const gammaReady = () => infMode ? state === 'play' && departed && !ship.dead && !gammaUsed && !infRage && (gamma > 0.02 || infShield > 0 || infOver) : customPlay() && state === 'play' && departed && !gammaOn && gamma > 0.02 && shipOnGround && groundBody >= 0 && B[groundBody] && !B[groundBody].gone && !B[groundBody].star && !ship.dead;
 function gammaStart() { // le vaisseau s'arrime à l'astre
   if (infMode) { infBoostStart(); return; } // « Vers l'infini » : Gamma est une propulsion, à lancer quand on veut
   const b = B[groundBody], D = dynBody(groundBody), rot = (D.rot && D.rot[groundBody]) || 0;
@@ -1445,7 +1445,7 @@ let nameT = -1e9, nameKey = '', recMode = null, testRec = null, testRuns = null;
 // morceaux nés d'une planète coupée en deux : propres à la partie en cours
 function stripFrags(Lx) { if (!Lx) return; if (Lx.planets.some(p => p.frag)) Lx.planets = Lx.planets.filter(p => !p.frag); delete Lx._dyn; }
 function loadLevel(i, obj) {
-  infMode = false; cancelJobs(); stripFrags(L); homeBg = false;
+  infMode = false; cancelJobs(); if (!obj) setLastMode('niveaux'); stripFrags(L); homeBg = false;
   shipPixelsOf(shipKind); // pixels du vaisseau préparés dès le chargement : rien à calculer au moment du choc
   if (hudCv.width !== cv.width || hudCv.height !== cv.height) { hudCv.width = cv.width; hudCv.height = cv.height; hudCv.getContext('2d').clearRect(0, 0, 1, 1); } // calque du fondu de fin prêt d'avance
   { const key = (obj ? 'p' : 'o') + i + ':' + ((obj || LV[i] || {}).name || ''); if (key !== nameKey || screen !== 'game') { nameT = sweepT = performance.now(); introPending = !obj && i === 40 && !tuto41Seen(); } nameKey = key; }
@@ -1716,15 +1716,24 @@ function thrustInput() {
 }
 
 // accueil : titre, choix du vaisseau, boutons, liens (effacer la progression, mises à jour)
+// Accueil : deux cartes côte à côte, une par mode de jeu (Niveaux à gauche, en or ; Vers l'infini à droite, en bleu), chacune avec
+// son bilan (étoiles / record), son bouton pour jouer et son tutoriel (aucune mise en avant) ; le grand bouton sur la Terre reprend le dernier mode joué
+let lastMode = 'niveaux';
+try { lastMode = localStorage.getItem('orbite-mode') === 'infini' ? 'infini' : 'niveaux'; } catch (e) {}
+const setLastMode = m => { lastMode = m; try { localStorage.setItem('orbite-mode', m); } catch (e) {} };
 function homeLayout() {
-  const titleY = safeTop + Math.max(50, H * 0.09), y1 = titleY + 82, bw = Math.min(150, (W - 40) / 2);
+  const titleY = safeTop + Math.max(42, H * 0.07), cy = titleY + 36, cw = Math.min(178, (W - 34) / 2), ch = 166, gap = 10;
+  const cardL = { x: W / 2 - gap / 2 - cw, y: cy, w: cw, h: ch }, cardI = { x: W / 2 + gap / 2, y: cy, w: cw, h: ch }, bw = cw - 20;
+  const editor = { x: W / 2 - 95, y: cy + ch + 12, w: 190, h: 40 };
   // la Terre en bas : le bouton Jouer/Continuer est posé dessus, le vaisseau au sommet (touchable : ouvre le choix du vaisseau)
-  const R = Math.min(W * 0.75, 340), py = H + R * 0.5, cap = R * 0.5, topY = y1 + 134;
-  const play = { x: W / 2 - 110, y: H - cap + (cap - safeBot - 48) / 2 - 12, w: 220, h: 48 }, clearY = play.y + play.h + 10; // « Effacer ma progression » sous Jouer
+  const R = Math.min(W * 0.75, 340), py = H + R * 0.5, cap = R * 0.5, topY = editor.y + editor.h + 28;
+  const play = { x: W / 2 - 115, y: H - cap + (cap - safeBot - 48) / 2 - 12, w: 230, h: 48 }, clearY = play.y + play.h + 10; // « Effacer ma progression » sous Jouer
   const u = Math.max(1.6, Math.min(5, ((py - R) - (topY + 30)) / 19)), sy = py - R - 8.6 * u, k = measureShip(shipKind);
   const ship = { cx: W / 2, cy: sy, u, R, py, x: W / 2 + k.l * u - 12, y: sy + k.t * u - 12, w: (k.r - k.l) * u + 24, h: (k.b - k.t) * u + 24 };
-  return { titleY, ship, play, levels: { x: W / 2 - bw - 5, y: y1, w: bw, h: 48 }, infini: { x: W / 2 + 5, y: y1, w: bw, h: 48 },
-    tuto: { x: W / 2 - bw - 5, y: y1 + 58, w: bw, h: 48 }, editor: { x: W / 2 + 5, y: y1 + 58, w: bw, h: 48 }, clear: { x: W / 2 - 100, y: clearY, w: 200, h: 30 },
+  return { titleY, ship, play, cardL, cardI,
+    levels: { x: cardL.x + 10, y: cy + 82, w: bw, h: 38 }, tuto: { x: cardL.x + 10, y: cy + 124, w: bw, h: 32 },
+    infini: { x: cardI.x + 10, y: cy + 82, w: bw, h: 38 }, tutoInf: { x: cardI.x + 10, y: cy + 124, w: bw, h: 32 },
+    editor, clear: { x: W / 2 - 100, y: clearY, w: 200, h: 30 },
     save: { x: W - 56, y: H - Math.max(safeBot, 10) - 52, w: 44, h: 44 }, gfx: { x: 12, y: H - Math.max(safeBot, 10) - 52, w: 44, h: 44 } }; // disquette : sauvegarder / récupérer ; engrenage : réglages graphiques
 }
 const playBtn = () => homeLayout().play;
@@ -1872,11 +1881,12 @@ cv.addEventListener('pointerdown', e => {
   if (screen === 'editor') { editorPointerDown(e); return; }
   if (screen === 'perso' || screen === 'tuto') return;
   if (screen === 'home') {
-    { const hl = homeLayout(); if ([playBtn(), levelsBtn(), hl.infini, hl.tuto, editorBtn(), hl.save, hl.gfx, hl.ship, hl.clear].some(bx => inBox(e, bx))) homeBg = false; } // un bouton : l'animation s'arrête (nouvelle au retour)
-    if (inBox(e, playBtn())) { loadLevel(lvl); screen = 'game'; }
+    { const hl = homeLayout(); if ([playBtn(), levelsBtn(), hl.infini, hl.tuto, hl.tutoInf, editorBtn(), hl.save, hl.gfx, hl.ship, hl.clear].some(bx => inBox(e, bx))) homeBg = false; } // un bouton : l'animation s'arrête (nouvelle au retour)
+    if (inBox(e, playBtn())) { if (lastMode === 'infini') infStart(); else { loadLevel(lvl); screen = 'game'; } } // le dernier mode joué
     else if (inBox(e, levelsBtn())) screen = 'levels';
     else if (inBox(e, homeLayout().infini)) infStart();
     else if (inBox(e, homeLayout().tuto)) openTutorial();
+    else if (inBox(e, homeLayout().tutoInf)) infTutorial();
     else if (inBox(e, editorBtn())) openEditorLogin();
     else {
       const hl = homeLayout();
@@ -2198,7 +2208,7 @@ function tick() {
   }
   const B0 = snapshot(L, wt);
   let th = thrustInput();
-  if (infMode && th) th = { ...th, p: th.p * infDebit, fuel: (th.fuel ?? th.p) * infDebit }; // débit de gaz réglé : poussée et consommation
+  if (infMode) th = infThrust(th); // « Vers l'infini » : débit de gaz réglé, et virage qui s'accélère quand on insiste
   const byPlayer = !!th;
   if (th) auto = null; // le joueur reprend la main
   else if (auto && auto.launchT != null && wt < auto.launchT) th = null; // posé : il attend le bon moment pour décoller
@@ -4139,6 +4149,56 @@ function label(text, x, y) {
   ctx.fillStyle = '#fff'; ctx.fillText(text, lx, ly);
 }
 
+// couleurs des deux modes sur l'accueil, prises sur la fusée choisie : sa teinte dominante (Niveaux) et une deuxième bien distincte
+// (Vers l'infini) — la complémentaire si la fusée n'en a qu'une ; éclaircies pour rester lisibles (texte noir sur bouton plein)
+const modeColCache = {};
+function modeColors(kind = shipKind) {
+  if (modeColCache[kind]) return modeColCache[kind];
+  const c = document.createElement('canvas'); c.width = 120; c.height = 160;
+  const keep = ctx; ctx = c.getContext('2d');
+  try { const k = measureShip(kind), u = 8; drawShip(kind, 60 - (k.l + k.r) / 2 * u, 80 - (k.t + k.b) / 2 * u, -Math.PI / 2, u, 0, false); } finally { ctx = keep; }
+  const d = c.getContext('2d').getImageData(0, 0, 120, 160).data;
+  const toHsl = (r, g, b) => { const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, dl = mx - mn; if (!dl) return [0, 0, l]; const sat = dl / (1 - Math.abs(2 * l - 1)); let h = mx === r ? ((g - b) / dl) % 6 : mx === g ? (b - r) / dl + 2 : (r - g) / dl + 4; return [(h * 60 + 360) % 360, sat, l]; };
+  const fromHsl = (h, sat, l) => { const f = n => { const k = (n + h / 30) % 12, a = sat * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return [f(0), f(8), f(4)]; };
+  // vraies couleurs de la coque : pixels regroupés par couleur proche (moyenne de chaque groupe), blanc et noir écartés ;
+  // classement par surface, les couleurs franches comptant triple (on préfère une vraie couleur à un gris)
+  const groups = new Map();
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 3] < 200) continue;
+    const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255, [, sat, l] = toHsl(r, g, b);
+    if (l > 0.84 || l < 0.1) continue;
+    const key = (d[i] >> 5) + ',' + (d[i + 1] >> 5) + ',' + (d[i + 2] >> 5), gp = groups.get(key) || { n: 0, r: 0, g: 0, b: 0, c: 0 };
+    gp.n++; gp.r += r; gp.g += g; gp.b += b; gp.c += sat >= 0.25 && Math.max(r, g, b) - Math.min(r, g, b) >= 0.1 ? 1 : 0; groups.set(key, gp);
+  }
+  const avg = q => [q.r / q.n, q.g / q.n, q.b / q.n], score = q => q.n * (q.c > q.n / 2 ? 3 : 1);
+  const order = [...groups.values()].filter(q => q.n >= 8).sort((x, y) => score(y) - score(x));
+  // lisible avec un texte noir sur bouton plein : la teinte et la saturation de la coque, la clarté ramenée entre 0,5 et 0,76
+  const fit = rgb => { const [h, sat, l] = toHsl(...rgb); return fromHsl(h, sat, Math.max(0.5, Math.min(0.76, l))).join(','); };
+  const far = (x, y) => { const p1 = fit(avg(x)).split(',').map(Number), p2 = fit(avg(y)).split(',').map(Number); return Math.hypot(p1[0] - p2[0], p1[1] - p2[1], p1[2] - p2[2]) >= 70; }; // bien distinctes une fois ajustées
+  const A = order[0], Bc = A && order.find(q => q !== A && far(q, A));
+  const pick = [A ? fit(avg(A)) : '235,235,240', Bc ? fit(avg(Bc)) : '235,235,240']; // blanc seulement en dernier recours
+  const mk = rgb => ({ rgb, col: `rgb(${rgb})` });
+  return (modeColCache[kind] = { lv: mk(pick[0]), inf: mk(pick[1]) });
+}
+function homeCard(c, col, rgb, head, big, sub, sel) { // carte d'un mode de jeu sur l'accueil (sel : le dernier mode joué, mis en avant)
+  ctx.save();
+  if (sel) { ctx.shadowColor = `rgba(${rgb},0.55)`; ctx.shadowBlur = 18; }
+  ctx.beginPath(); ctx.roundRect(c.x, c.y, c.w, c.h, 18);
+  const g = ctx.createLinearGradient(0, c.y, 0, c.y + c.h); g.addColorStop(0, `rgba(${rgb},${sel ? 0.2 : 0.1})`); g.addColorStop(1, 'rgba(6,9,16,0.78)');
+  ctx.fillStyle = 'rgba(6,9,16,0.6)'; ctx.fill(); ctx.shadowBlur = 0; ctx.fillStyle = g; ctx.fill();
+  ctx.lineWidth = sel ? 2 : 1; ctx.strokeStyle = sel ? col : `rgba(${rgb},0.35)`; ctx.stroke();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.font = `800 11.5px ${FONT}`; ctx.fillStyle = col; ctx.fillText(head.split('').join(String.fromCharCode(8202)), c.x + c.w / 2, c.y + 20, c.w - 12);
+  ctx.font = `800 21px ${FONT}`; ctx.fillStyle = '#fff'; ctx.fillText(big, c.x + c.w / 2, c.y + 46, c.w - 14);
+  ctx.font = `500 11.5px ${FONT}`; ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fillText(sub, c.x + c.w / 2, c.y + 66, c.w - 14);
+  ctx.restore();
+}
+function homeBtn(b, text, rgb, filled) { // bouton à l'intérieur d'une carte, à la couleur du mode
+  ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, b.h / 2);
+  if (filled) { ctx.fillStyle = `rgb(${rgb})`; ctx.fill(); } else { ctx.lineWidth = 1.2; ctx.strokeStyle = `rgba(${rgb},0.7)`; ctx.stroke(); }
+  ctx.fillStyle = filled ? '#000' : `rgb(${rgb})`; ctx.font = `700 ${filled ? 14.5 : 13}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(text, b.x + b.w / 2, b.y + b.h / 2 + 1, b.w - 10);
+}
 function button(b, text, filled) {
   ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, b.h / 2);
   ctx.lineWidth = 1.5; ctx.strokeStyle = '#fff';
@@ -4417,13 +4477,13 @@ function drawHome() {
   // titre
   ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = `800 48px ${FONT}`; ctx.fillText('Orbite', W / 2, hl.titleY);
-  const total = LV.reduce((a, _, i) => a + starsOf(i), 0);
-  ctx.font = `600 15px ${FONT}`; ctx.fillStyle = '#ffd60a';
-  ctx.fillText(`★ ${total} / ${LV.length * 3}`, W / 2, hl.titleY + 46);
-  button(hl.play, lvl > 0 ? `Continuer · niveau ${lvl + 1}` : 'Jouer', true);
-  button(hl.levels, 'Niveaux', false);
-  button(hl.infini, 'Vers l’infini', false);
-  button(hl.tuto, 'Tutoriel', false);
+  const total = LV.reduce((a, _, i) => a + starsOf(i), 0), ib = typeof infBest !== 'undefined' ? infBest : { m: 0, s: 0 };
+  const mc = modeColors();
+  homeCard(hl.cardL, mc.lv.col, mc.lv.rgb, 'NIVEAUX', `★ ${total} / ${LV.length * 3}`, `${LV.length} niveaux`, false);
+  homeCard(hl.cardI, mc.inf.col, mc.inf.rgb, 'VERS L’INFINI', ib.m ? `${Math.round(ib.m).toLocaleString('fr-FR')} m` : '—', ib.m ? `Record · ${Math.round(ib.s).toLocaleString('fr-FR')} pts` : 'Pas encore de record', false);
+  homeBtn(hl.levels, 'Jouer', mc.lv.rgb, true); homeBtn(hl.tuto, 'Tutoriel', mc.lv.rgb, false);
+  homeBtn(hl.infini, 'Jouer', mc.inf.rgb, true); homeBtn(hl.tutoInf, 'Tutoriel', mc.inf.rgb, false);
+  button(hl.play, lastMode === 'infini' ? 'Continuer · Vers l’infini' : lvl > 0 ? `Continuer · niveau ${lvl + 1}` : 'Jouer', true);
   button(hl.editor, 'Créer / partager', false);
   { // engrenage : réglages graphiques
     const b = hl.gfx, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
@@ -4585,7 +4645,7 @@ function draw() {
   const vTop = -oy / scale, vBot = (H - oy) / scale;
   B.forEach(b => { if (infMode && (b.gone || b.y + b.r * 4 + 60 < vTop || b.y - b.r * 4 - 60 > vBot)) return; const e = L._dyn && L._dyn.eat && L._dyn.eat[b.i], S = e && e.saw && B[e.s];
     if (!S) return drawBody(B, b);
-    ctx.save(); ctx.beginPath(); ctx.rect(-1e5, -1e5, 2e5, 2e5); ctx.arc(S.x, S.y, S.r, 0, Math.PI * 2); ctx.clip('evenodd'); drawBody(B, b); ctx.restore(); }); // scie : ce qui est entré dans l'étoile n'existe plus
+    ctx.save(); ctx.beginPath(); ctx.rect(-1e5, -1e5, 2e5, 2e5); ctx.arc(S.x, S.y, S.r, 0, Math.PI * 2); ctx.clip('evenodd'); drawBody(B, b); ctx.restore(); }); // scie : ce qui est entré dans l'étoile n'existe plus // scie : ce qui est entré dans l'étoile n'existe plus
   drawBelts(B, t, 'front'); // moitié avant des ceintures ovales qui croisent leur astre
   drawImpactFx();
 
@@ -4715,6 +4775,7 @@ function draw() {
   if (infMode) infDrawDust();
   if (!ship.dead) { const u = Math.max(1, 1.15 / scale) * (ship.suck && B[ship.suck.s] ? 0.25 + 0.75 * Math.max(0, Math.min(1, (ship.suck.rho - B[ship.suck.s].r) / Math.max(1, ship.suck.rho0 - B[ship.suck.s].r))) : 1); if (infMode) infDrawWorld(u); drawRocket(ship.x, ship.y, ship.ang, u, infMode ? 0 : shipDarkness(B, ship.x, ship.y)); if (ship.wear > 0) drawShipWear(ship.x, ship.y, ship.ang, u, ship.wear); }
   ctx.restore();
+  if (infMode) infWarpDraw(); // onde de choc du vaisseau (mode infini)
 
   // fin de partie : l'interface s'efface en fondu (le jeu continue de tourner), la question arrive au bout de 3 s
   const hudA = state === 'play' ? 1 : Math.max(0, 1 - stateT / 0.6);
@@ -4907,8 +4968,9 @@ function draw() {
     ctx.fillText('Gaz', gb.x - 2, gb.y + gb.h + 6);
     if (customPlay()) { // jauge Gamma, collée à celle du gaz
       const gg = { x: gb.x + gb.w + 2, y: gb.y, w: gb.w, h: gb.h }, fh2 = (gg.h - 4) * gamma, pulse = gammaUsed ? 0.75 + 0.25 * Math.sin(performance.now() / 90) : 1;
-      ctx.fillStyle = `rgba(135,206,250,${pulse})`; ctx.fillRect(gg.x + 2, gg.y + 2 + (gg.h - 4) - fh2, gg.w - 4, fh2);
-      ctx.strokeStyle = '#9fdcff'; ctx.lineWidth = 1.5; ctx.strokeRect(gg.x, gg.y, gg.w, gg.h);
+      const red = infMode && infRed(), fh3 = red && infOver ? gg.h - 4 : fh2; // « Vers l'infini » : Gamma rouge (jauge rouge, pleine)
+      ctx.fillStyle = red ? `rgba(255,59,48,${0.8 + 0.2 * Math.sin(performance.now() / 120)})` : `rgba(135,206,250,${pulse})`; ctx.fillRect(gg.x + 2, gg.y + 2 + (gg.h - 4) - fh3, gg.w - 4, fh3);
+      ctx.strokeStyle = red ? '#ff6b60' : '#9fdcff'; ctx.lineWidth = 1.5; ctx.strokeRect(gg.x, gg.y, gg.w, gg.h);
       ctx.fillStyle = '#d6f0ff'; ctx.font = `600 11px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
       ctx.fillText('Gamma', gb.x - 2, gb.y + gb.h + 20);
     }
@@ -4917,7 +4979,7 @@ function draw() {
   if (gammaReady() || (gammaOn && !gammaOut && !gammaUsed && gamma > 0)) {
     const gbn = gammaBtn();
     ctx.beginPath(); ctx.arc(gbn.x, gbn.y, gbn.r, 0, Math.PI * 2); ctx.fillStyle = gammaOn ? 'rgba(135,206,250,0.35)' : 'rgba(0,0,0,0.5)'; ctx.fill();
-    ctx.strokeStyle = '#87cefa'; ctx.lineWidth = 2; ctx.stroke();
+    const red = infMode && infOver; ctx.strokeStyle = red ? '#ff6b60' : '#87cefa'; ctx.lineWidth = 2; ctx.stroke();
     const fx = gbn.x, fy = gbn.y + gbn.r * 0.5, fr = gbn.r * 0.6, fl = 1 + 0.07 * Math.sin(performance.now() / 70);
     const flame = (k, c) => { // flamme à trois langues
       const h = fr * 1.55 * k * fl, w = fr * 0.8 * k;
@@ -4930,7 +4992,7 @@ function draw() {
       ctx.bezierCurveTo(fx + w * 1.1, fy - h * 0.5, fx + w * 1.05, fy - h * 0.05, fx, fy);
       ctx.fillStyle = c; ctx.fill();
     };
-    flame(1, '#2f7dff'); flame(0.7, '#5ac8ff'); flame(0.4, '#e6f7ff');
+    if (red) { flame(1, '#ff2d20'); flame(0.7, '#ff7a5a'); flame(0.4, '#ffe8e0'); } else { flame(1, '#2f7dff'); flame(0.7, '#5ac8ff'); flame(0.4, '#e6f7ff'); }
   }
 
   // explication d'une icône de statut (avant le lancement)

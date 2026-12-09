@@ -1,7 +1,7 @@
 // Orbite — mode « Vers l’infini » : un niveau sans fin, joué avec le moteur, les commandes et les effets des niveaux
 // (trajectoire prévue, chocs entre astres, explosions, Gamma…). Le monde est très haut (INF_H m) : on part d'une planète tout
 // en bas et on monte aussi loin que possible. Les astres sont tirés au hasard (comme le fond de l'accueil, tailles de l'éditeur)
-// par zones de INF_ZONE m, générées à mesure qu'on avance, avec une large bande dégagée entre deux zones.
+// par zones générées à mesure qu'on avance (longueur : vitesse d'entrée × 45 s, au moins 8 000 m), avec une large bande dégagée entre deux zones.
 // Règles propres à ce mode :
 // - on ne se pose jamais : toucher un astre, c'est s'écraser (sauf avec le bouclier) ; le nez reste vers l'avant, incliné selon
 //   la trajectoire, jamais tête en bas ;
@@ -15,15 +15,18 @@
 // - score : chaque mètre gagné en hauteur compte, multiplié par la vitesse (×1 sous 100 m/s, ×2 de 100 à 200 m/s… jusqu'à ×10).
 // Les records (distance et score) sont gardés à part : ils ne touchent pas aux étoiles des niveaux.
 const INF_H = 2e6;        // hauteur du monde (m)
-const INF_ZONE = 8000;    // longueur d'une zone (m), soit quatre écrans
+const INF_ZONE = 8000;    // longueur minimale d'une zone (m), soit quatre écrans (et celle des deux premières)
+const INF_ZONE_T = 45;    // durée visée pour traverser une zone (s) : sa longueur suit la vitesse d'entrée (vitesse × 45 s)
+const INF_ZONE_MAX = 40000;
 const INF_GAP = 700;      // bande dégagée de chaque côté d'une limite de zone (m)
-const INF_FUEL = 6;       // réservoir (s de pleine poussée)
+const INF_FUEL = 12;      // réservoir (s de pleine poussée)
 const INF_BOOST = 70;     // accélération de la propulsion Gamma (m/s²)
 const INF_SHIELD_RGB = [['90,200,255', '135,206,250', '235,250,255'], ['60,220,110', '120,240,160', '230,255,235'], ['255,60,50', '255,120,100', '255,235,230']]; // couleur du V : 1 bouclier bleu, 2 vert, 3 rouge
 const INF_SHIELD_MAX = 3; // boucliers cumulables (un V de plus devant les autres : la pointe s'affine)
 const INF_TILT = 1.4;     // inclinaison maximale du vaisseau (rad, ~80°)
 const INF_R = [20, 240];  // tailles des astres : celles de l'éditeur
-let infTopY = 0, infZone = 1, infGenZ = 0, infSys = [], infFuelT = -1e9, infN = 0, infStartY = 0;
+const INF_GRAV = 3;       // gravité des astres du mode infini, multipliée (trajectoires plus courbées)
+let infZoneB = [INF_H], infTopY = 0, infZone = 1, infGenZ = 0, infSys = [], infFuelT = -1e9, infN = 0, infStartY = 0;
 let infShieldBelt = null, infScore = 0, infShield = 0, infShieldC = 0, infShieldT = -1e9, infGraceT = -1e9, infStarGraceT = -1e9, infRecD = false, infRecS = false;
 let infBest = { m: 0, s: 0 }, infDust = [], infDustAng = {}, infSkyPrev = null, infSkyT = -1e9, infSkyK = 0;
 const INF_SKY_FADE = 4000; // fondu d'un fond à l'autre (ms)
@@ -35,18 +38,20 @@ function infStart() {
   for (let tries = 0; tries < 30; tries++) { // la planète de départ doit voir une étoile (lumière du décor)
     Lx = { name: 'Vers l’infini', h: INF_H, simH: 4000, planets: [{ type: 'terre', x: WORLD_W / 2, y: INF_H - 300, r: 100, axis: Math.round(rndR(-40, 40)) }],
       start: { p: 0, a: -Math.PI / 2 }, steps: [], fuel: INF_FUEL, time: 1e6, belts: [], sky: 'hasard' };
-    infSys = [{ x: WORLD_W / 2, y: INF_H - 300, ext: 140 }]; infGenZ = 0;
+    infSys = [{ x: WORLD_W / 2, y: INF_H - 300, ext: 140 }]; infGenZ = 0; infZoneB = [INF_H];
     infGen(Lx, infGenZ++); infGen(Lx, infGenZ++);
     const s0 = startState(Lx), lit = !inShadow(snapshot(Lx, 0), s0.x, s0.y); invalidate(Lx);
     if (lit) break;
   }
   loadLevel(lvl, Lx); // (loadLevel remet infMode à faux)
+  setLastMode('infini');
   infMode = true; sweepT = -1e9; camY = camTarget(); nameT = performance.now();
   infDrift();
   infStartY = infTopY = ship.y; infZone = 1; infFuelT = -1e9; infN = 0;
   for (const k in infStarSeen) delete infStarSeen[k];
   infDust = []; infDustAng = {}; infSkyPrev = null; infSkyT = -1e9; infSkyK = skyLight ? skyLight.k : 0;
-  infScore = 0; infShieldBelt = null; infShield = 0; infShieldC = 0; infShieldT = -1e9; infGraceT = -1e9; infStarGraceT = -1e9; infStarFrags = new Set(); infRecD = infRecS = false;
+  infScore = 0; infShieldBelt = null; infOver = false; infRage = null; infShield = 0; infShieldC = 0; infShieldT = -1e9; infGraceT = -1e9; infStarGraceT = -1e9; infStarFrags = new Set(); infRecD = infRecS = false;
+  infGraze = new Map(); infNoGraze = new Set(); infGrazeT = -1e9; infTrail = []; infAspire = -1; infWarp = null; infFlameK = 0; infThNow = null;
   screen = 'game';
 }
 function infQuit() { touches.clear(); keys.clear(); cancelJobs(); infMode = false; screen = 'home'; }
@@ -73,6 +78,26 @@ function infNamePick(star) {
 // réglage du débit de gaz (bouton « Réglages ») : plus de débit, vaisseau plus vif, mais plus de gaz consommé
 let infDebit = 1;
 try { infDebit = Math.max(0.5, Math.min(2, +localStorage.getItem('orbite-infini-debit') || 1)); } catch (e) {}
+// poussée : le débit réglé (poussée et consommation). Virage : plus on insiste du même côté (gauche ou droite de l'écran), plus la
+// trajectoire s'oriente vite vers la direction voulue — la vitesse tourne, sans poussée ni gaz en plus (jusqu’à ~45°/s au bout d’1 s)
+let infTurnT = 0, infTurnS = 0, infTurnA = 0;
+const INF_TURN_T = 1, INF_TURN_W = 0.8;
+let infThNow = null, infFlameK = 0; // commande de poussée du pas en cours ; flamme de poussée (0 → 1, elle se forme petit à petit)
+function infThrust(th) {
+  infThNow = th && th.p ? th : null;
+  if (!th || !th.p) { infTurnS = 0; infTurnT = 0; return th; }
+  const s = Math.abs(th.x) > 0.5 ? Math.sign(th.x) : 0;
+  if (s && s === infTurnS) infTurnT += DT; else { infTurnS = s; infTurnT = 0; }
+  infTurnA = Math.atan2(th.y, th.x);
+  return { ...th, p: th.p * infDebit, fuel: (th.fuel ?? th.p) * infDebit };
+}
+function infTurnStep() {
+  if (!infTurnS || infTurnT <= 0 || fuel <= 0) return;
+  const sp = hyp(ship.vx, ship.vy); if (sp < 5) return;
+  const va = Math.atan2(ship.vy, ship.vx); let d = infTurnA - va; d = Math.atan2(Math.sin(d), Math.cos(d));
+  const w = INF_TURN_W * Math.min(1, infTurnT / INF_TURN_T) * DT, na = va + Math.max(-w, Math.min(w, d));
+  ship.vx = Math.cos(na) * sp; ship.vy = Math.sin(na) * sp;
+}
 function infOpenCfg() {
   const save = () => { try { localStorage.setItem('orbite-infini-debit', String(infDebit)); } catch (e) {} };
   const TH = 190, fill = el('div', { style: 'position:absolute;left:0;right:0;bottom:0;border-radius:7px;background:linear-gradient(#ff9f0a,#30d158)' });
@@ -98,10 +123,17 @@ function infOpenCfg() {
 // ===== Génération d'une zone =====
 // des « systèmes » (un astre, ses lunes, sa ceinture ; ou une étoile, ses planètes et parfois une étoile compagne en orbite),
 // posés sans se chevaucher, avec toujours un passage entre deux (les astres qui dérivent finiront, eux, par percuter quelque chose)
+// longueur d'une zone : vitesse du vaisseau à l'approche de la zone × INF_ZONE_T (même temps de traversée, à peu près), bornée ;
+// la zone est tirée environ 5 000 m avant qu'on y entre, donc avec la vitesse qu'on aura en y entrant
+function infZoneLen(z) {
+  if (z < 2 || typeof ship === 'undefined' || !ship || !infMode) return INF_ZONE;
+  return Math.round(Math.max(INF_ZONE, Math.min(INF_ZONE_MAX, hyp(ship.vx, ship.vy) * INF_ZONE_T)));
+}
 function infGen(Lx, z) {
-  const P = Lx.planets, d = Math.min(1, z / 10);
-  const yBot = INF_H - z * INF_ZONE - (z ? INF_GAP : 900), yTop = INF_H - (z + 1) * INF_ZONE + INF_GAP;
-  const nSys = Math.min(16, 7 + Math.round(z * 0.8)), nStar = 1 + (rndChance(0.25 + 0.5 * d) ? 1 : 0), gap = 140 - 50 * d;
+  const P = Lx.planets, d = Math.min(1, z / 10), len = infZoneLen(z), y0 = infZoneB[z];
+  infZoneB[z + 1] = y0 - len; // haut de cette zone = bas de la suivante
+  const yBot = y0 - (z ? INF_GAP : 900), yTop = y0 - len + INF_GAP;
+  const nSys = Math.round(Math.min(16, 7 + Math.round(z * 0.8)) * len / INF_ZONE), nStar = Math.max(1, Math.round((1 + (rndChance(0.25 + 0.5 * d) ? 1 : 0)) * len / INF_ZONE)), gap = 140 - 50 * d; // même densité (astres et étoiles), quelle que soit la longueur
   infSys = infSys.filter(s => s.y - s.ext < yBot + 2000);
   for (let k = 0; k < nSys; k++) {
     const sys = k < nStar ? infStarSys(z, d) : infPlanetSys(z, d), e = sys.ext, sr = sys.star ? sys.bodies[0].r : 0;
@@ -112,7 +144,7 @@ function infGen(Lx, z) {
         : rndR(Math.min(WORLD_W / 2, e * 0.4), Math.max(WORLD_W / 2, WORLD_W - e * 0.4)), y = rndR(yTop + e, yBot - e);
       if (infSys.some(s => hyp(s.x - x, s.y - y) < s.ext + e + gap + (s.drift || sys.drift ? 120 : 0))) continue;
       const base = P.length;
-      sys.bodies.forEach(p => { p.x = x; p.y = y; p.name = infNamePick(p.star); if (p.orbit) p.orbit.p = base + p.orbit.p; P.push(p); });
+      sys.bodies.forEach(p => { p.x = x; p.y = y; p.name = infNamePick(p.star); p.g = +((p.g ?? 1) * INF_GRAV).toFixed(2); if (p.orbit) p.orbit.p = base + p.orbit.p; P.push(p); });
       for (const bl of sys.belts) Lx.belts.push({ ...bl, p: base + bl.p });
       infSys.push({ x, y, ext: e, drift: !!sys.drift });
       break;
@@ -195,16 +227,49 @@ function infDrift() {
 }
 
 // ===== Gamma, bouclier, chocs =====
-function infBoostStart() { if (gamma <= 0.02 && infShield > 0) { infShield--; gamma = 1; } gammaUsed = true; } // jauge vide : un bouclier vaut une jauge pleine
+function infBoostStart() {
+  if (infOver) { infRageStart(); return; } // Gamma rouge : la surpuissance
+  if (gamma <= 0.02 && infShield > 0) { infShield--; gamma = 1; } gammaUsed = true; // jauge vide : un bouclier vaut une jauge pleine
+}
+// Gamma rouge (au-delà du troisième bouclier, si l'on continue de remplir la jauge) : un appui vide tout, le vaisseau gagne
+// 500 m/s en moins d'un quart de seconde et détruit tout sur son chemin, le temps de parcourir la longueur de la zone en cours
+// (fixée à son entrée) ; ensuite il perd 200 m/s et tous ses boucliers
+let infOver = false, infOverT = -1e9, infRage = null;
+const INF_RAGE_DV = 500, INF_RAGE_T = 0.225;
+const infRed = () => infMode && (infOver || !!infRage);
+function infRageStart() {
+  infOver = false; gamma = 0; gammaUsed = false; infShieldC = 0;
+  const zl = (infZoneB[infZone - 1] ?? INF_H) - (infZoneB[infZone] ?? 0);
+  infRage = { t: 0, hit: new Set(), t0: performance.now(), d: 0, len: zl > 0 && zl < 1e6 ? zl : INF_ZONE };
+  flashes.push({ x: ship.x, y: ship.y, r: 140, t0: performance.now(), rgb: '255,70,50', dur: 700, ring: true });
+}
+function infRageEnd() { infRage = null; infBrake(200); infShield = 0; infShieldBelt = null; infShieldC = 0; }
+// tout ce que touche le vaisseau en surpuissance est détruit : étoile éclatée, astre coupé (ou rasé, ou pulvérisé), ceinture ouverte
+function infRageCrash(r) {
+  if (r.crash === 'aspire') return true;
+  if (r.crash === 'belt') { knockBelt(ship.x, ship.y, ship.vx, ship.vy); return true; }
+  const i = r.p ?? -1; if (i < 0 || !L.planets[i] || infRage.hit.has(i) || infStarFrags.has(i)) return true;
+  infRage.hit.add(i); infWarpHit(i, L.planets[i].star ? 1.3 : 0); const n0 = L.planets.length;
+  if (L.planets[i].star) infSplitStar(i); else infDestroy(i, false);
+  for (let n = n0; n < L.planets.length; n++) infRage.hit.add(n); // ses morceaux : il les traverse
+  return true;
+}
 const infBoosting = () => infMode && state === 'play' && gammaUsed && gamma > 0 && !ship.dead;
 // choc (crash rendu par la physique) : true = le vaisseau continue (bouclier, ou juste après l'avoir utilisé)
 function infCrash(r) {
   const now = performance.now();
+  if (infRage) return infRageCrash(r);
   if (r.crash === 'star' || r.crash === 'aspire') { // trois boucliers : l'étoile éclate en deux, les trois boucliers partent d'un coup
     if (now < infStarGraceT || infStarFrags.has(r.p)) return true;
-    if (infShield < INF_SHIELD_MAX) return false;
+    if (r.crash === 'aspire' && infAspire === r.p) return true; // déjà freiné en entrant : il traverse (la surface reste mortelle)
+    if (infShield < INF_SHIELD_MAX) {
+      if (r.crash !== 'aspire' || hyp(ship.vx, ship.vy) < INF_ASPIRE_V) { if (r.crash === 'star') infWarpHit(r.p, 0, true); return false; }
+      infAspire = r.p; infBrake(INF_ASPIRE_DV); // lancé très très vite : l'aspiration ne fait que le freiner violemment
+      flashes.push({ x: ship.x, y: ship.y, r: 80, t0: now, rgb: '255,200,150', dur: 500 });
+      return true;
+    }
     if (r.crash === 'aspire') { const S = snapshot(L, wt)[r.p]; if (!S || hyp(ship.x - S.x, ship.y - S.y) > S.r + HULL_R) return true; } // il traverse la zone d'aspiration jusqu'à l'étoile
-    infSplitStar(r.p); infShield = 0; infShieldBelt = null; infStarGraceT = now + 1200; infGraceT = now + 700; infBrake(200);
+    infWarpHit(r.p, 1.3); infSplitStar(r.p); infShield = 0; infShieldBelt = null; infStarGraceT = now + 1200; infGraceT = now + 700; infBrake(200);
     return true;
   }
   if (r.crash === 'belt') { // ceinture : le bouclier l'ouvre (les cailloux sont projetés) et reste là pour la planète qui la porte
@@ -215,20 +280,28 @@ function infCrash(r) {
   if (now < infGraceT) return true; // il finit de traverser l'astre qu'il vient de couper
   if (infStarFrags.has(r.p)) return true; // il finit de traverser les bulles de l'étoile
   const i = r.p ?? -1;
-  if (!infShield || i < 0 || !L.planets[i] || L.planets[i].star) return false;
-  infShield--; infShieldBelt = null; infGraceT = now + 700; infBrake(100);
-  const D = dynBody(i), A = snapshot(L, wt)[i], n0 = L.planets.length, p0 = particles.length, rocky = rockGlow(i);
+  if (!infShield || i < 0 || !L.planets[i] || L.planets[i].star) { if (i >= 0 && L.planets[i]) infWarpHit(i, 0, true); return false; }
+  infWarpHit(i); infShield--; infShieldBelt = null; infGraceT = now + 700; infBrake(100);
+  infDestroy(i, true);
+  return true;
+}
+// zone d'aspiration traversée à très grande vitesse
+const INF_ASPIRE_V = 900, INF_ASPIRE_DV = 400; // vitesse à partir de laquelle on s'en sort (m/s), et freinage subi
+let infAspire = -1;
+// l'astre i est coupé en deux le long de la course (ou rasé, ou pulvérisé s'il est tout petit)
+function infDestroy(i, blue) {
+  const now = performance.now(), D = dynBody(i), A = snapshot(L, wt)[i], n0 = L.planets.length, p0 = particles.length, rocky = rockGlow(i);
   // coupé en deux le long de la course : les deux morceaux sont inégaux selon l'endroit traversé (un bout trop petit : il est rasé)
   const cut = !!(D.h[i] && splitPlanet(i, -1, A, { x: ship.x, y: ship.y, vx: ship.vx, vy: ship.vy, r: 26 }));
   if (cut) infSplitReact(i, n0, p0, rocky);
+  infNoGraze.add(i); for (let n = n0; n < L.planets.length; n++) infNoGraze.add(n); // touché : pas de bonus frôlement
   if (!cut && !infShave(i, A)) { // tout petit astre : il éclate entièrement, en éclats et morceaux à sa taille (comme un impact)
     const h = D.h[i], all = h.map((old, k) => [k, 0, old]);
     freeChildren(i); debris(i, all, ship.vx, ship.vy, hyp(ship.vx - A.vx, ship.vy - A.vy) + 30);
     D.gone[i] = true; delete D.st[i];
   }
-  flashes.push({ x: ship.x, y: ship.y, r: 90, t0: now, rgb: '135,206,250', dur: 600 });
+  flashes.push({ x: ship.x, y: ship.y, r: 90, t0: now, rgb: blue ? '135,206,250' : '255,80,60', dur: 600 });
   invalidate(L);
-  return true;
 }
 
 // l'étoile i est percutée avec trois boucliers : exactement comme un astre magmatique percuté par une lune (fusion complète,
@@ -241,7 +314,8 @@ function infSplitStar(i) {
   (D.heat = D.heat || {})[i] = { lx: 0, ly: 0, t0: wt - 100, full: true }; // l'étoile est toute en fusion : ses deux moitiés aussi
   if (!splitPlanet(i, -1, S, { x: ship.x, y: ship.y, vx: ship.vx, vy: ship.vy, r: 26 })) { infSplitStarSimple(i); return; }
   const tp = Math.max(0, Math.min(1, p.temp ?? 0.5)), tint = tp < 0.35 ? ['235,60,40', +(0.42 * (0.35 - tp) / 0.35 + 0.08).toFixed(2)] : tp > 0.6 ? ['252,252,255', +(0.7 * (tp - 0.6) / 0.4).toFixed(2)] : null; // géante rouge : un peu rouge ; naine blanche : blanche
-  for (let n = n0; n < L.planets.length; n++) { L.planets[n].glowC = c; L.planets[n].core = 'magma'; if (tint) L.planets[n].glowTint = tint; infStarFrags.add(n); }
+  for (let n = n0; n < L.planets.length; n++) { L.planets[n].glowC = c; L.planets[n].core = 'magma'; if (tint) L.planets[n].glowTint = tint; infStarFrags.add(n); infNoGraze.add(n); }
+  infNoGraze.add(i);
   flashes.push({ x: S.x, y: S.y, r: S.r * 3.2, t0: performance.now(), rgb: c, dur: 1500, ring: true });
   invalidate(L); B = snapshot(L, wt);
 }
@@ -277,6 +351,83 @@ function infShave(i, A) {
 }
 
 // impact encaissé par le bouclier : le vaisseau perd dv m/s (sans s'arrêter tout à fait)
+// ===== Frôlements : passer tout près d'un astre sans le toucher rapporte un bonus (plus on passe près, plus il est gros) =====
+const INF_GRAZE = 25; // distance à la surface (m) en dessous de laquelle c'est un frôlement (étoile : au bord de sa zone d'aspiration)
+let infGraze = new Map(), infNoGraze = new Set(), infGrazeT = -1e9, infGrazeTxt = '';
+function infGrazeTick() {
+  if (!departed || infDist() < 300) return;
+  for (const b of B) {
+    if (!b || b.gone || Math.abs(b.y - ship.y) > b.r + 400) { if (b) infGraze.delete(b.i); continue; }
+    if (infNoGraze.has(b.i) || infStarFrags.has(b.i) || (infRage && infRage.hit.has(b.i)) || b.i === infAspire) { infGraze.delete(b.i); continue; }
+    const edge = b.star ? Math.max(b.r, b.za || 0) : b.r, gap = hyp(ship.x - b.x, ship.y - b.y) - edge - HULL_R, g = infGraze.get(b.i);
+    if (gap < INF_GRAZE) infGraze.set(b.i, Math.min(g ?? 1e9, gap));
+    else if (g !== undefined && gap > INF_GRAZE * 2.5) { // passé, et toujours en vie
+      infGraze.delete(b.i);
+      const k = 1 - Math.max(0, g) / INF_GRAZE, pts = Math.round((500 + 1500 * k) * (b.star ? 2 : 1) / 50) * 50 * infMult();
+      infScore += pts; infGrazeT = performance.now();
+      infGrazeTxt = `${k > 0.7 ? 'Frôlement extrême' : b.star ? 'Frôlement d’étoile' : 'Frôlement'} · +${infFmt(pts)} pts`;
+    }
+  }
+}
+
+// ===== Onde de choc : quand le vaisseau percute une planète ou une étoile (bouclier ou choc mortel), l'image se déforme en une onde
+// qui part du vaisseau, très localisée ; plus l'impact est fort (vitesse du choc, taille de l'astre), plus elle est grande et marquée.
+// Aucun dessin ajouté : seuls les pixels déjà à l'écran sont déplacés.
+let infWarp = null;
+const infWarpCv = document.createElement('canvas'), infWarpCtx = infWarpCv.getContext('2d');
+function infWarpHit(i, force, dead) {
+  const b = B && B[i]; if (!b) return;
+  let k = force;
+  if (!k) { const v = hyp(ship.vx - (b.vx || 0), ship.vy - (b.vy || 0)); k = Math.max(0.25, Math.min(1, v / 700)) * (0.7 + 0.3 * Math.min(1, b.r / 240)); }
+  if (dead) k = Math.min(1.3, k + 0.2);
+  infWarp = { t0: performance.now(), k, x: ship.x, y: ship.y, follow: !dead, R: 50 + 110 * k, A: 5 + 9 * k, dur: 380 + 250 * k };
+}
+function infWarpDraw() {
+  const w = infWarp; if (!w) return;
+  const e = (performance.now() - w.t0) / w.dur; if (e >= 1) { infWarp = null; return; }
+  const fx = w.follow && !ship.dead ? ship.x : w.x, fy = w.follow && !ship.dead ? ship.y : w.y;
+  const R = w.R * dpr, half = Math.ceil(R + 2), size = half * 2;
+  const cx = Math.round(Math.max(half, Math.min(cv.width - half, (ox + fx * scale) * dpr))), cy = Math.round(Math.max(half, Math.min(cv.height - half, (oy + fy * scale) * dpr)));
+  if (infWarpCv.width !== size) { infWarpCv.width = size; infWarpCv.height = size; }
+  infWarpCtx.clearRect(0, 0, size, size); infWarpCtx.drawImage(cv, cx - half, cy - half, size, size, 0, 0, size, size);
+  const Rw = R * (1 - (1 - e) * (1 - e) * (1 - e)), wd = Math.max(4, R * 0.16), A = w.A * dpr * Math.pow(1 - e, 1.5);
+  const r0 = Math.max(2, Rw - 2.5 * wd), r1 = Math.min(R, Rw + 2.5 * wd), n = 22, st = (r1 - r0) / n;
+  if (st <= 0) return;
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+  for (let j = 0; j < n; j++) {
+    const a = r0 + j * st, b = a + st, rm = (a + b) / 2, z = (rm - Rw) / wd, d = A * 2.33 * z * Math.exp(-z * z) * -1; // l'onde pousse les pixels vers l'extérieur
+    if (Math.abs(d) < 0.3 || rm - d < 1) continue;
+    const f = rm / (rm - d);
+    ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, b, 0, Math.PI * 2); ctx.arc(cx, cy, a, 0, Math.PI * 2, true); ctx.clip();
+    ctx.drawImage(infWarpCv, cx - half * f, cy - half * f, size * f, size * f); ctx.restore();
+  }
+  ctx.restore();
+}
+
+// ===== Traînées lumineuses : deux fils de lumière derrière le vaisseau (Gamma bleu, surpuissance rouge, ou au-delà de 700 m/s) =====
+let infTrail = [];
+function infTrailDraw() {
+  const now = performance.now(), live = state === 'play' && !ship.dead, sp = hyp(ship.vx, ship.vy);
+  const c = !live ? null : infRage ? '255,80,60' : infBoosting() ? '120,210,255' : sp > 700 ? '235,240,255' : null;
+  const k = measureShip(shipKind), wl = shipPoint(k.l * 0.8, k.b * 0.85), wr = shipPoint(k.r * 0.8, k.b * 0.85);
+  const last = infTrail[infTrail.length - 1];
+  if (c && (!last || now - last.t > 16)) infTrail.push({ t: now, l: wl, r: wr, c, on: true });
+  infTrail = infTrail.filter(q => now - q.t < INF_TRAIL_T);
+  if (infTrail.length < 2 && !(c && infTrail.length)) return;
+  ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
+  const head = c ? { t: now, l: wl, r: wr, c } : null, pts = head ? [...infTrail, head] : infTrail;
+  for (let n = 1; n < pts.length; n++) {
+    const a = pts[n - 1], b = pts[n]; if (b.t - a.t > 120) continue; // deux passages distincts : pas de trait entre eux
+    const al = 0.45 * (1 - (now - a.t) / INF_TRAIL_T); if (al <= 0) continue;
+    for (const s of ['l', 'r']) {
+      ctx.strokeStyle = `rgba(${b.c},${al * 0.35})`; ctx.lineWidth = 3.2 / scale; ctx.beginPath(); ctx.moveTo(a[s].x, a[s].y); ctx.lineTo(b[s].x, b[s].y); ctx.stroke();
+      ctx.strokeStyle = `rgba(${b.c},${al})`; ctx.lineWidth = 1.1 / scale; ctx.beginPath(); ctx.moveTo(a[s].x, a[s].y); ctx.lineTo(b[s].x, b[s].y); ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+const INF_TRAIL_T = 450, INF_FLAME_T = 1.2; // durée de vie d'une traînée (ms) ; temps pour que la flamme de poussée se forme (s)
+
 function infBrake(dv) {
   const sp = hyp(ship.vx, ship.vy); if (sp < 1) return;
   const ns = Math.max(Math.min(sp, 25), sp - dv); ship.vx *= ns / sp; ship.vy *= ns / sp;
@@ -320,6 +471,12 @@ function infAfterTick() {
     let dA = (-Math.PI / 2 + tilt) - ship.ang; dA = Math.atan2(Math.sin(dA), Math.cos(dA));
     ship.ang += Math.max(-4 * DT, Math.min(4 * DT, dA));
   }
+  infTurnStep(); // virage qui s'accentue quand on insiste
+  { // flamme de poussée : elle grandit tant qu'on pousse vers l'avant, et retombe vite quand on lâche
+    const nx = Math.cos(ship.ang), ny = Math.sin(ship.ang), th = infThNow;
+    const f = th && fuel > 0 ? Math.min(1, th.p) * Math.sqrt(Math.max(0, th.x * nx + th.y * ny)) : 0;
+    infFlameK = f > infFlameK ? Math.min(f, infFlameK + DT / INF_FLAME_T) : Math.max(f, infFlameK - DT / 0.3);
+  }
   // propulsion Gamma : poussée dans l'axe du vaisseau, sans gaz
   if (infBoosting()) {
     const nx = Math.cos(ship.ang), ny = Math.sin(ship.ang);
@@ -327,11 +484,18 @@ function infAfterTick() {
     for (let k = 0; k < 3; k++) { const o = jetOrigin(-nx, -ny), sp = (Math.random() - 0.5) * 0.5, v = 150 + Math.random() * 150, ex = -nx * Math.cos(sp) + ny * Math.sin(sp), ey = -ny * Math.cos(sp) - nx * Math.sin(sp);
       particles.push({ x: o.x, y: o.y, vx: ship.vx + ex * v, vy: ship.vy + ey * v, life: 0.3 + Math.random() * 0.3, max: 0.6, rgb: Math.random() < 0.5 ? '90,200,255' : '210,240,255' }); }
   }
+  if (infRage) { // surpuissance : +500 m/s en moins d'une demi-seconde, gerbe rouge
+    const nx = Math.cos(ship.ang), ny = Math.sin(ship.ang);
+    if (infRage.t < INF_RAGE_T) { const dv = INF_RAGE_DV / INF_RAGE_T * DT; ship.vx += nx * dv; ship.vy += ny * dv; infRage.t += DT; }
+    infRage.d += hyp(ship.vx, ship.vy) * DT;
+    for (let k = 0; k < 3; k++) { const o = jetOrigin(-nx, -ny), sp = (Math.random() - 0.5) * 0.6, v = 160 + Math.random() * 160, ex = -nx * Math.cos(sp) + ny * Math.sin(sp), ey = -ny * Math.cos(sp) - nx * Math.sin(sp);
+      particles.push({ x: o.x, y: o.y, vx: ship.vx + ex * v, vy: ship.vy + ey * v, life: 0.3 + Math.random() * 0.3, max: 0.6, rgb: Math.random() < 0.5 ? '255,60,40' : '255,190,170' }); }
+  }
   // jauge Gamma pleine et qu'on continue de la remplir (dans la zone de décomposition d'une étoile) : le trop-plein forme un bouclier,
   // autant de temps qu'il en faut pour remplir la jauge ; jusqu'à INF_SHIELD_MAX boucliers l'un sur l'autre
-  if (launched && !gammaUsed && gamma >= 0.999 && infShield < INF_SHIELD_MAX) {
+  if (launched && !gammaUsed && !infRage && gamma >= 0.999 && (infShield < INF_SHIELD_MAX || !infOver)) {
     const dk = decayK();
-    if (dk) { infShieldC += DT / 3 * dk; if (infShieldC >= 1) { infShield++; infShieldC = 0; infShieldT = performance.now(); } }
+    if (dk) { infShieldC += DT / 3 * dk; if (infShieldC >= 1) { infShieldC = 0; if (infShield < INF_SHIELD_MAX) { infShield++; infShieldT = performance.now(); } else { infOver = true; infOverT = performance.now(); } } } // au-delà du troisième : Gamma rouge
   }
   // moitiés d'étoile traversées : la collision revient une fois sorti de chacune
   for (const n of infStarFrags) { const b = B[n]; if (!b || b.gone || hyp(ship.x - b.x, ship.y - b.y) > b.r + HULL_R + 20) infStarFrags.delete(n); }
@@ -346,13 +510,16 @@ function infAfterTick() {
     const back = 22 * u * e, side = 6.5 * u * e, tx = nose.x + nx * 6 * u, ty = nose.y + ny * 6 * u, x = tx - nx * back - ny * side * sg, y = ty - ny * back + nx * side * sg;
     particles.push({ x, y, vx: ship.vx * 0.9 + (Math.random() - 0.5) * 6, vy: ship.vy * 0.9 + (Math.random() - 0.5) * 6, life: 0.2 + Math.random() * 0.25, max: 0.9, rgb: Math.random() < 0.5 ? '255,120,100' : '255,210,200', sz: 0.5 });
   }
+  if (infAspire >= 0) { const b = B[infAspire]; if (!b || b.gone || hyp(ship.x - b.x, ship.y - b.y) > Math.max(b.r, b.za || 0) + HULL_R + 30) infAspire = -1; }
+  infGrazeTick();
   // score : la hauteur gagnée, multipliée par la vitesse
   if (ship.y < infTopY) { infScore += (infTopY - ship.y) * infMult(); infTopY = ship.y; }
-  const z = Math.floor((INF_H - infTopY) / INF_ZONE) + 1;
+  const z = infZoneB[infZone] !== undefined && infTopY < infZoneB[infZone] ? infZone + 1 : infZone; // passé le haut de la zone en cours
+  if (infRage && infRage.d >= infRage.len) infRageEnd(); // surpuissance : finie au bout de la longueur de la zone où elle a commencé
   if (z > infZone) { infZone = z; L.name = `Zone ${z}`; nameT = performance.now(); fuel = L.fuel; infFuelT = performance.now(); infNewSky(); } // zone passée : le plein de gaz, et un autre fond
   // la suite du monde, prête bien avant d'arriver
   let added = false;
-  while (INF_H - infGenZ * INF_ZONE > infTopY - 5000) { infGen(L, infGenZ++); added = true; }
+  while (infZoneB[infGenZ] > infTopY - 5000) { infGen(L, infGenZ++); added = true; }
   if (added) { invalidate(L); infDrift(); B = snapshot(L, wt); }
   if (++infN % 6) return;
   // textures des astres qui approchent ; ceux laissés loin derrière (ou partis sur les côtés) disparaissent
@@ -480,23 +647,31 @@ function infDrawDust() { // grains autour des étoiles
 }
 function infDrawWorld(u) { // flamme de la propulsion Gamma et bouclier en V, dans le repère du monde
   const nx = Math.cos(ship.ang), ny = Math.sin(ship.ang), now = performance.now();
-  if (infBoosting()) {
-    const ex = -nx, ey = -ny, o = jetOrigin(ex, ey), len = u * HULL_R * 7 * (0.88 + 0.2 * Math.random()), wd = u * HULL_R * 1.1;
+  infTrailDraw();
+  const flame = (len, wd, pal) => {
+    const ex = -nx, ey = -ny, o = jetOrigin(ex, ey);
     ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(Math.atan2(ey, ex)); ctx.globalCompositeOperation = 'lighter';
-    for (const [k, c, al] of [[1, '47,125,255', 0.55], [0.72, '90,200,255', 0.75], [0.42, '230,247,255', 0.95]]) {
+    for (const [k, c, al] of pal) {
       const g = ctx.createLinearGradient(0, 0, len * k, 0); g.addColorStop(0, `rgba(${c},${al})`); g.addColorStop(0.3, `rgba(${c},${al * 0.85})`); g.addColorStop(1, `rgba(${c},0)`);
       const rb = wd * k, L2 = len * k;
       ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(L2, 0); ctx.bezierCurveTo(L2 * 0.6, -rb * 0.15, rb * 1.9, -rb, rb, -rb); ctx.arc(rb, 0, rb, -Math.PI / 2, Math.PI / 2, true); ctx.bezierCurveTo(rb * 1.9, rb, L2 * 0.6, rb * 0.15, L2, 0); ctx.closePath(); ctx.fill();
     }
     ctx.restore();
+  };
+  // flamme de poussée : jaune et blanche, elle se forme petit à petit jusqu'à la taille de celle de Gamma
+  if (infFlameK > 0.01 && state === 'play' && !ship.dead) {
+    const e = infFlameK * infFlameK * (3 - 2 * infFlameK);
+    flame(u * HULL_R * 7 * e * (0.88 + 0.2 * Math.random()), u * HULL_R * 1.1 * (0.35 + 0.65 * e), [[1, '255,160,30', 0.55 * (0.5 + 0.5 * e)], [0.72, '255,215,110', 0.75], [0.42, '255,252,238', 0.95]]);
   }
+  if (infRage) flame(u * HULL_R * 15 * (0.88 + 0.2 * Math.random()), u * HULL_R * 2, [[1, '255,40,30', 0.6], [0.72, '255,110,80', 0.8], [0.42, '255,235,225', 0.95]]);
+  else if (infBoosting()) flame(u * HULL_R * 7 * (0.88 + 0.2 * Math.random()), u * HULL_R * 1.1, [[1, '47,125,255', 0.55], [0.72, '90,200,255', 0.75], [0.42, '230,247,255', 0.95]]);
   if (infShield > 0) { // boucliers : des V de lumière très aigus devant le nez, comme le mur du son ; chaque bouclier de plus
     // ajoute un V identique juste devant les autres, empilés comme des chevrons (parallèles, sans se croiser)
     const k = measureShip(shipKind), nose = shipPoint(0, k.t), pulse = 0.75 + 0.25 * Math.sin(now / 120), rx = -ny, ry = nx;
     ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     for (let n = 0; n < infShield; n++) {
-      const grow = n === infShield - 1 ? Math.min(1, (now - infShieldT) / 400) : 1, f = 1;
-      const tip = { x: nose.x + nx * (6 + n * 6) * u, y: nose.y + ny * (6 + n * 6) * u }, back = 22 * u * f * grow, side = 6.5 * u * f * grow;
+      const grow = n === infShield - 1 ? Math.min(1, (now - infShieldT) / 400) : 1, f = 1 - n * 0.26;
+      const tip = { x: nose.x + nx * (6 + n * 10) * u, y: nose.y + ny * (6 + n * 10) * u }, back = 22 * u * f * grow, side = 6.5 * u * f * grow;
       const L1 = { x: tip.x - nx * back + rx * side, y: tip.y - ny * back + ry * side }, R1 = { x: tip.x - nx * back - rx * side, y: tip.y - ny * back - ry * side };
       const sc = INF_SHIELD_RGB[infShield - 1];
       for (const [w, c] of [[3.4 * u * f, `rgba(${sc[0]},${0.16 * pulse})`], [1.9 * u * f, `rgba(${sc[1]},${0.5 * pulse})`], [1 * u, `rgba(${sc[2]},${0.95 * pulse})`]]) {
@@ -517,7 +692,10 @@ function infHud() {
   ctx.restore();
   if (state !== 'play') return;
   if (t < 1800) banner('Zone passée · plein de gaz', 'ok', t < 1300 ? 1 : 1 - (t - 1300) / 500);
+  if (infRage) banner('Surpuissance', 'stab');
+  else if (infOver && now - infOverT < 1800) banner('Gamma rouge', 'stab');
   if (infBoosting()) banner('Propulsion Gamma', 'gamma');
+  const tg = now - infGrazeT; if (tg < 1600) banner(infGrazeTxt, 'ok', tg < 1100 ? 1 : 1 - (tg - 1100) / 500);
   const ts = now - infShieldT;
   if (infShield && ts < 1800) banner(infShield > 1 ? `Bouclier ×${infShield}` : 'Bouclier formé', 'gamma', ts < 1300 ? 1 : 1 - (ts - 1300) / 500);
 }
@@ -528,4 +706,43 @@ function infEndLines(ty) {
   ctx.font = `600 13px ${FONT}`; ctx.fillStyle = '#ffd60a';
   const rd = infRecD ? 'Nouveau record de distance' : `Record ${infFmt(infBest.m)} m`, rs = infRecS ? 'nouveau record de score !' : `${infFmt(infBest.s)} pts`;
   ctx.fillText(`${rd} · ${rs}`, W / 2, ty + 58, W - 30);
+}
+
+// ===== Tutoriel du mode « Vers l'infini » (bouton Tutoriel de sa carte, sur l'accueil) =====
+// pages illustrées par des captures du mode (tuto-i1.jpg à tuto-i5.jpg, à côté des autres fichiers)
+const INF_TUTO = [
+  { t: 'Vers l’infini', img: 1, p: ['Pas d’objectif, pas d’arrivée : monte aussi loin que tu peux.',
+    'L’univers est tiré au hasard à chaque partie, et découpé en <b>zones</b> de plus en plus chargées. Entre deux zones, une large bande dégagée.',
+    'Chaque zone passée remplit ton réservoir.'] },
+  { t: 'Piloter sans se poser', img: 2, p: ['Les commandes sont celles des niveaux. Le nez reste vers l’avant et s’incline selon ta trajectoire.',
+    'Ici, impossible de se poser : toucher un astre, c’est s’écraser. Les pointillés montrent ta route à l’avance.',
+    '<b>Réglages</b> dose le débit de gaz : plus vif dans les virages, mais plus gourmand.'] },
+  { t: 'La propulsion Gamma', img: 3, p: ['Près d’une étoile, les grains pâles qui tournent autour marquent la zone qui remplit la jauge <b>Gamma</b>. Les grains rouges : la zone qui aspire tout.',
+    'Le bouton <b>Gamma</b> lance quand tu veux une poussée vers l’avant, sans gaz. Idéal dans les bandes dégagées.'] },
+  { t: 'Les boucliers', img: 4, p: ['Jauge Gamma pleine, reste près de l’étoile : le trop-plein forme un <b>bouclier</b> devant le nez. Jusqu’à trois : bleu, vert, rouge.',
+    'Un bouclier coupe en deux l’astre percuté, ou en rase le bord, et ouvre les ceintures. Chaque choc te ralentit.',
+    'Trois boucliers font éclater une étoile. Jauge vide, le bouton Gamma consomme un bouclier comme une jauge pleine.'] },
+  { t: 'Score et records', img: 5, p: ['Chaque mètre gagné rapporte des points, multipliés par ta vitesse : ×2 au-delà de 100 m/s, ×3 au-delà de 200…',
+    'Deux records sont gardés : la plus grande <b>distance</b> et le meilleur <b>score</b>.'] },
+];
+function infTutorial(page = 0) {
+  document.getElementById('tutoScr')?.remove();
+  screen = 'tuto';
+  const T = INF_TUTO[page], n = INF_TUTO.length;
+  const close = () => { document.getElementById('tutoScr')?.remove(); screen = 'home'; };
+  const art = el('div', { style: 'display:flex;justify-content:center' });
+  art.append(el('img', { src: `tuto-i${T.img}.jpg`, alt: '', style: `display:block;max-width:100%;max-height:42vh;border-radius:14px;border:1px solid rgba(${modeColors().inf.rgb},.45)` }));
+  const text = el('div', { style: 'display:flex;flex-direction:column;gap:10px;font-size:15px;line-height:1.45' });
+  text.innerHTML = T.p.map(x => `<p style="margin:0">${x}</p>`).join('');
+  const dots = el('div', { style: 'display:flex;gap:6px;justify-content:center' }, INF_TUTO.map((_, i) => el('span', { style: `width:8px;height:8px;border-radius:4px;background:${i === page ? modeColors().inf.col : 'rgba(255,255,255,.25)'}` })));
+  const scr = el('div', { id: 'tutoScr', class: 'ed', style: 'top:0;bottom:0;overflow-y:auto;padding:calc(env(safe-area-inset-top) + 10px) 18px calc(env(safe-area-inset-bottom) + 16px);background:rgba(0,0,0,.88);display:flex;flex-direction:column;gap:14px' },
+    el('div', { class: 'row' }, el('button', { onclick: close }, '‹ Accueil'), el('span', { style: 'flex:1;text-align:right;color:rgba(255,255,255,.5);font-size:13px' }, `Vers l’infini · ${page + 1} / ${n}`)),
+    el('h3', { style: `margin:4px 0 0;font-size:22px;color:${modeColors().inf.col}` }, T.t), art, text,
+    el('div', { style: 'flex:1' }), dots,
+    el('div', { class: 'row' },
+      el('button', { style: 'flex:1', disabled: page === 0, onclick: () => infTutorial(page - 1) }, 'Précédent'),
+      page < n - 1
+        ? el('button', { class: 'pri', style: 'flex:1', onclick: () => infTutorial(page + 1) }, 'Suivant')
+        : el('button', { class: 'pri', style: 'flex:1', onclick: () => { close(); infStart(); } }, 'C’est parti !')));
+  document.body.append(scr);
 }

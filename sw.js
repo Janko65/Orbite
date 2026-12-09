@@ -1,7 +1,7 @@
 // Orbite — service worker : fonctionnement hors ligne et mises à jour
 // Changer le numéro de version à chaque mise à jour des fichiers (et APP_VERSION dans index.html)
-const CACHE = 'orbite-v276';
-const FILES = ['./', './index.html', './engine.js', './niveaux.js', './editeur.js', './infini.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(k => `./tuto-${k}.jpg`)];
+const CACHE = 'orbite-v289';
+const FILES = ['./', './index.html', './engine.js', './niveaux.js', './editeur.js', './infini.js', './tuto-i1.jpg', './tuto-i2.jpg', './tuto-i3.jpg', './tuto-i4.jpg', './tuto-i5.jpg', './manifest.webmanifest', './icon-192.png', './icon-512.png', ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(k => `./tuto-${k}.jpg`)];
 
 self.addEventListener('install', e => {
   // cache: 'reload' : récupère les fichiers sur le serveur, pas dans le cache du navigateur
