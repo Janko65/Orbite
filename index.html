@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 289; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 290; // à garder égal au numéro de CACHE dans sw.js
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
@@ -1445,7 +1445,7 @@ let nameT = -1e9, nameKey = '', recMode = null, testRec = null, testRuns = null;
 // morceaux nés d'une planète coupée en deux : propres à la partie en cours
 function stripFrags(Lx) { if (!Lx) return; if (Lx.planets.some(p => p.frag)) Lx.planets = Lx.planets.filter(p => !p.frag); delete Lx._dyn; }
 function loadLevel(i, obj) {
-  infMode = false; cancelJobs(); if (!obj) setLastMode('niveaux'); stripFrags(L); homeBg = false;
+  infMode = false; SHIP_GK = 1; SHIP_GK_SKIP = -1; cancelJobs(); if (!obj) setLastMode('niveaux'); stripFrags(L); homeBg = false;
   shipPixelsOf(shipKind); // pixels du vaisseau préparés dès le chargement : rien à calculer au moment du choc
   if (hudCv.width !== cv.width || hudCv.height !== cv.height) { hudCv.width = cv.width; hudCv.height = cv.height; hudCv.getContext('2d').clearRect(0, 0, 1, 1); } // calque du fondu de fin prêt d'avance
   { const key = (obj ? 'p' : 'o') + i + ':' + ((obj || LV[i] || {}).name || ''); if (key !== nameKey || screen !== 'game') { nameT = sweepT = performance.now(); introPending = !obj && i === 40 && !tuto41Seen(); } nameKey = key; }
@@ -4916,7 +4916,7 @@ function draw() {
 
   // jauge de gravité verticale (bas droite de la zone de jeu) : remplie et rouge = forte gravité, vide et verte = vide spatial
   {
-    const [gx, gy] = gravity(B, ship.x, ship.y), g = Math.hypot(gx, gy);
+    const [gx, gy] = shipGravity(B, ship.x, ship.y), g = Math.hypot(gx, gy);
     const tg = Math.max(0, Math.min(1, Math.log10(g / 0.3) / 2));
     const gb = { x: W - 26, y: bandTop - 150, w: 12, h: 120 }, ih = gb.h - 4, fh = Math.max(2, ih * tg);
     ctx.fillStyle = `hsl(${Math.round(120 * (1 - tg))},85%,50%)`;

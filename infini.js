@@ -25,7 +25,7 @@ const INF_SHIELD_RGB = [['90,200,255', '135,206,250', '235,250,255'], ['60,220,1
 const INF_SHIELD_MAX = 3; // boucliers cumulables (un V de plus devant les autres : la pointe s'affine)
 const INF_TILT = 1.4;     // inclinaison maximale du vaisseau (rad, ~80°)
 const INF_R = [20, 240];  // tailles des astres : celles de l'éditeur
-const INF_GRAV = 3;       // gravité des astres du mode infini, multipliée (trajectoires plus courbées)
+const INF_GRAV = 3;       // gravité ressentie par le vaisseau, multipliée (trajectoires plus courbées) ; les astres entre eux : normale
 let infZoneB = [INF_H], infTopY = 0, infZone = 1, infGenZ = 0, infSys = [], infFuelT = -1e9, infN = 0, infStartY = 0;
 let infShieldBelt = null, infScore = 0, infShield = 0, infShieldC = 0, infShieldT = -1e9, infGraceT = -1e9, infStarGraceT = -1e9, infRecD = false, infRecS = false;
 let infBest = { m: 0, s: 0 }, infDust = [], infDustAng = {}, infSkyPrev = null, infSkyT = -1e9, infSkyK = 0;
@@ -45,7 +45,7 @@ function infStart() {
   }
   loadLevel(lvl, Lx); // (loadLevel remet infMode à faux)
   setLastMode('infini');
-  infMode = true; sweepT = -1e9; camY = camTarget(); nameT = performance.now();
+  infMode = true; SHIP_GK = INF_GRAV; SHIP_GK_SKIP = 0; sweepT = -1e9; camY = camTarget(); nameT = performance.now();
   infDrift();
   infStartY = infTopY = ship.y; infZone = 1; infFuelT = -1e9; infN = 0;
   for (const k in infStarSeen) delete infStarSeen[k];
@@ -54,7 +54,7 @@ function infStart() {
   infGraze = new Map(); infNoGraze = new Set(); infGrazeT = -1e9; infTrail = []; infAspire = -1; infWarp = null; infFlameK = 0; infThNow = null;
   screen = 'game';
 }
-function infQuit() { touches.clear(); keys.clear(); cancelJobs(); infMode = false; screen = 'home'; }
+function infQuit() { SHIP_GK = 1; SHIP_GK_SKIP = -1; touches.clear(); keys.clear(); cancelJobs(); infMode = false; screen = 'home'; }
 const infDist = () => Math.max(0, Math.round(infStartY - infTopY));
 const infFmt = n => Math.round(n).toLocaleString('fr-FR');
 const infMult = () => Math.min(10, 1 + Math.floor(hyp(ship.vx, ship.vy) / 100));
@@ -144,7 +144,7 @@ function infGen(Lx, z) {
         : rndR(Math.min(WORLD_W / 2, e * 0.4), Math.max(WORLD_W / 2, WORLD_W - e * 0.4)), y = rndR(yTop + e, yBot - e);
       if (infSys.some(s => hyp(s.x - x, s.y - y) < s.ext + e + gap + (s.drift || sys.drift ? 120 : 0))) continue;
       const base = P.length;
-      sys.bodies.forEach(p => { p.x = x; p.y = y; p.name = infNamePick(p.star); p.g = +((p.g ?? 1) * INF_GRAV).toFixed(2); if (p.orbit) p.orbit.p = base + p.orbit.p; P.push(p); });
+      sys.bodies.forEach(p => { p.x = x; p.y = y; p.name = infNamePick(p.star); if (p.orbit) p.orbit.p = base + p.orbit.p; P.push(p); });
       for (const bl of sys.belts) Lx.belts.push({ ...bl, p: base + bl.p });
       infSys.push({ x, y, ext: e, drift: !!sys.drift });
       break;
@@ -623,7 +623,7 @@ function infPredict(Lx, o) {
   for (let k = 1; k <= 600; k++) {
     const t = t0 + k * h;
     for (const b of near) { const q = bodyPos(Lx, b.i, t); b.x = q[0]; b.y = q[1]; b.vx = q[2]; b.vy = q[3]; }
-    const [ax, ay] = gravity(near, x, y);
+    const [ax, ay] = shipGravity(near, x, y);
     vx += ax * h; vy += ay * h; x += vx * h; y += vy * h;
     if (k % 3 === 0) path.push([x, y]);
     for (const bl of belts) { const b = near.find(q => q.i === bl.p); bl.x = b.x; bl.y = b.y; }

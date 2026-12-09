@@ -147,6 +147,20 @@ function gravity(B, x, y) {
   return [ax, ay];
 }
 
+// gravité ressentie par le vaisseau : multipliée par SHIP_GK (mode infini), sauf celle de l'astre SHIP_GK_SKIP (planète de départ) ;
+// les astres entre eux gardent leur gravité normale
+var SHIP_GK = 1, SHIP_GK_SKIP = -1;
+function shipGravity(B, x, y) {
+  if (SHIP_GK === 1) return gravity(B, x, y);
+  let ax = 0, ay = 0;
+  for (const b of B) {
+    if (!b.m) continue;
+    const dx = b.x - x, dy = b.y - y, d2 = dx * dx + dy * dy, d = Math.sqrt(d2), g = b.m / d2 * (b.i === SHIP_GK_SKIP ? 1 : SHIP_GK);
+    ax += g * dx / d; ay += g * dy / d;
+  }
+  return [ax, ay];
+}
+
 // Zone d'influence (là où la gravité de l'astre domine) : d × (m/M)^0,4 ; orbite stable conseillée au milieu
 function influence(B, i) {
   const p = B[i];
@@ -194,7 +208,7 @@ function turn(s, th, dt) {
 
 // Un sous-pas de physique (B = astres à cet instant). Retourne {crash} ou {contact: index ou -1, wasAir}
 function physStep(B, s, th, h) {
-  let [ax, ay] = gravity(B, s.x, s.y);
+  let [ax, ay] = shipGravity(B, s.x, s.y);
   if (th) { ax += th.x * THRUST * th.p; ay += th.y * THRUST * th.p; }
   s.vx += ax * h; s.vy += ay * h; s.x += s.vx * h; s.y += s.vy * h;
   if (inBelt(B, s.x, s.y)) { const bl = (B.belts || []).find(b => beltDist(b, s.x, s.y) < b.w / 2 + HULL_R); return { crash: 'belt', p: bl ? bl.p : -1 }; }
