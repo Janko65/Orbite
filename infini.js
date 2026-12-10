@@ -440,9 +440,13 @@ function infWarpDraw() {
   const e = (performance.now() - w.t0) / w.dur; if (e >= 1) { infWarp = null; return; }
   const fx = w.follow && !ship.dead ? ship.x : w.x, fy = w.follow && !ship.dead ? ship.y : w.y;
   const R = w.R * dpr, half = Math.ceil(R + 2), size = half * 2;
-  const cx = Math.round(Math.max(half, Math.min(cv.width - half, (ox + fx * scale) * dpr))), cy = Math.round(Math.max(half, Math.min(cv.height - half, (oy + fy * scale) * dpr)));
+  // centre : le point d'impact, même près d'un bord de l'écran (seule la partie visible de l'image est reprise)
+  const cx = Math.round((ox + fx * scale) * dpr), cy = Math.round((oy + fy * scale) * dpr);
+  if (cx < -half || cy < -half || cx > cv.width + half || cy > cv.height + half) return; // impact hors de l'écran
   if (infWarpCv.width !== size) { infWarpCv.width = size; infWarpCv.height = size; }
-  infWarpCtx.clearRect(0, 0, size, size); infWarpCtx.drawImage(cv, cx - half, cy - half, size, size, 0, 0, size, size);
+  infWarpCtx.clearRect(0, 0, size, size);
+  const sx0 = Math.max(0, cx - half), sy0 = Math.max(0, cy - half), sx1 = Math.min(cv.width, cx + half), sy1 = Math.min(cv.height, cy + half);
+  if (sx1 > sx0 && sy1 > sy0) infWarpCtx.drawImage(cv, sx0, sy0, sx1 - sx0, sy1 - sy0, sx0 - (cx - half), sy0 - (cy - half), sx1 - sx0, sy1 - sy0);
   const Rw = R * (1 - (1 - e) * (1 - e) * (1 - e)), wd = Math.max(4, R * 0.16), A = w.A * dpr * Math.pow(1 - e, 1.5);
   const r0 = Math.max(2, Rw - 2.5 * wd), r1 = Math.min(R, Rw + 2.5 * wd), n = 22, st = (r1 - r0) / n;
   if (st <= 0) return;
