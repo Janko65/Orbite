@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 324; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 325; // à garder égal au numéro de CACHE dans sw.js
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
@@ -4463,9 +4463,9 @@ function homeCard(c, col, rgb, head, big, sub, sel) { // carte d'un mode de jeu 
   ctx.fillStyle = 'rgba(6,9,16,0.6)'; ctx.fill(); ctx.shadowBlur = 0; ctx.fillStyle = g; ctx.fill();
   ctx.lineWidth = sel ? 2 : 1; ctx.strokeStyle = sel ? col : `rgba(${rgb},0.35)`; ctx.stroke();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.font = `800 11.5px ${FONT}`; ctx.fillStyle = col; ctx.fillText(head.split('').join(String.fromCharCode(8202)), c.x + c.w / 2, c.y + 20, c.w - 12);
-  ctx.font = `800 21px ${FONT}`; ctx.fillStyle = '#fff'; ctx.fillText(big, c.x + c.w / 2, c.y + 46, c.w - 14);
-  ctx.font = `500 11.5px ${FONT}`; ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fillText(sub, c.x + c.w / 2, c.y + 66, c.w - 14);
+  ctx.font = `800 18px ${FONT}`; ctx.fillStyle = col; ctx.fillText(head.split('').join(String.fromCharCode(8202)), c.x + c.w / 2, c.y + 22, c.w - 12);
+  ctx.font = `800 21px ${FONT}`; ctx.fillStyle = '#fff'; ctx.fillText(big, c.x + c.w / 2, c.y + 50, c.w - 14);
+  ctx.font = `500 11.5px ${FONT}`; ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fillText(sub, c.x + c.w / 2, c.y + 70, c.w - 14);
   ctx.restore();
 }
 function homeBtn(b, text, rgb, filled) { // bouton à l'intérieur d'une carte, à la couleur du mode
@@ -4474,10 +4474,10 @@ function homeBtn(b, text, rgb, filled) { // bouton à l'intérieur d'une carte, 
   ctx.fillStyle = filled ? '#000' : `rgb(${rgb})`; ctx.font = `700 ${filled ? 14.5 : 13}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(text, b.x + b.w / 2, b.y + b.h / 2 + 1, b.w - 10);
 }
-function button(b, text, filled) {
+function button(b, text, filled, fill = '#fff') { // fill : couleur du bouton plein (accueil : celle du mode affiché)
   ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, b.h / 2);
   ctx.lineWidth = 1.5; ctx.strokeStyle = '#fff';
-  if (filled) { ctx.fillStyle = '#fff'; ctx.fill(); } else ctx.stroke();
+  if (filled) { ctx.fillStyle = fill; ctx.fill(); } else ctx.stroke();
   ctx.fillStyle = filled ? '#000' : '#fff'; ctx.font = `700 15px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.fillText(text, b.x + b.w / 2, b.y + b.h / 2 + 1);
 }
@@ -4832,7 +4832,10 @@ function drawHome() {
     ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.arc(x, hl.dots.y, r + 1.2, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = `rgba(255,255,255,${0.45 + 0.55 * f})`; ctx.beginPath(); ctx.arc(x, hl.dots.y, r, 0, Math.PI * 2); ctx.fill();
   }
-  button(hl.play, 'Jouer', true);
+  { // Jouer : à la couleur du mode affiché, qui passe de l'une à l'autre pendant le glissé entre les pages
+    const a = mc.lv.rgb.split(',').map(Number), b = mc.inf.rgb.split(',').map(Number), f = Math.max(0, Math.min(1, homeP));
+    button(hl.play, 'Jouer', true, `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * f)).join(',')})`);
+  }
   { // engrenage : réglages graphiques
     const b = hl.gfx, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
     ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.beginPath(); ctx.arc(cx, cy, 21, 0, Math.PI * 2); ctx.fill();

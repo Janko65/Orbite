@@ -445,11 +445,26 @@ function infWarpDraw() {
   ctx.restore();
 }
 
-// ===== Traînées lumineuses : deux fils de lumière derrière le vaisseau (Gamma bleu, surpuissance rouge, ou au-delà de 700 m/s) =====
-let infTrail = [];
+// ===== Traînées lumineuses : deux fils de lumière derrière le vaisseau (Gamma bleu, surpuissance rouge, ou effet de fronde) =====
+// effet de fronde : un astre tout proche courbe nettement la trajectoire (quelle que soit la vitesse) — sa gravité, perpendiculaire
+// à la course (vitesse par rapport à l'astre), fait tourner la trajectoire d'au moins INF_SLING_W rad/s
+const INF_SLING_W = 0.25, INF_SLING_V = 80, INF_SLING_HOLD = 150; // seuil de virage (rad/s) ; vitesse minimale par rapport à l'astre (m/s) ; maintien (ms) contre le clignotement
+let infTrail = [], infSlingT = -1e9;
+function infSling(now) {
+  if (!departed || infDist() < 300) return false;
+  for (const b of B) {
+    if (!b || b.gone || !b.m) continue;
+    const edge = b.star ? Math.max(b.r, b.za || 0) : b.r, d = hyp(ship.x - b.x, ship.y - b.y);
+    if (d - edge > b.r * 2) continue; // trop loin pour une fronde
+    const rvx = ship.vx - (b.vx || 0), rvy = ship.vy - (b.vy || 0), v = hyp(rvx, rvy); if (v < INF_SLING_V) continue;
+    const [gx, gy] = shipGravity([b], ship.x, ship.y), aP = Math.abs(gx * rvy - gy * rvx) / v; // gravité perpendiculaire à la course
+    if (aP / v >= INF_SLING_W) { infSlingT = now; break; }
+  }
+  return now - infSlingT < INF_SLING_HOLD;
+}
 function infTrailDraw() {
-  const now = performance.now(), live = state === 'play' && !ship.dead, sp = hyp(ship.vx, ship.vy);
-  const c = !live ? null : infRage ? '255,80,60' : infBoosting() ? '120,210,255' : sp > 700 ? '235,240,255' : null;
+  const now = performance.now(), live = state === 'play' && !ship.dead;
+  const c = !live ? null : infRage ? '255,80,60' : infBoosting() ? '120,210,255' : infSling(now) ? '235,240,255' : null;
   const k = measureShip(shipKind), wl = shipPoint(k.l * 0.8, k.b * 0.85), wr = shipPoint(k.r * 0.8, k.b * 0.85);
   const last = infTrail[infTrail.length - 1];
   if (c && (!last || now - last.t > 16)) infTrail.push({ t: now, l: wl, r: wr, c, on: true });
