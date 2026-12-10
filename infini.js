@@ -267,7 +267,10 @@ function infRageStart() {
 function infRageEnd() { infRage = null; infBrake(200); infShield = 0; infShieldBelt = null; infShieldC = 0; }
 // tout ce que touche le vaisseau en surpuissance est détruit : étoile éclatée, astre coupé (ou rasé, ou pulvérisé), ceinture ouverte
 function infRageCrash(r) {
-  if (r.crash === 'aspire') return true;
+  if (r.crash === 'aspire') { // dans la zone d'aspiration, la physique ne signale plus le contact avec l'étoile : on le vérifie ici
+    const S = snapshot(L, wt)[r.p]; if (!S || S.gone || hyp(ship.x - S.x, ship.y - S.y) > S.r + HULL_R) return true; // pas encore à la surface : il continue
+    r = { crash: 'star', p: r.p }; // il touche l'étoile : elle éclate
+  }
   if (r.crash === 'belt') { knockBelt(ship.x, ship.y, ship.vx, ship.vy); return true; }
   const i = r.p ?? -1; if (i < 0 || !L.planets[i] || infRage.hit.has(i) || infStarFrags.has(i)) return true;
   infRage.hit.add(i); infWarpHit(i, L.planets[i].star ? 1.3 : 0); const n0 = L.planets.length;
