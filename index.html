@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 327; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 328; // à garder égal au numéro de CACHE dans sw.js
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
@@ -125,7 +125,9 @@ let infMode = false; // partie « Vers l'infini » (infini.js) : un niveau sans 
 const customPlay = () => !!(testMode || playCtx || lvl >= 40 || infMode) && !homeBg; // niveau de l'éditeur, niveau perso ou niveau 41 et suivants (pas les niveaux 1 à 40)
 const levelTitle = () => infMode ? infTitle() : playCtx ? (L.name || 'Niveau perso') : `Niveau ${lvl + 1}/${LV.length}`;
 let shipKind = 'fusee', updState = ''; // vaisseau choisi ; état de la vérification des mises à jour
+let shipRandom = false, shipReroll = false; // « Aléatoire » : un autre vaisseau, tiré au hasard, après chaque destruction (niveaux, infini, éditeur)
 try { shipKind = localStorage.getItem('orbite-vaisseau') || 'fusee'; } catch (e) {}
+if (shipKind === 'aleatoire') { shipRandom = true; shipKind = 'fusee'; } // tiré une fois la liste des vaisseaux connue (plus bas)
 // centre de gravité G de chaque vaisseau, le long de son axe : -1 = arrière, 0 = milieu (là où visent les jets), +1 = nez
 const G_DEFAULT = 1; // par défaut : G au nez = rotation d'origine du jeu
 let shipG = {};
@@ -1236,6 +1238,8 @@ const SHIPS = [
   { id: 'comete', name: 'Comète' }, { id: 'sillage', name: 'Sillage' }, { id: 'perle', name: 'Perle' }, { id: 'zephyr', name: 'Zéphyr' },
   { id: 'aurore', name: 'Aurore' }, { id: 'vega', name: 'Véga' },
 ];
+const randomShip = () => { const ids = SHIPS.map(sh => sh.id).filter(id => id !== shipKind); return ids[Math.floor(Math.random() * ids.length)]; }; // jamais deux fois le même d'affilée
+if (shipRandom) shipKind = randomShip();
 const metal = (a, b, c) => { const g = ctx.createLinearGradient(-6, 0, 6, 0); g.addColorStop(0, a); g.addColorStop(0.45, b); g.addColorStop(1, c); return g; };
 const poly = (pts, fill) => { ctx.fillStyle = fill; ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.fill(); };
 const SHIP_DRAW = {
@@ -1651,6 +1655,7 @@ let nameT = -1e9, nameKey = '', recMode = null, testRec = null, testRuns = null;
 // morceaux nés d'une planète coupée en deux : propres à la partie en cours
 function stripFrags(Lx) { if (!Lx) return; if (Lx.planets.some(p => p.frag)) Lx.planets = Lx.planets.filter(p => !p.frag); delete Lx._dyn; }
 function loadLevel(i, obj) {
+  if (shipReroll) { shipReroll = false; shipKind = randomShip(); } // « Aléatoire » : vaisseau détruit à l'essai précédent → un nouveau
   infMode = false; SHIP_GK = 1; SHIP_GK_SKIP = -1; SHIP_GK_STAR = 0; SHIP_GK_BODY = null; cancelJobs(); if (!obj) setLastMode('niveaux'); stripFrags(L); homeBg = false;
   shipPixelsOf(shipKind); // pixels du vaisseau préparés dès le chargement : rien à calculer au moment du choc
   if (hudCv.width !== cv.width || hudCv.height !== cv.height) { hudCv.width = cv.width; hudCv.height = cv.height; hudCv.getContext('2d').clearRect(0, 0, 1, 1); } // calque du fondu de fin prêt d'avance
@@ -1736,6 +1741,7 @@ function endZones() {
 function lose(why, pi = -1) {
   if (infMode && state === 'play') infLost();
   if (!testMode && !infMode && state === 'play') { const k = levelSig(L); fails[k] = (fails[k] || 0) + 1; try { localStorage.setItem('orbite-echecs', JSON.stringify(fails)); } catch (e) {} }
+  if (shipRandom && !homeBg && ['speed', 'angle', 'star', 'belt', 'aspire'].includes(why)) shipReroll = true; // vaisseau détruit : un autre au prochain essai
   if (why === 'aspire') suckShip(pi); // aspiré : entraîné pour de bon dans l'étoile, sans pulvérisation
   else if (why === 'speed' || why === 'angle' || why === 'star' || why === 'belt') boom(pi, why);
   [msg, sub] = LOSS[why];
@@ -1976,7 +1982,7 @@ function alienUnpack(txt) {
 }
 function progressCode() {
   const m = LV.map((_, i) => { const md = medals[i] || []; return (md[0] ? 1 : 0) + (md[1] ? 2 : 0) + (md[2] ? 4 : 0); }).join('');
-  return alienPack({ v: 1, m, s: LV.map((l, i) => medals[i] ? medalSig(l) : ''), o: [...opened], n: lvl, k: shipKind });
+  return alienPack({ v: 1, m, s: LV.map((l, i) => medals[i] ? medalSig(l) : ''), o: [...opened], n: lvl, k: shipRandom ? 'aleatoire' : shipKind });
 }
 function readProgressCode(txt) {
   const o = alienUnpack(txt);
@@ -1986,10 +1992,10 @@ function applyProgress(o) {
   medals = {}; opened = new Set((o.o || []).map(Number).filter(i => i >= 0 && i < LV.length));
   [...o.m].forEach((c, i) => { const v = +c; if (!LV[i] || !v) return; const md = [!!(v & 1), !!(v & 2), !!(v & 4)]; opened.add(i); opened.add(i + 1); if (!o.s || o.s[i] === medalSig(LV[i])) medals[i] = md; else { const k = keptMedals(i, o.s[i], md); if (k) medals[i] = k; } }); // niveau modifié depuis : seules les étoiles devenues plus dures sont à refaire, la suite reste ouverte
   lvl = Math.max(0, Math.min(LV.length - 1, o.n | 0));
-  if (SHIPS.some(sh => sh.id === o.k)) shipKind = o.k;
+  if (o.k === 'aleatoire') { shipRandom = true; shipKind = randomShip(); } else if (SHIPS.some(sh => sh.id === o.k)) { shipRandom = false; shipKind = o.k; }
   try {
     localStorage.setItem('orbite-medailles', JSON.stringify(medals)); localStorage.setItem('orbite-ouverts', JSON.stringify([...opened]));
-    localStorage.setItem('orbite-niveau', String(lvl)); localStorage.setItem('orbite-vaisseau', shipKind);
+    localStorage.setItem('orbite-niveau', String(lvl)); localStorage.setItem('orbite-vaisseau', shipRandom ? 'aleatoire' : shipKind);
     localStorage.setItem('orbite-empreintes', JSON.stringify(Object.fromEntries(LV.map((l, i) => [i, medalSig(l)]))));
   } catch (e) {}
 }
@@ -2342,14 +2348,20 @@ function openGfx() { // réglages graphiques : chaque joueur règle selon son ap
 function openShipPicker() {
   modal((box, close) => {
     const grid = el('div', { style: 'display:grid;grid-template-columns:repeat(3,1fr);gap:10px' });
+    const tile = (on, c, name, pick) => el('div', { style: `cursor:pointer;border-radius:14px;padding:8px 4px;text-align:center;font-size:12px;background:${on ? 'rgba(255,255,255,.14)' : '#1c1c20'};border:${on ? '2px solid #fff' : '1px solid rgba(255,255,255,.15)'}`,
+      onclick: () => { pick(); try { localStorage.setItem('orbite-vaisseau', shipRandom ? 'aleatoire' : shipKind); } catch (err) {} close(); } }, c, el('div', { style: 'margin-top:4px' }, name));
+    { // « Aléatoire » : un point d'interrogation
+      const S = 84, c = el('canvas', { width: S * dpr, height: S * dpr, style: `position:static;display:block;width:${S}px;height:${S}px;margin:0 auto` }), g = c.getContext('2d');
+      g.setTransform(dpr, 0, 0, dpr, 0, 0); g.strokeStyle = 'rgba(255,255,255,.6)'; g.lineWidth = 2; g.setLineDash([4, 4]); g.beginPath(); g.arc(S / 2, S / 2, 27, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = '#fff'; g.font = `800 34px ${FONT}`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', S / 2, S / 2 + 2);
+      grid.append(tile(shipRandom, c, 'Aléatoire', () => { shipRandom = true; shipKind = randomShip(); }));
+    }
     for (const sh of SHIPS) {
       const S = 84, c = el('canvas', { width: S * dpr, height: S * dpr, style: `position:static;display:block;width:${S}px;height:${S}px;margin:0 auto` });
       const k = measureShip(sh.id), u = Math.min((S - 14) / (k.b - k.t), (S - 14) / (k.r - k.l));
       const g = c.getContext('2d'), main = ctx; ctx = g; g.setTransform(dpr, 0, 0, dpr, 0, 0);
       drawShip(sh.id, S / 2 - (k.l + k.r) / 2 * u, S / 2 - (k.t + k.b) / 2 * u, -Math.PI / 2, u, false, false); ctx = main;
-      const on = sh.id === shipKind;
-      grid.append(el('div', { style: `cursor:pointer;border-radius:14px;padding:8px 4px;text-align:center;font-size:12px;background:${on ? 'rgba(255,255,255,.14)' : '#1c1c20'};border:${on ? '2px solid #fff' : '1px solid rgba(255,255,255,.15)'}`,
-        onclick: () => { shipKind = sh.id; try { localStorage.setItem('orbite-vaisseau', shipKind); } catch (err) {} close(); } }, c, el('div', { style: 'margin-top:4px' }, sh.name)));
+      grid.append(tile(!shipRandom && sh.id === shipKind, c, sh.name, () => { shipRandom = false; shipKind = sh.id; }));
     }
     box.append(el('h3', {}, 'Vaisseau'), grid);
   });
