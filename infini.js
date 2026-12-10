@@ -445,7 +445,44 @@ function infWarpDraw() {
   ctx.restore();
 }
 
-// ===== Traînées lumineuses : deux fils de lumière derrière le vaisseau (Gamma bleu, surpuissance rouge, ou effet de fronde) =====
+// ===== Silhouette du vaisseau (pour les boucliers et les traînées) : mesurée une fois par vaisseau sur un canevas hors écran =====
+// enveloppe convexe du dessin (unités de dessin, nez vers y négatif) ; ext : bouts gauche et droit (les plus à l'arrière s'il y a égalité) ;
+// front : contour de la partie avant (du flanc gauche au flanc droit en passant par le nez), rééchantillonné, avec sa normale vers l'extérieur
+const infShapeMemo = {};
+function infShipShape(kind = shipKind) {
+  if (infShapeMemo[kind]) return infShapeMemo[kind];
+  const S = 9, CW = 220, CH = 280, c = document.createElement('canvas'); c.width = CW; c.height = CH;
+  const keep = ctx; ctx = c.getContext('2d');
+  try { drawShip(kind, CW / 2, CH / 2, -Math.PI / 2, S, false, false); } finally { ctx = keep; }
+  const d = c.getContext('2d').getImageData(0, 0, CW, CH).data, pts = [];
+  for (let y = 0; y < CH; y++) { let x0 = -1, x1 = -1; for (let x = 0; x < CW; x++) if (d[(y * CW + x) * 4 + 3] > 20) { if (x0 < 0) x0 = x; x1 = x; } if (x0 >= 0) pts.push([(x0 - CW / 2) / S, (y - CH / 2) / S], [(x1 + 1 - CW / 2) / S, (y - CH / 2) / S]); }
+  if (pts.length < 3) { const k = measureShip(kind); pts.push([k.l, k.b], [0, k.t], [k.r, k.b]); }
+  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), lo = [], up = [];
+  for (const q of pts) { while (lo.length > 1 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (let i = pts.length - 1; i >= 0; i--) { const q = pts[i]; while (up.length > 1 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  const hull = lo.slice(0, -1).concat(up.slice(0, -1)); // sens : de gauche à droite par le bas (y > 0), puis retour par le haut (le nez)
+  const top = Math.min(...hull.map(q => q[1])), bot = Math.max(...hull.map(q => q[1])), cx = hull.reduce((a, q) => a + q[0], 0) / hull.length, cy = (top + bot) / 2;
+  const ext = side => hull.reduce((m, q) => (q[0] * side > m[0] * side + 1e-6 || (Math.abs(q[0] - m[0]) < 1e-6 && q[1] > m[1])) ? q : m, hull[0]);
+  // partie avant : l'enveloppe au-dessus de la ligne yc (55 % de la hauteur depuis le nez), du flanc gauche au flanc droit
+  const yc = top + 0.55 * (bot - top), iTop = hull.reduce((m, q, i) => q[1] < hull[m][1] ? i : m, 0), n = hull.length, at = i => hull[(i % n + n) % n];
+  const walk = dir => { const out = []; for (let k = 0; k < n; k++) { const a = at(iTop + dir * k), b = at(iTop + dir * (k + 1)); out.push(a); if (b[1] >= yc) { const t = (yc - a[1]) / ((b[1] - a[1]) || 1); out.push([a[0] + (b[0] - a[0]) * t, yc]); break; } } return out; };
+  let arc = walk(-1).reverse().concat(walk(1).slice(1));
+  if (arc[0][0] > arc[arc.length - 1][0]) arc.reverse(); // de gauche à droite
+  const len = [0]; for (let i = 1; i < arc.length; i++) len.push(len[i - 1] + hyp(arc[i][0] - arc[i - 1][0], arc[i][1] - arc[i - 1][1]));
+  const N = 32, tot = len[len.length - 1] || 1, front = [];
+  for (let k = 0, j = 0; k <= N; k++) { const L0 = tot * k / N; while (j < arc.length - 2 && len[j + 1] < L0) j++; const t = (L0 - len[j]) / ((len[j + 1] - len[j]) || 1); front.push([arc[j][0] + (arc[j + 1][0] - arc[j][0]) * t, arc[j][1] + (arc[j + 1][1] - arc[j][1]) * t]); }
+  for (let k = 0; k <= N; k++) { // normale vers l'extérieur (perpendiculaire au contour, orientée loin du centre)
+    const a = front[Math.max(0, k - 1)], b = front[Math.min(N, k + 1)]; let nx = b[1] - a[1], ny = -(b[0] - a[0]); const l = hyp(nx, ny) || 1; nx /= l; ny /= l;
+    if (nx * (front[k][0] - cx) + ny * (front[k][1] - cy) < 0) { nx = -nx; ny = -ny; } front[k].push(nx, ny);
+  }
+  return (infShapeMemo[kind] = { l: ext(-1), r: ext(1), front });
+}
+// k-ième point d'un bouclier qui épouse l'avant du vaisseau, à off unités de dessin du contour → monde
+const infShieldPt = (q, off) => shipPoint(q[0] + q[2] * off, q[1] + q[3] * off);
+const INF_SHIELD_OFF = [2.6, 5.4, 8.2]; // écart au contour de chaque bouclier (unités de dessin)
+
+// ===== Traînées lumineuses : deux fils de lumière derrière le vaisseau, partant de ses bouts gauche et droit (Gamma bleu, surpuissance rouge, ou effet de fronde) =====
 // effet de fronde : un astre tout proche courbe nettement la trajectoire (quelle que soit la vitesse) — sa gravité, perpendiculaire
 // à la course (vitesse par rapport à l'astre), fait tourner la trajectoire d'au moins INF_SLING_W rad/s
 const INF_SLING_W = 0.25, INF_SLING_V = 80, INF_SLING_HOLD = 150; // seuil de virage (rad/s) ; vitesse minimale par rapport à l'astre (m/s) ; maintien (ms) contre le clignotement
@@ -465,7 +502,7 @@ function infSling(now) {
 function infTrailDraw() {
   const now = performance.now(), live = state === 'play' && !ship.dead;
   const c = !live ? null : infRage ? '255,80,60' : infBoosting() ? '120,210,255' : infSling(now) ? '235,240,255' : null;
-  const k = measureShip(shipKind), wl = shipPoint(k.l * 0.8, k.b * 0.85), wr = shipPoint(k.r * 0.8, k.b * 0.85);
+  const sh = infShipShape(), wl = shipPoint(sh.l[0], sh.l[1]), wr = shipPoint(sh.r[0], sh.r[1]); // les deux bouts du vaisseau (gauche et droit)
   const last = infTrail[infTrail.length - 1];
   if (c && (!last || now - last.t > 16)) infTrail.push({ t: now, l: wl, r: wr, c, on: true });
   infTrail = infTrail.filter(q => now - q.t < INF_TRAIL_T);
@@ -561,10 +598,9 @@ function infAfterTick() {
     const inside = host && !host.gone && bl.some(b => { const [u, v] = beltLocal(b, ship.x, ship.y); return hyp(u, v) < b.r + b.w / 2 + HULL_R + 10; });
     if (!inside && performance.now() - sb.t > 300) { infShield = Math.max(0, infShield - 1); infShieldBelt = null; }
   }
-  if (infShield >= INF_SHIELD_MAX && Math.random() < 0.5) { // trois boucliers : une traînée de pixels très légère au bord des V
-    const k = measureShip(shipKind), u = Math.max(1, 1.15 / scale), nose = shipPoint(0, k.t), nx = Math.cos(ship.ang), ny = Math.sin(ship.ang), sg = Math.random() < 0.5 ? 1 : -1, e = Math.random();
-    const back = 22 * u * e, side = 6.5 * u * e, tx = nose.x + nx * 6 * u, ty = nose.y + ny * 6 * u, x = tx - nx * back - ny * side * sg, y = ty - ny * back + nx * side * sg;
-    particles.push({ x, y, vx: ship.vx * 0.9 + (Math.random() - 0.5) * 6, vy: ship.vy * 0.9 + (Math.random() - 0.5) * 6, life: 0.2 + Math.random() * 0.25, max: 0.9, rgb: Math.random() < 0.5 ? '255,120,100' : '255,210,200', sz: 0.5 });
+  if (infShield >= INF_SHIELD_MAX && Math.random() < 0.5) { // trois boucliers : une traînée de pixels très légère au bord du bouclier extérieur
+    const fr = infShipShape().front, q = fr[Math.floor(Math.random() * fr.length)], p = infShieldPt(q, INF_SHIELD_OFF[INF_SHIELD_MAX - 1] * Math.random());
+    particles.push({ x: p.x, y: p.y, vx: ship.vx * 0.9 + (Math.random() - 0.5) * 6, vy: ship.vy * 0.9 + (Math.random() - 0.5) * 6, life: 0.2 + Math.random() * 0.25, max: 0.9, rgb: Math.random() < 0.5 ? '255,120,100' : '255,210,200', sz: 0.5 });
   }
   if (infChargeDone && !decayK()) infChargeDone = false; // sorti de la zone : prochain passage, prochain gain
   if (infAspire >= 0) { const b = B[infAspire]; if (!b || b.gone || hyp(ship.x - b.x, ship.y - b.y) > Math.max(b.r, b.za || 0) + HULL_R + 30) infAspire = -1; }
@@ -727,17 +763,18 @@ function infDrawWorld(u) { // flamme de la propulsion Gamma et bouclier en V, da
   }
   if (infRage) flame(u * HULL_R * 15 * (0.88 + 0.2 * Math.random()), u * HULL_R * 2, [[1, '255,40,30', 0.6], [0.72, '255,110,80', 0.8], [0.42, '255,235,225', 0.95]]);
   else if (infBoosting()) flame(u * HULL_R * 7 * (0.88 + 0.2 * Math.random()), u * HULL_R * 1.1, [[1, '47,125,255', 0.55], [0.72, '90,200,255', 0.75], [0.42, '230,247,255', 0.95]]);
-  if (infShield > 0) { // boucliers : des V de lumière très aigus devant le nez, comme le mur du son ; chaque bouclier de plus
-    // ajoute un V identique juste devant les autres, empilés comme des chevrons (parallèles, sans se croiser)
-    const k = measureShip(shipKind), nose = shipPoint(0, k.t), pulse = 0.75 + 0.25 * Math.sin(now / 120), rx = -ny, ry = nx;
+  if (infShield > 0) { // boucliers : des coques de lumière qui épousent l'avant du vaisseau (quel qu'il soit) ; chaque bouclier de plus
+    // ajoute une coque juste devant les autres, parallèle, sans la croiser ; le dernier formé s'étend depuis le nez vers les flancs
+    const fr = infShipShape().front, N = fr.length - 1, mid = fr.reduce((m, q, i) => q[1] < fr[m][1] ? i : m, 0), pulse = 0.75 + 0.25 * Math.sin(now / 120);
     ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     for (let n = 0; n < infShield; n++) {
       const grow = n === infShield - 1 ? Math.min(1, (now - infShieldT) / 400) : 1, f = 1 - n * 0.26;
-      const tip = { x: nose.x + nx * (6 + n * 10) * u, y: nose.y + ny * (6 + n * 10) * u }, back = 22 * u * f * grow, side = 6.5 * u * f * grow;
-      const L1 = { x: tip.x - nx * back + rx * side, y: tip.y - ny * back + ry * side }, R1 = { x: tip.x - nx * back - rx * side, y: tip.y - ny * back - ry * side };
+      const i0 = Math.round(mid - mid * grow), i1 = Math.round(mid + (N - mid) * grow), P = [];
+      for (let i = i0; i <= i1; i++) P.push(infShieldPt(fr[i], INF_SHIELD_OFF[n]));
+      if (P.length < 2) continue;
       const sc = INF_SHIELD_RGB[infShield - 1];
       for (const [w, c] of [[3.4 * u * f, `rgba(${sc[0]},${0.16 * pulse})`], [1.9 * u * f, `rgba(${sc[1]},${0.5 * pulse})`], [1 * u, `rgba(${sc[2]},${0.95 * pulse})`]]) {
-        ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(L1.x, L1.y); ctx.lineTo(tip.x, tip.y); ctx.lineTo(R1.x, R1.y); ctx.stroke();
+        ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(P[0].x, P[0].y); for (let i = 1; i < P.length; i++) ctx.lineTo(P[i].x, P[i].y); ctx.stroke();
       }
     }
     ctx.restore();
@@ -771,41 +808,16 @@ function infEndLines(ty) {
 }
 
 // ===== Tutoriel du mode « Vers l'infini » (bouton Tutoriel de sa carte, sur l'accueil) =====
-// pages illustrées par des captures du mode (tuto-i1.jpg à tuto-i5.jpg, à côté des autres fichiers)
+// pages illustrées par des captures du mode (tuto-i1.jpg à tuto-i5.jpg, à côté des autres fichiers) ; une ou deux phrases courtes par page
 const INF_TUTO = [
-  { t: 'Vers l’infini', img: 1, p: ['Pas d’objectif, pas d’arrivée : monte aussi loin que tu peux.',
-    'L’univers est tiré au hasard à chaque partie, et découpé en <b>zones</b> de plus en plus chargées. Entre deux zones, une large bande dégagée.',
-    'Chaque zone passée remplit ton réservoir.'] },
-  { t: 'Piloter sans se poser', img: 2, p: ['Les commandes sont celles des niveaux. Le nez reste vers l’avant et s’incline selon ta trajectoire.',
-    'Ici, impossible de se poser : toucher un astre, c’est s’écraser. Les pointillés montrent ta route à l’avance.',
-    '<b>Réglages</b> dose le débit de gaz : plus vif dans les virages, mais plus gourmand.'] },
-  { t: 'La propulsion Gamma', img: 3, p: ['Près d’une étoile, les grains pâles qui tournent autour marquent la zone qui remplit la jauge <b>Gamma</b>. Les grains rouges : la zone qui aspire tout.',
-    'Le bouton <b>Gamma</b> lance quand tu veux une poussée vers l’avant, sans gaz. Idéal dans les bandes dégagées.'] },
-  { t: 'Les boucliers', img: 4, p: ['Jauge Gamma pleine, reste près de l’étoile : le trop-plein forme un <b>bouclier</b> devant le nez. Jusqu’à trois : bleu, vert, rouge.',
-    'Un bouclier coupe en deux l’astre percuté, ou en rase le bord, et ouvre les ceintures. Chaque choc te ralentit.',
-    'Trois boucliers font éclater une étoile. Jauge vide, le bouton Gamma consomme un bouclier comme une jauge pleine.'] },
-  { t: 'Score et records', img: 5, p: ['Chaque mètre gagné rapporte des points, multipliés par ta vitesse : ×2 au-delà de 100 m/s, ×3 au-delà de 200…',
-    'Deux records sont gardés : la plus grande <b>distance</b> et le meilleur <b>score</b>.'] },
+  { t: 'Vers l’infini', img: 1, p: ['Monte le plus loin possible.', 'Chaque zone passée remplit ton réservoir.'] },
+  { t: 'Sans se poser', img: 2, p: ['Mêmes commandes, mais toucher un astre, c’est s’écraser.', '<b>Réglages</b> : le débit de gaz.'] },
+  { t: 'Gamma', img: 3, p: ['Près d’une étoile, la jauge <b>Gamma</b> se remplit. Grains rouges : elle aspire.', 'Le bouton <b>Gamma</b> te propulse, sans gaz.'] },
+  { t: 'Boucliers', img: 4, p: ['Jauge pleine près d’une étoile : un <b>bouclier</b>, jusqu’à trois.', 'Il coupe en deux l’astre percuté. À trois, une étoile éclate.'] },
+  { t: 'Score', img: 5, p: ['Points = distance × vitesse. Frôler un astre rapporte un bonus.', 'Records : <b>distance</b> et <b>score</b>.'] },
 ];
 function infTutorial(page = 0) {
-  document.getElementById('tutoScr')?.remove();
-  screen = 'tuto';
-  const T = INF_TUTO[page], n = INF_TUTO.length;
-  if (page === n - 1) tutoMark('orbite-tutoinf-lu'); // lu jusqu'au bout
-  const close = () => { document.getElementById('tutoScr')?.remove(); screen = 'home'; };
-  const art = el('div', { style: 'display:flex;justify-content:center' });
-  art.append(el('img', { src: `tuto-i${T.img}.jpg`, alt: '', style: `display:block;max-width:100%;max-height:42vh;border-radius:14px;border:1px solid rgba(${modeColors().inf.rgb},.45)` }));
-  const text = el('div', { style: 'display:flex;flex-direction:column;gap:10px;font-size:15px;line-height:1.45' });
-  text.innerHTML = T.p.map(x => `<p style="margin:0">${x}</p>`).join('');
-  const dots = el('div', { style: 'display:flex;gap:6px;justify-content:center' }, INF_TUTO.map((_, i) => el('span', { style: `width:8px;height:8px;border-radius:4px;background:${i === page ? modeColors().inf.col : 'rgba(255,255,255,.25)'}` })));
-  const scr = el('div', { id: 'tutoScr', class: 'ed', style: 'top:0;bottom:0;overflow-y:auto;padding:calc(env(safe-area-inset-top) + 10px) 18px calc(env(safe-area-inset-bottom) + 16px);background:rgba(0,0,0,.88);display:flex;flex-direction:column;gap:14px' },
-    el('div', { class: 'row' }, el('button', { onclick: close }, '‹ Accueil'), el('span', { style: 'flex:1;text-align:right;color:rgba(255,255,255,.5);font-size:13px' }, `Vers l’infini · ${page + 1} / ${n}`)),
-    el('h3', { style: `margin:4px 0 0;font-size:22px;color:${modeColors().inf.col}` }, T.t), art, text,
-    el('div', { style: 'flex:1' }), dots,
-    el('div', { class: 'row' },
-      el('button', { style: 'flex:1', disabled: page === 0, onclick: () => infTutorial(page - 1) }, 'Précédent'),
-      page < n - 1
-        ? el('button', { class: 'pri', style: 'flex:1', onclick: () => infTutorial(page + 1) }, 'Suivant')
-        : el('button', { class: 'pri', style: 'flex:1', onclick: () => { close(); infStart(); } }, 'C’est parti !')));
-  document.body.append(scr);
+  const mc = modeColors().inf;
+  tutoDeck({ pages: INF_TUTO, start: page, img: T => `tuto-i${T.img}.jpg`, col: mc.col, border: `rgba(${mc.rgb},.45)`, head: 'Vers l’infini',
+    back: '‹ Accueil', onClose: () => { screen = 'home'; }, onLast: () => tutoMark('orbite-tutoinf-lu'), onEnd: () => infStart() }); // lu jusqu'au bout
 }

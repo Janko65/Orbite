@@ -20,6 +20,7 @@ const ED = { mode: 'perso', levels: [], cur: 0, sel: null, tab: 'astre', drag: n
   st.textContent = `
   .ed{position:fixed;left:0;right:0;z-index:10;color:#fff;font:14px/1.35 system-ui,-apple-system,sans-serif;-webkit-user-select:none;user-select:none;touch-action:manipulation}
   .ed *{box-sizing:border-box}
+  .tutoTrack::-webkit-scrollbar{display:none}
   #edTop{top:0;padding:calc(env(safe-area-inset-top) + 6px) 8px 6px;display:flex;gap:6px;align-items:center;background:rgba(0,0,0,.88);border-bottom:1px solid rgba(255,255,255,.15)}
   #edPanel{bottom:0;background:#0c0c0e;border-top:1px solid rgba(255,255,255,.18);display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom)}
   .ed button,.ed select,.ed input{font:inherit;color:#fff;background:#1c1c20;border:1px solid rgba(255,255,255,.25);border-radius:10px;min-height:44px;padding:0 12px}
@@ -1169,59 +1170,62 @@ function editorDraw() {
 }
 
 // ===== Tutoriel (bouton de l'accueil) =====
-// pages illustrées par des captures du jeu (tuto-1.jpg à tuto-11.jpg, à côté des autres fichiers)
+// pages illustrées par des captures du jeu (tuto-1.jpg à tuto-11.jpg, à côté des autres fichiers) ; une ou deux phrases courtes par page
 const TUTO = [
-  { t: 'Le voyage', img: 1, p: ['Un vaisseau, un réservoir, et le vide entre les mondes.',
-    'En haut, tes objectifs : celui en cours et le suivant. Le reste viendra en route.',
-    'Avant de partir, <b>Repérage</b> te laisse parcourir la carte : un doigt pour la déplacer, deux pour zoomer.'] },
-  { t: 'Le réacteur', img: 2, p: ['Pose le doigt dans le cercle. Le gaz jaillit de ton côté, le vaisseau file à l’opposé.',
-    'Au bord, toute la puissance. Près du centre, un souffle. Plusieurs doigts, plusieurs jets.'] },
-  { t: 'Boussole ou Fixe', img: 3, p: ['<b>Boussole</b> : tu pousses selon l’écran. <b>Fixe</b> : selon le vaisseau.',
-    'Le bouton à droite du cercle passe de l’un à l’autre. <b>Réglages</b> dose le redressement automatique.'] },
-  { t: 'La gravité', img: 4, p: ['Chaque astre t’attire. Les pointillés dessinent ta route à l’avance.',
-    'Frôle un monde : il courbe ta trajectoire sans te coûter une goutte de gaz.'] },
-  { t: 'Se poser', img: 5, p: ['Arrive par l’arrière, et lentement.',
-    'La croix au bout de ta trajectoire passe au vert quand l’approche est bonne.'] },
-  { t: 'La route', img: 6, p: ['Avant le départ, touche le vide : une route s’y dessine, avec son coût en gaz.',
-    '<b>Valider</b> la confie au pilote automatique ; le réacteur te rend la main.',
-    'Après quelques échecs, le <b>?</b> révèle une solution.'] },
-  { t: 'Lumière et ombre', img: 7, p: ['Les soleils brûlent, les ceintures d’astéroïdes ne pardonnent pas.',
-    'Dans l’ombre d’un astre, le réacteur se tait.',
-    'Trois étoiles par niveau : arriver, garder la moitié du gaz, battre le chrono.'] },
+  { t: 'Le but', img: 1, p: ['Rejoins l’objectif indiqué en haut de l’écran.', '<b>Repérage</b> : explore la carte avant de partir.'] },
+  { t: 'Le réacteur', img: 2, p: ['Doigt dans le cercle : le vaisseau part à l’opposé.', 'Au bord, pleine puissance.'] },
+  { t: 'Boussole ou Fixe', img: 3, p: ['Le bouton à droite du cercle : poussée selon l’écran (<b>Boussole</b>) ou selon le vaisseau (<b>Fixe</b>).'] },
+  { t: 'Gravité', img: 4, p: ['Les astres t’attirent. Les pointillés montrent ta route.', 'Pose-toi lentement, par l’arrière : la croix passe au vert.'] },
+  { t: 'Tracer sa route', img: 6, p: ['Avant le départ, touche le vide pour tracer une route. <b>Valider</b> : pilote automatique.', 'Bloqué ? Le <b>?</b> montre une solution.'] },
+  { t: 'Dangers et étoiles', img: 7, p: ['Soleils et ceintures détruisent. L’ombre coupe le réacteur.', '★ arriver · ★ garder la moitié du gaz · ★ battre le chrono.'] },
   // nouveautés (niveau 41 et suivants)
-  { t: 'Se stabiliser', img: 8, p: ['Au-dessus d’un monde qui tourne, reste immobile face au sol, l’arrière vers lui, trois secondes : le vaisseau se <b>stabilise</b> et tourne avec lui.',
-    'Seule sa gravité compte alors. Pousse doucement vers le sol pour te poser sans glisser. L’ombre coupe toujours les commandes.'] },
-  { t: 'L’énergie Gamma', img: 9, p: ['Près d’une étoile, là où ta coque commence à s’effriter, la jauge <b>Gamma</b> se remplit. Plus tu approches, plus vite.',
-    'Plus près encore, l’étoile aspire tout. Ne t’y attarde pas.'] },
-  { t: 'La poussée Gamma', img: 11, p: ['Posé sur un astre, touche le bouton <b>Gamma</b> : une vis t’arrime au sol, et c’est le monde entier que tu pousses, dans la direction de ton choix. Même dans l’ombre.',
-    '<b>Éjection</b>, au centre du cercle, te libère.'] },
-  { t: 'Percuter, nourrir', img: 10, p: ['Ici, les mondes se heurtent pour de vrai.',
-    '<b>Percuter</b> : lance un astre contre celui qui est désigné. <b>Nourrir</b> : offre-le à une étoile.',
-    'Un astre poussé subit la gravité de tous les autres. Vise en comptant avec les courbes.'] },
+  { t: 'Se stabiliser', img: 8, p: ['Immobile au-dessus d’un monde qui tourne, l’arrière vers lui, 3 s : tu tournes avec lui.', 'Pousse doucement pour te poser.'] },
+  { t: 'L’énergie Gamma', img: 9, p: ['Près d’une étoile, la jauge <b>Gamma</b> se remplit.', 'Trop près, l’étoile t’aspire.'] },
+  { t: 'La poussée Gamma', img: 11, p: ['Posé, touche <b>Gamma</b> : tu pousses l’astre entier.', '<b>Éjection</b>, au centre du cercle, te libère.'] },
+  { t: 'Percuter, nourrir', img: 10, p: ['<b>Percuter</b> : lance un astre sur celui désigné.', '<b>Nourrir</b> : offre-le à une étoile.'] },
 ];
 const TUTO_NEW = TUTO.findIndex(T => T.t === 'Se stabiliser'); // première page des nouveautés
 
-
-function openTutorial(page = 0, intro = false) { // intro : seulement les nouveautés, au lancement du niveau 41 (on revient ensuite au jeu)
+// tutoriel à glisser : les pages défilent au doigt (ou avec le bouton), points et bouton suivent la page affichée
+// o : { pages, start, img(T), col (couleur du mode), head (libellé du compteur), back, onClose, onLast (dernière page vue), endTxt, onEnd }
+function tutoDeck(o) {
   document.getElementById('tutoScr')?.remove();
   screen = 'tuto';
-  const last = intro || (typeof levelOpen === 'function' && levelOpen(40)) ? TUTO.length : TUTO_NEW; // les nouveautés apparaissent une fois le niveau 41 débloqué
-  const T = TUTO[page], first = intro ? TUTO_NEW : 0, n = last - first;
-  if (!intro && page === last - 1) tutoMark('orbite-tuto-lu'); // lu jusqu'au bout
-  const close = () => { document.getElementById('tutoScr')?.remove(); screen = intro ? 'game' : 'home'; };
-  const art = el('div', { style: 'display:flex;justify-content:center' });
-  art.append(el('img', { src: `tuto-${T.img}.jpg`, alt: '', style: 'display:block;max-width:100%;max-height:42vh;border-radius:14px;border:1px solid rgba(255,255,255,.12)' }));
-  const text = el('div', { style: 'display:flex;flex-direction:column;gap:10px;font-size:15px;line-height:1.45' });
-  text.innerHTML = T.p.map(x => `<p style="margin:0">${x}</p>`).join('');
-  const dots = el('div', { style: 'display:flex;gap:6px;justify-content:center' }, TUTO.slice(first, last).map((_, i) => el('span', { style: `width:8px;height:8px;border-radius:4px;background:${i + first === page ? '#fff' : 'rgba(255,255,255,.25)'}` })));
-  const scr = el('div', { id: 'tutoScr', class: 'ed', style: 'top:0;bottom:0;overflow-y:auto;padding:calc(env(safe-area-inset-top) + 10px) 18px calc(env(safe-area-inset-bottom) + 16px);background:rgba(0,0,0,.88);display:flex;flex-direction:column;gap:14px' },
-    el('div', { class: 'row' }, el('button', { onclick: close }, intro ? '‹ Jouer' : '‹ Accueil'), el('span', { style: 'flex:1;text-align:right;color:rgba(255,255,255,.5);font-size:13px' }, `${intro ? 'Nouveautés · ' : ''}${page - first + 1} / ${n}`)),
-    el('h3', { style: 'margin:4px 0 0;font-size:22px' }, T.t), art, text,
-    el('div', { style: 'flex:1' }), dots,
-    el('div', { class: 'row' },
-      el('button', { style: 'flex:1', disabled: page === first, onclick: () => openTutorial(page - 1, intro) }, 'Précédent'),
-      page < last - 1
-        ? el('button', { class: 'pri', style: 'flex:1', onclick: () => openTutorial(page + 1, intro) }, 'Suivant')
-        : el('button', { class: 'pri', style: 'flex:1', onclick: close }, 'C’est parti !')));
+  const n = o.pages.length, col = o.col || '#fff';
+  let cur = -1;
+  const close = () => { document.getElementById('tutoScr')?.remove(); o.onClose(); };
+  const track = el('div', { class: 'tutoTrack', style: 'flex:1;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;touch-action:pan-x;overscroll-behavior:contain;margin:0 -18px' },
+    o.pages.map(T => el('div', { style: 'flex:0 0 100%;scroll-snap-align:center;scroll-snap-stop:always;display:flex;flex-direction:column;justify-content:center;gap:16px;padding:0 22px;text-align:center' },
+      el('div', { style: 'display:flex;justify-content:center' }, el('img', { src: o.img(T), alt: '', draggable: false, style: `display:block;max-width:100%;max-height:46vh;border-radius:14px;border:1px solid ${o.border || 'rgba(255,255,255,.12)'}` })),
+      el('h3', { style: `margin:0;font-size:22px;color:${col}` }, T.t),
+      (() => { const d = el('div', { style: 'display:flex;flex-direction:column;gap:6px;font-size:16px;line-height:1.4;color:rgba(255,255,255,.85)' }); d.innerHTML = T.p.map(x => `<p style="margin:0">${x}</p>`).join(''); return d; })())));
+  const count = el('span', { style: 'flex:1;text-align:right;color:rgba(255,255,255,.5);font-size:13px' });
+  const dots = o.pages.map((_, i) => el('span', { style: 'width:8px;height:8px;border-radius:4px;transition:width .2s', onclick: () => go(i) }));
+  const btn = el('button', { class: 'pri', style: 'flex:1' });
+  const go = i => track.scrollTo({ left: Math.max(0, Math.min(n - 1, i)) * track.clientWidth, behavior: 'smooth' });
+  const show = i => {
+    if (i === cur) return; cur = i;
+    count.textContent = `${o.head ? o.head + ' · ' : ''}${i + 1} / ${n}`;
+    dots.forEach((d, k) => { d.style.background = k === i ? col : 'rgba(255,255,255,.25)'; d.style.width = k === i ? '18px' : '8px'; });
+    const last = i === n - 1; btn.textContent = last ? (o.endTxt || 'C’est parti !') : 'Suivant';
+    btn.onclick = last ? () => { close(); if (o.onEnd) o.onEnd(); } : () => go(i + 1);
+    if (last && o.onLast) o.onLast();
+  };
+  track.addEventListener('scroll', () => show(Math.round(track.scrollLeft / Math.max(1, track.clientWidth))), { passive: true });
+  const scr = el('div', { id: 'tutoScr', class: 'ed', style: 'top:0;bottom:0;overflow:hidden;padding:calc(env(safe-area-inset-top) + 10px) 18px calc(env(safe-area-inset-bottom) + 16px);background:rgba(0,0,0,.9);display:flex;flex-direction:column;gap:14px' },
+    el('div', { class: 'row' }, el('button', { onclick: close }, o.back), count),
+    track,
+    el('div', { style: 'display:flex;gap:6px;justify-content:center;align-items:center;min-height:16px' }, dots),
+    el('div', { class: 'row' }, btn));
   document.body.append(scr);
+  const st = Math.max(0, Math.min(n - 1, o.start || 0));
+  track.scrollLeft = st * track.clientWidth; show(st);
+}
+
+function openTutorial(page = 0, intro = false) { // intro : seulement les nouveautés, au lancement du niveau 41 (on revient ensuite au jeu)
+  const last = intro || (typeof levelOpen === 'function' && levelOpen(40)) ? TUTO.length : TUTO_NEW; // les nouveautés apparaissent une fois le niveau 41 débloqué
+  const first = intro ? TUTO_NEW : 0;
+  tutoDeck({ pages: TUTO.slice(first, last), start: page - first, img: T => `tuto-${T.img}.jpg`, head: intro ? 'Nouveautés' : '',
+    back: intro ? '‹ Jouer' : '‹ Accueil', onClose: () => { screen = intro ? 'game' : 'home'; },
+    onLast: intro ? null : () => tutoMark('orbite-tuto-lu') }); // lu jusqu'au bout
 }
