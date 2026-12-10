@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 311; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 312; // à garder égal au numéro de CACHE dans sw.js
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
@@ -2461,7 +2461,7 @@ function tick() {
   curTh = th || gammaTh;
   if (th && !departed) depart();
   if (th && !launched) { launched = true; launchCheck(); } // le chrono et les lunes démarrent au premier jet ; un niveau instable dès sa conception : gravité sans limite de zone pour ce qui se détache
-  if (th && th.p > 0 && (!assist || assist.ph === 'out')) { if (byPlayer) turnG(ship, th, DT); else turn(ship, th, DT); } // stabilisé : le vaisseau ne pivote plus, il se déplace // le pilote auto garde la rotation du solveur
+  if (th && th.p > 0 && !infMode && (!assist || assist.ph === 'out')) { if (byPlayer) turnG(ship, th, DT); else turn(ship, th, DT); } // « Vers l'infini » : le nez suit la trajectoire, la poussée ne fait jamais pivoter (quel que soit le centre de gravité réglé) // stabilisé : le vaisseau ne pivote plus, il se déplace // le pilote auto garde la rotation du solveur
   // redressement automatique (réglage du vaisseau) : en vol, sans poussée du joueur ni pilote auto ; consomme du gaz
   // stabilisé : vol stationnaire sans gaz, calé sur le sol qui tourne, jusqu'au premier appui ; ensuite gravité et poussée font le reste
   // stabilisé : il vit dans le repère du sol qui tourne. D'abord en vol stationnaire, sans gaz, jusqu'au premier appui ; ensuite
