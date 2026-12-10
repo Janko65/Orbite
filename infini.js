@@ -276,7 +276,11 @@ function infCrash(r) {
       r.crash = 'star'; infWarpHit(r.p, 0, true); return false; // …mais toucher l'étoile sans les trois boucliers tue
     }
     if (infShield < INF_SHIELD_MAX) {
-      if (r.crash !== 'aspire' || hyp(ship.vx, ship.vy) < INF_ASPIRE_V) { if (r.crash === 'star') infWarpHit(r.p, 0, true); return false; }
+      if (r.crash !== 'aspire' || hyp(ship.vx, ship.vy) < INF_ASPIRE_V) {
+        if (r.crash === 'star') infWarpHit(r.p, 0, true);
+        if (r.crash === 'aspire') infSpinTo(r.p); // happé : l'étoile tourne dans le sens où il arrive, comme le tourbillon annoncé par la trajectoire
+        return false;
+      }
       infAspire = r.p; infBrake(INF_ASPIRE_DV); // lancé très très vite : l'aspiration ne fait que le freiner violemment
       flashes.push({ x: ship.x, y: ship.y, r: 80, t0: now, rgb: '255,200,150', dur: 500 });
       return true;
@@ -297,6 +301,13 @@ function infCrash(r) {
   infWarpHit(i); infShield--; infShieldBelt = null; infGraceT = now + 700; infBrake(100);
   infDestroy(i, true);
   return true;
+}
+// sens de rotation de l'étoile S calé sur l'arrivée du vaisseau (même calcul que la trajectoire prévue) : le tourbillon réel part
+// dans le même sens que celui qu'elle annonçait, quel que soit le sens de rotation qu'avait l'étoile
+function infSpinTo(si) {
+  const S = B && B[si]; if (!S) return;
+  const cr = (ship.x - S.x) * (ship.vy - S.vy) - (ship.y - S.y) * (ship.vx - S.vx), p = L.planets[si], w = starSpin(p, si);
+  if (cr && Math.sign(w) !== (cr < 0 ? -1 : 1)) { p.spin = -w; if (typeof visCache !== 'undefined') delete visCache[si]; }
 }
 // zone d'aspiration traversée à très grande vitesse
 const INF_ASPIRE_V = 900, INF_ASPIRE_DV = 400; // vitesse à partir de laquelle on s'en sort (m/s), et freinage subi
@@ -647,7 +658,7 @@ function infDrawInterp() {
 // trajectoire prévue, allégée : seuls les astres proches comptent, pas de 1/60 s (même tracé à l'œil, bien moins de calcul)
 function infPredict(Lx, o) {
   const t0 = o.tw || 0, B0 = snapshot(Lx, t0), D = Lx._dyn;
-  const near = B0.filter(b => !b.gone && Math.abs(b.y - o.y) < 5000).map(b => ({ i: b.i, r: b.r, m: b.m, star: b.star, w: b.w || 0, x: b.x, y: b.y, vx: 0, vy: 0 }));
+  const near = B0.filter(b => !b.gone && Math.abs(b.y - o.y) < 5000).map(b => ({ i: b.i, r: b.r, m: b.m, star: b.star, za: b.za || 0, w: b.w || 0, x: b.x, y: b.y, vx: 0, vy: 0 }));
   const belts = (B0.belts || []).filter(bl => near.some(b => b.i === bl.p)).map(bl => ({ ...bl }));
   let x = o.x, y = o.y, vx = o.vx, vy = o.vy;
   const h = 1 / 60, path = [[x, y]];
@@ -661,6 +672,11 @@ function infPredict(Lx, o) {
     if (inBelt({ belts }, x, y)) { path.push([x, y]); return { path, hit: { x, y, t: k * h, crash: true } }; }
     for (const p of near) {
       const d = hyp(x - p.x, y - p.y);
+      if (p.star && p.za && d < p.za && d >= p.r + HULL_R && hyp(vx - p.vx, vy - p.vy) < INF_ASPIRE_V && !infStarFrags.has(p.i)) {
+        // entrée dans la zone d'aspiration : la trajectoire s'arrête là (croix rouge à l'entrée)
+        path.push([x, y]);
+        return { path, hit: { x, y, t: k * h, p: p.i, star: true, crash: true, aspire: true } };
+      }
       if (d < p.r + HULL_R) { path.push([x, y]); return { path, hit: { x, y, t: k * h, p: p.i, v: hyp(vx - p.vx, vy - p.vy), da: 0, star: p.star, crash: true } }; }
     }
     if (x < -OUT_MARGIN || x > WORLD_W + OUT_MARGIN) break;

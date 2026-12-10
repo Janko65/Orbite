@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 312; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 324; // à garder égal au numéro de CACHE dans sw.js
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
@@ -3013,7 +3013,7 @@ function debris(i, cut, ivx, ivy, power, aim, vent) { // vent : direction de sor
         continue;
       }
       const col = texPixel(i, ca * rr, sa * rr) || bodyColor(i);
-      if (big && !aim && Math.random() < 0.5) { const key = Math.floor(k / 4); let pc = pieces.get(key); if (!pc) pieces.set(key, pc = []); pc.push([x, y, col, vx, vy]); continue; }
+      if (big && !aim && Math.random() < 0.5) { const key = Math.floor(k / 4) + ':' + Math.floor((old - rr) / Math.max(cell * 2, 4 * dth * Math.max(1, rr))); let pc = pieces.get(key); if (!pc) pieces.set(key, pc = []); pc.push([x, y, col, vx, vy]); continue; }
       particles.push({ x, y, vx, vy, life: Infinity, max: 1, rgb: col, sz, grav: true, slide: true });
     }
   }
@@ -3021,6 +3021,7 @@ function debris(i, cut, ivx, ivy, power, aim, vent) { // vent : direction de sor
     if (pc.length < 10) { for (const [x, y, col, vx, vy] of pc) particles.push({ x, y, vx, vy, life: Infinity, max: 1, rgb: col, sz, grav: true, slide: true }); continue; }
     let cx = 0, cy = 0, vx = 0, vy = 0; for (const q of pc) { cx += q[0]; cy += q[1]; vx += q[3]; vy += q[4]; } const m = pc.length; cx /= m; cy /= m; vx /= m; vy /= m;
     const pix = pc.map(q => [q[0] - cx, q[1] - cy, q[2]]), rc2 = Math.max(...pix.map(q => hyp(q[0], q[1]))) + 1;
+    if (m * cell * cell < 0.3 * Math.PI * rc2 * rc2) { for (const [x, y, col, qvx, qvy] of pc) particles.push({ x, y, vx: qvx, vy: qvy, life: Infinity, max: 1, rgb: col, sz, grav: true, slide: true }); continue; } // trop allongé pour un morceau : des éclats séparés (pas de bâton)
     wrecks.push({ x: cx, y: cy, vx, vy, ang: 0, w: (Math.random() - 0.5) * 2, pix, rc: rc2, sz, body: true });
   }
   return n;
@@ -3573,13 +3574,31 @@ function drawBigBlobs() {
 // ===== Ceintures arrachées, anneaux libérés, aspiration par une étoile =====
 // cailloux de ceinture arrachés par un astre libre : ils volent sous la gravité et creusent des cratères là où ils tombent
 let flyRocks = [];
+// impact d'un caillou de ceinture sur un astre : une gerbe de pixels qui s'écartent les uns des autres (chacun sa direction et sa
+// vitesse, dans le demi-espace hors de l'astre ; couleurs du sol touché et du caillou), qui retombent et s'effacent ; et le même
+// éclair que lors d'un choc entre astres (halo en anneau + cœur blanc), à la taille de l'impact (taille du caillou, vitesse)
+function rockHitFx(o, x, y, nx, ny, rv, rs, cRock) {
+  const rgbRock = rockRGB(cRock);
+  const now = performance.now(), R = Math.min(70, rs * 2.2 * (1 + rv / 120) + 4), cs = bodyColor(o.i);
+  flashes.push({ x, y, r: R, t0: now, rgb: '255,236,200', dur: 900, ring: true });
+  flashes.push({ x, y, r: R * 0.5, t0: now, rgb: '255,255,255', dur: 350 });
+  const n = Math.min(40, Math.round(4 + rs * rs * (0.6 + rv / 120))), a0 = Math.atan2(ny, nx);
+  for (let k = 0; k < n; k++) {
+    const a = a0 + (Math.random() - 0.5) * 2.7, v = 10 + Math.random() * (14 + rv * 0.35), lf = 1.2 + Math.random() * 1.8;
+    particles.push({ x: x + (Math.random() - 0.5) * rs, y: y + (Math.random() - 0.5) * rs, vx: o.vx + Math.cos(a) * v, vy: o.vy + Math.sin(a) * v, life: lf, max: lf, rgb: Math.random() < 0.6 ? cs : rgbRock, sz: 0.6 + Math.random() * 0.6, grav: true });
+  }
+}
 function beltSweep(Bt) {
   const D = L._dyn, rot = performance.now() / 1000 * 0.02;
   for (const [bi, b] of (Bt.belts || []).entries()) {
     if (D.gone[b.p]) continue;
     const host = Bt[b.p], rocks = beltRocks(b), gone = beltGone[bi] || (beltGone[bi] = new Set());
     for (const o of Bt) {
-      if (o.gone || o.star || o.i === b.p || !D.st[o.i]) continue;
+      if (o.gone || o.star || o.i === b.p) continue;
+      if (!D.st[o.i] && !D.st[b.p]) { // ni l'un ni l'autre n'est libre : un astre qui suit son orbite et croise la ceinture d'un autre la percute
+        const po = L.planets[o.i], ph = L.planets[b.p]; // aussi (les lunes d'un astre, elles, ne touchent pas sa propre ceinture)
+        if ((po.orbit && po.orbit.p === b.p) || (!po.orbit && !ph.orbit)) continue;
+      }
       if (beltDist(b, o.x, o.y) > b.w / 2 + o.r / Math.min(1, b.e || 1) + 10) continue;
       rocks.forEach((r, ri) => {
         if (gone.has(ri)) return;
@@ -3589,6 +3608,7 @@ function beltSweep(Bt) {
         const rv = hyp(o.vx - host.vx, o.vy - host.vy), out = 15 + rv * (0.3 + Math.random() * 0.4);
         flyRocks.push({ x: cx, y: cy, vx: host.vx * 0.5 + o.vx * 0.5 + dx / d * out, vy: host.vy * 0.5 + o.vy * 0.5 + dy / d * out, r: r.s * 0.85, s: r.s, c: r.c, k: r.k, a: r.a, w: (Math.random() - 0.5) * 4 });
         if (movable(o.i)) dig(o.i, Math.atan2(dy, dx), Math.min(r.s * 1.2, 1 + rv * 0.05), r.s * 1.6, host.vx, host.vy, rv); // le caillou entame l'astre au passage
+        { const sr = surfR(o, dx, dy); rockHitFx(o, o.x + dx / d * sr, o.y + dy / d * sr, dx / d, dy / d, rv, r.s * 0.85, r.c); }
       });
     }
   }
@@ -3699,6 +3719,23 @@ function moveFlyRocks(fdt) {
       }
     }
     if (q.dead) continue;
+    { // un caillou lancé qui heurte un caillou d'une ceinture (la sienne ou une autre) le décroche : choc le long de la ligne des
+      // centres (élan partagé selon leurs masses), et quelques minuscules éclats de pixels, sans éclair
+      const rk = beltRockAt(q.x, q.y, q.r);
+      if (rk) {
+        const bl = B.belts[rk.bi], host = B[bl.p] || { vx: 0, vy: 0 }, dx = rk.x - q.x, dy = rk.y - q.y, d = hyp(dx, dy) || 1, ux = dx / d, uy = dy / d;
+        const vn = (q.vx - host.vx) * ux + (q.vy - host.vy) * uy;
+        if (vn > 15) { // il fonce dessus (un caillou qui vient juste de se détacher, encore au milieu des autres, ne décroche rien)
+          const r = beltRocks(bl)[rk.ri], gone = beltGone[rk.bi] || (beltGone[rk.bi] = new Set()); gone.add(rk.ri);
+          const m1 = q.s ** 3, m2 = r.s ** 3, k2 = 1.6 * m1 / (m1 + m2), k1 = 1.6 * m2 / (m1 + m2);
+          flyRocks.push({ x: rk.x, y: rk.y, vx: host.vx + ux * vn * k2, vy: host.vy + uy * vn * k2, r: r.s * 0.85, s: r.s, c: r.c, k: r.k, a: r.a, w: (Math.random() - 0.5) * (2 + vn * 0.04) });
+          q.vx -= ux * vn * k1; q.vy -= uy * vn * k1; q.w += (Math.random() - 0.5) * 2;
+          const cx = q.x + ux * q.r, cy = q.y + uy * q.r, rgbA = rockRGB(q.c), rgbB = rockRGB(r.c), n = 3 + Math.round(Math.min(5, vn / 40));
+          for (let j = 0; j < n; j++) { const a = Math.random() * Math.PI * 2, v = 8 + Math.random() * (12 + vn * 0.15), lf = 0.4 + Math.random() * 0.5;
+            particles.push({ x: cx, y: cy, vx: (q.vx + host.vx) / 2 + Math.cos(a) * v, vy: (q.vy + host.vy) / 2 + Math.sin(a) * v, life: lf, max: lf, rgb: Math.random() < 0.5 ? rgbA : rgbB, sz: 0.4 + Math.random() * 0.3 }); }
+        }
+      }
+    }
     for (const o of ringed) { // un caillou de ceinture qui traverse des anneaux y fait un trou (comme le vaisseau) et en arrache des grains
       const p = visP(o.i), out = Math.max(...ringForm(p).bands.map(bd => bd[3])) * p.r + q.s; if (hyp(q.x - o.x, q.y - o.y) > out) continue;
       if (inRings(p, o.x, o.y, q.x, q.y)) breakRings(p, o.i, o.x, o.y, { x: q.x, y: q.y, vx: q.vx, vy: q.vy, r: q.s * 1.4 });
@@ -3716,9 +3753,7 @@ function moveFlyRocks(fdt) {
         break;
       }
       if (movable(o.i)) { dig(o.i, Math.atan2(ny, nx), Math.min(q.r * 1.5, 1 + rv * 0.06), q.r * 2 + rv * 0.05, q.vx, q.vy, rv); if (L.planets[o.i].r <= SMALL_R) pushBody(o.i, o.x + nx * sr, o.y + ny * sr, q.vx, q.vy, K * q.r ** 3); } // un grand astre ne dévie pas sous les cailloux, il n'en garde que les cratères
-      const rgb = rgbOf(q.c), n = Math.min(40, Math.round(q.r * q.r));
-      for (let k = 0; k < n; k++) { const a = Math.atan2(ny, nx) + (Math.random() - 0.5) * 2.2, v = 8 + Math.random() * (10 + rv * 0.4); particles.push({ x: o.x + nx * (sr + 0.5), y: o.y + ny * (sr + 0.5), vx: o.vx + Math.cos(a) * v, vy: o.vy + Math.sin(a) * v, life: Infinity, max: 1, rgb, sz: 0.9, grav: true, slide: true }); }
-      if (rv > 30) flashes.push({ x: o.x + nx * sr, y: o.y + ny * sr, r: 8 + q.r * 2, t0: performance.now(), rgb: '255,240,220' });
+      rockHitFx(o, o.x + nx * (sr + 0.5), o.y + ny * (sr + 0.5), nx, ny, rv, q.r, q.c); // gerbe de pixels indépendants et éclair, à la mesure de l'impact
       break;
     }
   }
