@@ -59,8 +59,9 @@ const ED = { mode: 'perso', levels: [], cur: 0, sel: null, tab: 'astre', drag: n
   .step button{min-height:40px;padding:0 10px}
   .bar{height:8px;border-radius:4px;background:#2a2a2e;overflow:hidden}.bar i{display:block;height:100%;background:#fff;width:0}
   .ok{color:#30d158}.ko{color:#ff6b61}
-  .modal{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:20px}
-  .modal .box{background:#141417;border:1px solid rgba(255,255,255,.2);border-radius:16px;padding:18px;width:min(100%,360px);display:flex;flex-direction:column;gap:12px;color:#fff;font:15px system-ui,-apple-system,sans-serif}
+  .modal{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:calc(env(safe-area-inset-top) + 20px) 20px calc(env(safe-area-inset-bottom) + 20px)}
+  .modal .box{background:#141417;border:1px solid rgba(255,255,255,.2);border-radius:16px;padding:18px;width:min(100%,360px);display:flex;flex-direction:column;gap:12px;color:#fff;font:15px system-ui,-apple-system,sans-serif;box-sizing:border-box;max-height:100%;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+  .modal .box > *{flex-shrink:0}
   .modal h3{margin:0;font-size:18px}
   .modal input,.modal button,.modal textarea{font:inherit;color:#fff;background:#1c1c20;border:1px solid rgba(255,255,255,.25);border-radius:10px;min-height:44px;padding:0 12px}
   .modal textarea{min-height:160px;padding:8px;font:12px ui-monospace,monospace}
@@ -88,6 +89,30 @@ function modal(build) {
   const close = () => m.remove();
   build(box, close);
   m.addEventListener('pointerdown', e => { if (e.target === m) close(); });
+  { // tirer la fenêtre vers le bas (depuis le haut de son contenu) la ferme : elle glisse vers le bas ; pas assez tirée, elle remonte
+    let sy = null, sx = 0, dy = 0, on = false;
+    box.addEventListener('touchstart', e => {
+      sy = null; if (e.touches.length !== 1) return;
+      for (let n = e.target; n && n !== box; n = n.parentElement) if (getComputedStyle(n).touchAction === 'none') return; // curseurs : pas de glissé
+      sy = e.touches[0].clientY; sx = e.touches[0].clientX; dy = 0; on = false;
+    }, { passive: true });
+    box.addEventListener('touchmove', e => {
+      if (sy === null) return;
+      const t = e.touches[0], d = t.clientY - sy;
+      if (!on) {
+        if (box.scrollTop <= 0 && d > 8 && d > Math.abs(t.clientX - sx)) { on = true; sy = t.clientY; box.style.transition = m.style.transition = 'none'; }
+        else if (Math.abs(d) > 8 || Math.abs(t.clientX - sx) > 8) { sy = null; return; } // défilement normal du contenu
+      }
+      if (on) { e.preventDefault(); dy = Math.max(0, t.clientY - sy); box.style.transform = `translateY(${dy}px)`; m.style.background = `rgba(0,0,0,${0.75 * (1 - Math.min(1, dy / 500))})`; }
+    }, { passive: false });
+    const end = () => {
+      if (sy === null || !on) { sy = null; return; }
+      sy = null; on = false;
+      if (dy > 90) { box.style.transition = 'transform .22s ease-in'; m.style.transition = 'background .22s'; box.style.transform = `translateY(${innerHeight}px)`; m.style.background = 'rgba(0,0,0,0)'; setTimeout(close, 220); }
+      else { box.style.transition = 'transform .2s ease-out'; m.style.transition = 'background .2s'; box.style.transform = ''; m.style.background = ''; }
+    };
+    box.addEventListener('touchend', end); box.addEventListener('touchcancel', end);
+  }
   document.body.append(m);
   return close;
 }
@@ -779,6 +804,37 @@ function exportLevels() {
 
 // ===== Écran « Niveaux perso » =====
 function closePerso() { document.getElementById('persoScr')?.remove(); }
+// écran plein : glisser vers la droite (ou vers le bas, depuis le haut du contenu) le fait partir dans ce sens, puis onBack ;
+// pas assez glissé, il revient en place
+function swipeBack(scr, onBack) {
+  let sx = null, sy = 0, dir = '', d = 0;
+  scr.addEventListener('touchstart', e => {
+    sx = null; if (e.touches.length !== 1 || /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    sx = e.touches[0].clientX; sy = e.touches[0].clientY; dir = ''; d = 0;
+  }, { passive: true });
+  scr.addEventListener('touchmove', e => {
+    if (sx === null) return;
+    const t = e.touches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+    if (!dir) {
+      if (dx > 10 && dx > Math.abs(dy) * 1.2) dir = 'x';
+      else if (dy > 10 && dy > Math.abs(dx) * 1.2 && scr.scrollTop <= 0) dir = 'y';
+      else if (Math.abs(dx) > 10 || Math.abs(dy) > 10) { sx = null; return; } // défilement normal
+      if (dir) { sx = t.clientX; sy = t.clientY; scr.style.transition = 'none'; }
+      return;
+    }
+    e.preventDefault();
+    d = Math.max(0, dir === 'x' ? t.clientX - sx : t.clientY - sy);
+    scr.style.transform = dir === 'x' ? `translateX(${d}px)` : `translateY(${d}px)`;
+  }, { passive: false });
+  const end = () => {
+    if (sx === null || !dir) { sx = null; return; }
+    sx = null;
+    if (d > 90) { scr.style.transition = 'transform .22s ease-in'; scr.style.transform = dir === 'x' ? `translateX(${innerWidth}px)` : `translateY(${innerHeight}px)`; setTimeout(onBack, 220); }
+    else { scr.style.transition = 'transform .2s ease-out'; scr.style.transform = ''; }
+    dir = '';
+  };
+  scr.addEventListener('touchend', end); scr.addEventListener('touchcancel', end);
+}
 
 function openPerso() {
   closePerso();
@@ -814,6 +870,7 @@ function openPerso() {
     ])) : el('div', { class: 'hint' }, 'Décode ici les messages extraterrestres de niveaux envoyés par tes amis.'),
     el('button', { style: 'margin-top:16px;background:none;border:0;color:rgba(255,255,255,.45);font-weight:400', onclick: openDevLogin }, 'Mode développeur (niveaux officiels)'));
   document.body.append(scr);
+  swipeBack(scr, () => { if (document.getElementById('persoScr') === scr) { closePerso(); screen = 'home'; } }); // retour à l'accueil d'un glissé
 }
 
 // ===== Partage par code (copier-coller dans un message) =====
@@ -1150,6 +1207,7 @@ function openTutorial(page = 0, intro = false) { // intro : seulement les nouvea
   screen = 'tuto';
   const last = intro || (typeof levelOpen === 'function' && levelOpen(40)) ? TUTO.length : TUTO_NEW; // les nouveautés apparaissent une fois le niveau 41 débloqué
   const T = TUTO[page], first = intro ? TUTO_NEW : 0, n = last - first;
+  if (!intro && page === last - 1) tutoMark('orbite-tuto-lu'); // lu jusqu'au bout
   const close = () => { document.getElementById('tutoScr')?.remove(); screen = intro ? 'game' : 'home'; };
   const art = el('div', { style: 'display:flex;justify-content:center' });
   art.append(el('img', { src: `tuto-${T.img}.jpg`, alt: '', style: 'display:block;max-width:100%;max-height:42vh;border-radius:14px;border:1px solid rgba(255,255,255,.12)' }));

@@ -149,13 +149,15 @@ function gravity(B, x, y) {
 
 // gravité ressentie par le vaisseau : multipliée par SHIP_GK (mode infini), sauf celle de l'astre SHIP_GK_SKIP (planète de départ) ;
 // les astres entre eux gardent leur gravité normale
-var SHIP_GK = 1, SHIP_GK_SKIP = -1;
+var SHIP_GK = 1, SHIP_GK_SKIP = -1, SHIP_GK_STAR = 0, SHIP_GK_BODY = null; // SHIP_GK_BODY : les astres du niveau, chacun avec sa densité pour le vaisseau (sg) // SHIP_GK_STAR (mode infini) : densité des étoiles pour le vaisseau (0 = leur masse normale)
 function shipGravity(B, x, y) {
   if (SHIP_GK === 1) return gravity(B, x, y);
   let ax = 0, ay = 0;
   for (const b of B) {
     if (!b.m) continue;
-    const dx = b.x - x, dy = b.y - y, d2 = dx * dx + dy * dy, d = Math.sqrt(d2), g = b.m / d2 * (b.i === SHIP_GK_SKIP ? 1 : SHIP_GK);
+    const pb = SHIP_GK_BODY && SHIP_GK_BODY[b.i], sg = pb && pb.sg || 1;
+    const m = (b.star && SHIP_GK_STAR ? K * SHIP_GK_STAR * b.r * b.r * b.r : b.m) * sg;
+    const dx = b.x - x, dy = b.y - y, d2 = dx * dx + dy * dy, d = Math.sqrt(d2), g = m / d2 * (b.i === SHIP_GK_SKIP ? 1 : SHIP_GK);
     ax += g * dx / d; ay += g * dy / d;
   }
   return [ax, ay];

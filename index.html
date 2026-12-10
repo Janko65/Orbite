@@ -13,7 +13,7 @@
 <title>Orbite</title>
 <style>
 *{-webkit-touch-callout:none}
-html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavior:none;touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:none;-webkit-user-select:none;user-select:none}
 #safe{position:fixed;left:0;top:0;width:1px;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom);visibility:hidden;pointer-events:none}
 </style>
@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 291; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 311; // à garder égal au numéro de CACHE dans sw.js
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
@@ -85,7 +85,7 @@ const decayK = () => { let k = 0; if (B) for (const S of B) { if (!S.star || S.g
 function gammaTick() {
   if (!customPlay()) return;
   const dk = !gammaOn && !ship.dead && launched ? decayK() : 0;
-  if (dk && !gammaUsed) gamma = Math.min(1, gamma + DT / 3 * dk); // dans la zone de décomposition : pleine en 3 s, plus vite en s'approchant dangereusement de l'étoile
+  if (dk && !gammaUsed && !(infMode && infChargeDone)) { const g0 = gamma; gamma = Math.min(1, gamma + DT / 3 * dk * (infMode ? infChargeK() : 1)); if (infMode && g0 < 1 && gamma >= 1) infChargeDone = true; } // mode infini : un seul gain par passage // dans la zone de décomposition : pleine en 3 s, plus vite en s'approchant dangereusement de l'étoile
   if (gammaUsed) { gamma = Math.max(0, gamma - DT / GAMMA_TIME); if (gamma <= 0) gammaUsed = false; } // entamée : elle se vide quoi qu'il arrive
   if (!gammaOn || !gammaAtt) return;
   const bi = gammaAtt.b, b = B[bi]; if (!b || b.gone) { gammaOn = false; gammaAtt = null; return; }
@@ -1229,6 +1229,12 @@ const SHIPS = [
   { id: 'navette', name: 'Navette' }, { id: 'soucoupe', name: 'Soucoupe' },
   { id: 'cargo', name: 'Cargo des confins' }, { id: 'intercepteur', name: 'Intercepteur' }, { id: 'aile', name: 'Aile des sables' },
   { id: 'nef', name: 'Nef impériale' }, { id: 'anneau', name: 'Éclaireur à anneau' }, { id: 'croissant', name: 'Chasseur croissant' },
+  { id: 'dague', name: 'Dague rouge' }, { id: 'delta', name: 'Aile delta' }, { id: 'marteau', name: 'Marteau de guerre' }, { id: 'pelerin', name: 'Pèlerin des sables' },
+  { id: 'harpon', name: 'Harpon' }, { id: 'braise', name: 'Braise' }, { id: 'cathedrale', name: 'Croiseur cathédrale' }, { id: 'scarabee', name: 'Scarabée' },
+  { id: 'filante', name: 'Étoile filante' }, { id: 'lanterne', name: 'Lanterne' },
+  { id: 'colibri', name: 'Colibri' }, { id: 'manta', name: 'Manta' }, { id: 'fleche', name: 'Flèche d’argent' }, { id: 'goeland', name: 'Goéland' },
+  { id: 'comete', name: 'Comète' }, { id: 'sillage', name: 'Sillage' }, { id: 'perle', name: 'Perle' }, { id: 'zephyr', name: 'Zéphyr' },
+  { id: 'aurore', name: 'Aurore' }, { id: 'vega', name: 'Véga' },
 ];
 const metal = (a, b, c) => { const g = ctx.createLinearGradient(-6, 0, 6, 0); g.addColorStop(0, a); g.addColorStop(0.45, b); g.addColorStop(1, c); return g; };
 const poly = (pts, fill) => { ctx.fillStyle = fill; ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.fill(); };
@@ -1358,6 +1364,206 @@ const SHIP_DRAW = {
     ctx.beginPath(); ctx.moveTo(0, -9.6); ctx.bezierCurveTo(1.8, -6, 2, -1, 1.7, 5.8); ctx.lineTo(-1.7, 5.8); ctx.bezierCurveTo(-2, -1, -1.8, -6, 0, -9.6); ctx.closePath(); ctx.fill();
     ctx.fillStyle = '#e8b0ff'; ctx.beginPath(); ctx.ellipse(0, -4.4, 0.7, 1.6, 0, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.ellipse(-0.2, -5, 0.18, 0.6, 0, 0, Math.PI * 2); ctx.fill();
+  },
+  // ===== vaisseaux d'opéra spatial (créations originales) =====
+  dague() { // Dague rouge : fuseau effilé, ailes courtes tirées vers l'avant, deux réacteurs
+    for (const sx of [-1, 1]) {
+      poly([[sx * 1.4, 4.2], [sx * 7.6, -1.6], [sx * 8, 0.3], [sx * 2, 6.6]], '#a9aeb7');
+      poly([[sx * 4.6, 1.2], [sx * 7.3, -1.1], [sx * 7.6, 0.1], [sx * 5, 2.6]], '#c8322a');
+      poly([[sx * 1.4, 2.8], [sx * 3, 2.8], [sx * 3, 8], [sx * 1.4, 8]], '#3a3d44');
+      ctx.fillStyle = '#6fc8ff'; ctx.fillRect(sx > 0 ? 1.5 : -2.9, 7.9, 1.4, 0.7);
+    }
+    ctx.fillStyle = metal('#80868f', '#e6e8ec', '#8e949c');
+    ctx.beginPath(); ctx.moveTo(0, -10); ctx.bezierCurveTo(1.2, -6, 1.6, -2, 1.6, 6.4); ctx.lineTo(-1.6, 6.4); ctx.bezierCurveTo(-1.6, -2, -1.2, -6, 0, -10); ctx.closePath(); ctx.fill();
+    ctx.save(); ctx.clip(); ctx.fillStyle = '#c8322a'; ctx.fillRect(-2, -8.2, 4, 1.1); ctx.fillRect(-2, 4.2, 4, 0.7); ctx.restore();
+    ctx.fillStyle = '#1d2a38'; ctx.beginPath(); ctx.ellipse(0, -3.4, 0.75, 1.8, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(170,215,255,0.7)'; ctx.beginPath(); ctx.ellipse(-0.25, -4, 0.2, 0.7, 0, 0, Math.PI * 2); ctx.fill();
+  },
+  delta() { // Aile delta : une seule grande aile triangulaire, bulle de pilotage au centre
+    ctx.fillStyle = metal('#5c636c', '#b7bec6', '#626a73');
+    ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(8.3, 7.4); ctx.lineTo(6, 8.6); ctx.lineTo(-6, 8.6); ctx.lineTo(-8.3, 7.4); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(30,34,40,0.55)'; ctx.lineWidth = 0.22; ctx.beginPath();
+    for (const sx of [-1, 1]) { ctx.moveTo(sx * 1.6, -5); ctx.lineTo(sx * 5.2, 8.4); ctx.moveTo(sx * 3.2, 1.6); ctx.lineTo(sx * 6.6, 6.2); }
+    ctx.stroke();
+    for (const sx of [-1, 1]) { poly([[sx * 4.6, 2.6], [sx * 8.3, 7.4], [sx * 6.6, 8.4], [sx * 3.8, 4.6]], '#e07a28'); poly([[sx * 0.9, -6.8], [sx * 1.5, -6.8], [sx * 4.6, 2.6], [sx * 3.8, 4.6]], '#e07a28'); }
+    ctx.fillStyle = '#ff9a3c'; ctx.fillRect(-4.2, 8.1, 8.4, 0.5);
+    ctx.fillStyle = '#1c2a36'; ctx.beginPath(); ctx.arc(0, -1.6, 1.4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(150,200,240,0.65)'; ctx.beginPath(); ctx.arc(-0.4, -2.1, 0.45, 0, Math.PI * 2); ctx.fill();
+  },
+  marteau() { // Marteau de guerre : deux coques jumelles reliées par une proue en T, cabine entre elles
+    ctx.fillStyle = metal('#3d4838', '#7d8c74', '#46523f');
+    for (const sx of [-1, 1]) { ctx.beginPath(); ctx.roundRect(sx * 3 - 1.3, -6, 2.6, 14, 0.9); ctx.fill(); }
+    ctx.beginPath(); ctx.roundRect(-6.4, -9.6, 12.8, 3.6, 1); ctx.fill();
+    ctx.fillStyle = '#e0b23a'; for (let k = -3; k <= 3; k++) poly([[k * 1.8 - 0.5, -9.6], [k * 1.8 + 0.3, -9.6], [k * 1.8 - 0.3, -6], [k * 1.8 - 1.1, -6]], '#e0b23a');
+    poly([[-1.6, -6], [1.6, -6], [1.3, 3.4], [-1.3, 3.4]], '#55624d');
+    ctx.fillStyle = '#e0b23a'; ctx.beginPath(); ctx.ellipse(0, -2.6, 0.7, 1.3, 0, 0, Math.PI * 2); ctx.fill();
+    for (const sx of [-1, 1]) { ctx.fillStyle = '#ffb347'; ctx.fillRect(sx * 3 - 0.9, 8, 1.8, 0.6); }
+  },
+  pelerin() { // Pèlerin des sables : vieux cargo carré, conteneurs rouillés de chaque côté
+    for (const sx of [-1, 1]) {
+      poly([[sx * 3.2, -3.4], [sx * 6, -3.4], [sx * 6, 6], [sx * 3.2, 6]], '#a2562c');
+      ctx.fillStyle = 'rgba(40,20,10,0.45)'; for (let y = -2.4; y < 6; y += 2.1) ctx.fillRect(sx > 0 ? 3.2 : -6, y, 2.8, 0.25);
+    }
+    ctx.fillStyle = metal('#9b8d70', '#e3d6b5', '#a29476');
+    ctx.beginPath(); ctx.moveTo(-3.3, 7.4); ctx.lineTo(-3.3, -6); ctx.quadraticCurveTo(-3.3, -9.8, 0, -9.8); ctx.quadraticCurveTo(3.3, -9.8, 3.3, -6); ctx.lineTo(3.3, 7.4); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#a2562c'; ctx.fillRect(-3.3, 1.6, 6.6, 0.9);
+    ctx.fillStyle = '#24343e'; ctx.beginPath(); ctx.roundRect(-1.8, -7.6, 3.6, 1.8, 0.6); ctx.fill();
+    poly([[-2.6, 7.4], [2.6, 7.4], [2.2, 8.6], [-2.2, 8.6]], '#4a4036');
+    ctx.fillStyle = '#ffcf7a'; ctx.fillRect(-1.8, 8.2, 3.6, 0.4);
+  },
+  harpon() { // Harpon : longue lance, deux nacelles motrices au bout de bras fins
+    for (const sx of [-1, 1]) {
+      ctx.fillStyle = '#7f8790'; ctx.fillRect(sx > 0 ? 0.8 : -4.8, 1.6, 4, 0.6); ctx.fillRect(sx > 0 ? 0.8 : -4.8, 4.6, 4, 0.6);
+      ctx.fillStyle = metal('#1f6c6c', '#47b3b0', '#237272'); ctx.beginPath(); ctx.roundRect(sx * 5.6 - 0.9, -2.6, 1.8, 10.6, 0.9); ctx.fill();
+      ctx.fillStyle = '#9ff8ff'; ctx.fillRect(sx * 5.6 - 0.6, 7.9, 1.2, 0.6);
+    }
+    ctx.fillStyle = metal('#a7adb4', '#f4f5f7', '#b1b7be');
+    ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(1.1, -5); ctx.lineTo(1.1, 7.2); ctx.lineTo(-1.1, 7.2); ctx.lineTo(-1.1, -5); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#2a8c8c'; ctx.fillRect(-1.1, -1, 2.2, 0.7);
+    ctx.fillStyle = '#183040'; ctx.beginPath(); ctx.ellipse(0, -4, 0.5, 1.3, 0, 0, Math.PI * 2); ctx.fill();
+  },
+  braise() { // Braise : coin compact et sombre, fentes de réacteur rougeoyantes
+    ctx.fillStyle = metal('#1f1f24', '#4a4a52', '#26262c');
+    ctx.beginPath(); ctx.moveTo(0, -9.4); ctx.lineTo(5.2, 5); ctx.lineTo(3.6, 8.6); ctx.lineTo(-3.6, 8.6); ctx.lineTo(-5.2, 5); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ff5a1f'; for (const sx of [-1, 1]) poly([[sx * 1, 1], [sx * 3.4, 4.6], [sx * 3, 5.4], [sx * 0.8, 2.2]], '#ff5a1f');
+    ctx.fillStyle = '#ffb070'; ctx.fillRect(-2.8, 8.1, 5.6, 0.5);
+    ctx.fillStyle = '#ff7a2a'; ctx.beginPath(); ctx.moveTo(0, -6.4); ctx.lineTo(0.7, -3); ctx.lineTo(-0.7, -3); ctx.closePath(); ctx.fill();
+  },
+  cathedrale() { // Croiseur cathédrale : une tour à étages, fenêtres dorées
+    const tiers = [[-10, -6.4, 1.2], [-6.4, -2.6, 2.5], [-2.6, 1.4, 3.8], [1.4, 5.6, 5.2]];
+    for (const [y0, y1, hw] of tiers) {
+      ctx.fillStyle = metal('#b9b2a0', '#f2ede0', '#c1baa8'); ctx.beginPath(); ctx.moveTo(-hw * 0.7, y0); ctx.lineTo(hw * 0.7, y0); ctx.lineTo(hw, y1); ctx.lineTo(-hw, y1); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#c9a227'; for (let x = -hw + 0.8; x < hw - 0.5; x += 1.1) ctx.fillRect(x, (y0 + y1) / 2, 0.45, 0.7);
+    }
+    poly([[-3, 5.6], [3, 5.6], [2.4, 8.6], [-2.4, 8.6]], '#6e675a');
+    ctx.fillStyle = '#ffe9a0'; ctx.fillRect(-1.9, 8.2, 3.8, 0.4);
+  },
+  scarabee() { // Scarabée : coque ovale en élytres, pattes d'atterrissage
+    ctx.strokeStyle = '#3c3f36'; ctx.lineWidth = 0.6; ctx.lineCap = 'round';
+    for (const sx of [-1, 1]) { ctx.beginPath(); ctx.moveTo(sx * 2.6, 4); ctx.lineTo(sx * 4.6, 8.4); ctx.stroke(); }
+    ctx.fillStyle = metal('#1f3320', '#4f7a49', '#243a24');
+    ctx.beginPath(); ctx.ellipse(0, -0.8, 4.2, 7.6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(10,20,10,0.7)'; ctx.lineWidth = 0.25; ctx.beginPath(); ctx.moveTo(0, -4.6); ctx.lineTo(0, 6.6); ctx.stroke();
+    ctx.fillStyle = '#f0a030'; ctx.beginPath(); ctx.ellipse(0, -6, 1.6, 1.1, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,235,180,0.7)'; ctx.beginPath(); ctx.ellipse(-0.5, -6.3, 0.5, 0.3, 0, 0, Math.PI * 2); ctx.fill();
+  },
+  filante() { // Étoile filante : fuseau blanc, quatre ailes fines en croix (deux visibles de face)
+    for (const sx of [-1, 1]) {
+      poly([[sx * 1.2, 2.6], [sx * 8.4, 6.6], [sx * 8.4, 7.4], [sx * 1.2, 5.6]], '#e9ecf0');
+      poly([[sx * 5.6, 5.2], [sx * 8.4, 6.7], [sx * 8.4, 7.3], [sx * 5.6, 6.2]], '#2a6fd6');
+    }
+    ctx.fillStyle = metal('#b9c0c8', '#ffffff', '#c3c9d0');
+    ctx.beginPath(); ctx.moveTo(0, -10); ctx.bezierCurveTo(1.4, -6, 1.5, -1, 1.4, 7); ctx.lineTo(-1.4, 7); ctx.bezierCurveTo(-1.5, -1, -1.4, -6, 0, -10); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#2a6fd6'; ctx.fillRect(-1.5, -2, 3, 0.8);
+    poly([[-0.35, 1], [0.35, 1], [0.5, 7.4], [-0.5, 7.4]], '#d9dde2');
+    poly([[-1.2, 7], [1.2, 7], [1, 8.6], [-1, 8.6]], '#444a52'); ctx.fillStyle = '#8fd0ff'; ctx.fillRect(-0.8, 8.2, 1.6, 0.4);
+    ctx.fillStyle = '#16283c'; ctx.beginPath(); ctx.ellipse(0, -5.2, 0.6, 1.4, 0, 0, Math.PI * 2); ctx.fill();
+  },
+  lanterne() { // Lanterne : nacelle ronde au cœur lumineux, quatre pieds
+    ctx.strokeStyle = '#59606a'; ctx.lineWidth = 0.6; ctx.lineCap = 'round';
+    for (const sx of [-1, 1]) { ctx.beginPath(); ctx.moveTo(sx * 2.4, 3.4); ctx.lineTo(sx * 4.4, 8.4); ctx.stroke(); }
+    ctx.beginPath(); ctx.moveTo(0, -5); ctx.lineTo(0, -9.4); ctx.stroke(); ctx.fillStyle = '#ff5050'; ctx.beginPath(); ctx.arc(0, -9.4, 0.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = metal('#40464f', '#8a929c', '#474e57'); ctx.beginPath(); ctx.arc(0, -0.4, 5, 0, Math.PI * 2); ctx.fill();
+    const g = ctx.createRadialGradient(0, -0.4, 0.2, 0, -0.4, 2.6); g.addColorStop(0, '#e6fff6'); g.addColorStop(0.5, '#7cf0c8'); g.addColorStop(1, '#1f7a62');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, -0.4, 2.4, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(20,24,30,0.6)'; ctx.lineWidth = 0.3; ctx.beginPath(); ctx.arc(0, -0.4, 3.6, 0, Math.PI * 2); ctx.stroke();
+  },
+  // ===== vaisseaux galactiques profilés, couleurs claires (créations originales) =====
+  colibri() { // Colibri : goutte effilée, ailes recourbées vers l'arrière
+    for (const sx of [-1, 1]) {
+      ctx.fillStyle = '#7fd9b8'; ctx.beginPath(); ctx.moveTo(sx * 1.3, -1); ctx.quadraticCurveTo(sx * 6.5, 1, sx * 7.8, 7.6); ctx.quadraticCurveTo(sx * 4.6, 5, sx * 1.4, 5.2); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#ff8f70'; ctx.beginPath(); ctx.moveTo(sx * 6.4, 4.6); ctx.quadraticCurveTo(sx * 7.4, 6, sx * 7.8, 7.6); ctx.lineTo(sx * 6, 6.1); ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = metal('#cfd9dc', '#ffffff', '#d6e0e3');
+    ctx.beginPath(); ctx.moveTo(0, -10); ctx.bezierCurveTo(2.2, -6, 2.2, 2, 1.2, 7.6); ctx.lineTo(-1.2, 7.6); ctx.bezierCurveTo(-2.2, 2, -2.2, -6, 0, -10); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#3aa8c8'; ctx.beginPath(); ctx.ellipse(0, -4.6, 0.8, 1.9, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffb36b'; ctx.fillRect(-0.9, 7.8, 1.8, 0.7);
+  },
+  manta() { // Manta : grande aile arrondie bleu clair, ventre blanc
+    ctx.fillStyle = metal('#7fb6e6', '#cfe6fa', '#86bce9');
+    ctx.beginPath(); ctx.moveTo(0, -9.6); ctx.bezierCurveTo(3, -7, 8.4, 0, 8.4, 5.6); ctx.quadraticCurveTo(6, 4.2, 3.2, 8.2); ctx.lineTo(-3.2, 8.2); ctx.quadraticCurveTo(-6, 4.2, -8.4, 5.6); ctx.bezierCurveTo(-8.4, 0, -3, -7, 0, -9.6); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#f6fbff'; ctx.beginPath(); ctx.ellipse(0, 1, 2.2, 6.6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#f2a65a'; for (const sx of [-1, 1]) { ctx.beginPath(); ctx.ellipse(sx * 5.2, 3.4, 1.4, 0.5, sx * 0.5, 0, Math.PI * 2); ctx.fill(); }
+    ctx.fillStyle = '#2b6aa8'; ctx.beginPath(); ctx.ellipse(0, -5, 0.9, 1.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffd08a'; ctx.fillRect(-2, 8, 4, 0.6);
+  },
+  fleche() { // Flèche d'argent : aiguille, petits plans canard à l'avant, ailes en flèche à l'arrière
+    for (const sx of [-1, 1]) {
+      poly([[sx * 1, -4.4], [sx * 3.4, -2.6], [sx * 3.4, -1.9], [sx * 1, -2.6]], '#ff7f6e');
+      poly([[sx * 1.1, 1.6], [sx * 6.8, 7.2], [sx * 6.6, 8.2], [sx * 1.1, 6.4]], '#d9dee4');
+      poly([[sx * 4.6, 5.1], [sx * 6.8, 7.2], [sx * 6.6, 8.2], [sx * 4.4, 6.6]], '#ff7f6e');
+    }
+    ctx.fillStyle = metal('#b8bfc7', '#ffffff', '#c1c8cf');
+    ctx.beginPath(); ctx.moveTo(0, -10); ctx.lineTo(1.2, -4); ctx.lineTo(1.2, 7.8); ctx.lineTo(-1.2, 7.8); ctx.lineTo(-1.2, -4); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#5a8fd6'; ctx.beginPath(); ctx.ellipse(0, -2.4, 0.6, 1.6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#9fd8ff'; ctx.fillRect(-0.8, 7.9, 1.6, 0.7);
+  },
+  goeland() { // Goéland : ailes de mouette coudées, blanc et jaune
+    for (const sx of [-1, 1]) {
+      ctx.fillStyle = '#f4f6f8'; ctx.beginPath(); ctx.moveTo(sx * 1.4, -0.6); ctx.lineTo(sx * 4.6, -2.4); ctx.lineTo(sx * 8.4, 3.6); ctx.lineTo(sx * 7.6, 4.4); ctx.lineTo(sx * 4.4, 0.8); ctx.lineTo(sx * 1.4, 3.6); ctx.closePath(); ctx.fill();
+      poly([[sx * 6.8, 1.2], [sx * 8.4, 3.6], [sx * 7.6, 4.4], [sx * 6.2, 2.6]], '#ffd447');
+    }
+    ctx.fillStyle = metal('#d8dde2', '#ffffff', '#dfe3e8');
+    ctx.beginPath(); ctx.moveTo(0, -10); ctx.bezierCurveTo(1.9, -7, 1.9, 1, 1.5, 7.4); ctx.lineTo(-1.5, 7.4); ctx.bezierCurveTo(-1.9, 1, -1.9, -7, 0, -10); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ffd447'; ctx.fillRect(-1.8, -8, 3.6, 0.9);
+    poly([[-1.3, 7.4], [1.3, 7.4], [1, 8.6], [-1, 8.6]], '#8a96a3'); ctx.fillStyle = '#7ec8ff'; ctx.fillRect(-0.8, 8.2, 1.6, 0.4);
+    ctx.fillStyle = '#4b8fd0'; ctx.beginPath(); ctx.ellipse(0, -4.8, 0.7, 1.4, 0, 0, Math.PI * 2); ctx.fill();
+  },
+  comete() { // Comète : capsule en goutte, quatre ailerons en croix, pêche et blanc
+    for (const sx of [-1, 1]) poly([[sx * 2.2, 2.4], [sx * 5.4, 6.4], [sx * 5.4, 8.6], [sx * 2.4, 6.6]], '#ff9f80');
+    ctx.fillStyle = metal('#e9ddd2', '#fffaf5', '#eee2d7');
+    ctx.beginPath(); ctx.moveTo(0, -10); ctx.bezierCurveTo(3.4, -6, 3.4, 3, 2.4, 7.4); ctx.lineTo(-2.4, 7.4); ctx.bezierCurveTo(-3.4, 3, -3.4, -6, 0, -10); ctx.closePath(); ctx.fill();
+    poly([[-0.4, 2.6], [0.4, 2.6], [0.55, 8.6], [-0.55, 8.6]], '#f07d5e');
+    ctx.fillStyle = '#5bbcd6'; ctx.beginPath(); ctx.arc(0, -3.6, 1.4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.beginPath(); ctx.arc(-0.45, -4.1, 0.4, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ff9f80'; ctx.fillRect(-2.6, 0.6, 5.2, 0.7);
+  },
+  sillage() { // Sillage : fuseau mince entre deux longues poutres, lavande
+    for (const sx of [-1, 1]) {
+      ctx.fillStyle = metal('#a99ad8', '#e6defa', '#b0a2dc'); ctx.beginPath(); ctx.moveTo(sx * 4.6, -6); ctx.quadraticCurveTo(sx * 5.6, -4, sx * 5.6, 7.8); ctx.lineTo(sx * 4, 7.8); ctx.quadraticCurveTo(sx * 4, -4, sx * 4.6, -6); ctx.closePath(); ctx.fill();
+      poly([[sx * 1, 0.6], [sx * 4.2, -0.6], [sx * 4.2, 1.4], [sx * 1, 2.6]], '#d7cff2');
+      ctx.fillStyle = '#ffc6e8'; ctx.fillRect(sx * 4.8 - 0.6, 7.8, 1.2, 0.7);
+    }
+    ctx.fillStyle = metal('#d7d9e4', '#ffffff', '#dde0ea');
+    ctx.beginPath(); ctx.moveTo(0, -10); ctx.bezierCurveTo(1.6, -6, 1.6, 2, 1.1, 7.6); ctx.lineTo(-1.1, 7.6); ctx.bezierCurveTo(-1.6, 2, -1.6, -6, 0, -10); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#e46fb0'; ctx.fillRect(-1.5, -6.4, 3, 0.7);
+    ctx.fillStyle = '#6a5ab8'; ctx.beginPath(); ctx.ellipse(0, -3.8, 0.6, 1.4, 0, 0, Math.PI * 2); ctx.fill();
+  },
+  perle() { // Perle : soucoupe lenticulaire nacrée, liseré cyan
+    ctx.fillStyle = metal('#d9dde6', '#ffffff', '#e0e3ea');
+    ctx.beginPath(); ctx.ellipse(0, 2, 8.4, 2.6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#3fd0e0'; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.ellipse(0, 2, 8.1, 2.3, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = metal('#c9d2dc', '#f7fbff', '#d0d8e1'); ctx.beginPath(); ctx.ellipse(0, -1, 3.8, 5.6, 0, Math.PI, 0); ctx.fill();
+    ctx.fillStyle = '#7fe0ea'; ctx.beginPath(); ctx.ellipse(0, -2.4, 1.8, 2.2, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#f5b0c8'; for (const x of [-5.6, -2.8, 0, 2.8, 5.6]) { ctx.beginPath(); ctx.arc(x, 2.6, 0.45, 0, Math.PI * 2); ctx.fill(); }
+    poly([[-2.2, 4.2], [2.2, 4.2], [1.6, 8.6], [-1.6, 8.6]], '#b9c2cc'); ctx.fillStyle = '#9ff0f8'; ctx.fillRect(-1.2, 8.1, 2.4, 0.5);
+  },
+  zephyr() { // Zéphyr : ailes en flèche inversée, courbes, bleu ciel et blanc
+    for (const sx of [-1, 1]) {
+      ctx.fillStyle = '#8fd0f6'; ctx.beginPath(); ctx.moveTo(sx * 1.3, 5.6); ctx.quadraticCurveTo(sx * 5, 3, sx * 8, -3.4); ctx.lineTo(sx * 8.3, -2); ctx.quadraticCurveTo(sx * 6.6, 4.6, sx * 1.4, 8); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.moveTo(sx * 6.4, -0.6); ctx.quadraticCurveTo(sx * 7.4, -2, sx * 8, -3.4); ctx.lineTo(sx * 8.3, -2); ctx.lineTo(sx * 7, 0.6); ctx.closePath(); ctx.fill();
+    }
+    ctx.fillStyle = metal('#c5d6e4', '#ffffff', '#ccdce8');
+    ctx.beginPath(); ctx.moveTo(0, -10); ctx.bezierCurveTo(1.7, -6, 1.8, 2, 1.4, 8); ctx.lineTo(-1.4, 8); ctx.bezierCurveTo(-1.8, 2, -1.7, -6, 0, -10); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#ffb04a'; ctx.fillRect(-1.6, 1, 3.2, 0.7);
+    ctx.fillStyle = '#2f7fc4'; ctx.beginPath(); ctx.ellipse(0, -4.4, 0.7, 1.7, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#9fe4ff'; ctx.fillRect(-0.9, 8, 1.8, 0.6);
+  },
+  aurore() { // Aurore : long delta effilé, dégradé rose-orangé
+    const g = ctx.createLinearGradient(0, -10, 0, 8.6); g.addColorStop(0, '#ffd3a8'); g.addColorStop(1, '#ff8fb0');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.moveTo(0, -10); ctx.quadraticCurveTo(2.4, -2, 7.8, 7.6); ctx.lineTo(4.4, 8.2); ctx.lineTo(2, 6.8); ctx.lineTo(-2, 6.8); ctx.lineTo(-4.4, 8.2); ctx.lineTo(-7.8, 7.6); ctx.quadraticCurveTo(-2.4, -2, 0, -10); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = metal('#f1e6ea', '#ffffff', '#f3e9ed'); ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(1.1, -2); ctx.lineTo(1.1, 8); ctx.lineTo(-1.1, 8); ctx.lineTo(-1.1, -2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#7a5cc8'; ctx.beginPath(); ctx.ellipse(0, -3.4, 0.6, 1.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ffe08a'; ctx.fillRect(-0.8, 8, 1.6, 0.6);
+  },
+  vega() { // Véga : fusée profilée, quatre ailerons en flèche, citron et turquoise
+    for (const sx of [-1, 1]) { ctx.fillStyle = '#3cc8b4'; ctx.beginPath(); ctx.moveTo(sx * 2.2, 0.4); ctx.quadraticCurveTo(sx * 6.4, 4, sx * 6.2, 8.6); ctx.lineTo(sx * 2.2, 6.2); ctx.closePath(); ctx.fill(); }
+    ctx.fillStyle = metal('#e8e4c8', '#fffff4', '#ece8cf');
+    ctx.beginPath(); ctx.moveTo(0, -10); ctx.bezierCurveTo(2.6, -6.6, 2.7, 0, 2.3, 6.8); ctx.lineTo(-2.3, 6.8); ctx.bezierCurveTo(-2.7, 0, -2.6, -6.6, 0, -10); ctx.closePath(); ctx.fill();
+    ctx.save(); ctx.clip(); ctx.fillStyle = '#ffe14a'; ctx.fillRect(-3, -10.5, 6, 3.6); ctx.fillRect(-3, 3, 6, 1); ctx.restore();
+    poly([[-0.45, 1.4], [0.45, 1.4], [0.6, 8.6], [-0.6, 8.6]], '#2fb3a0');
+    ctx.fillStyle = '#2a7fd0'; ctx.beginPath(); ctx.arc(0, -2.4, 1.3, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.beginPath(); ctx.arc(-0.4, -2.8, 0.35, 0, Math.PI * 2); ctx.fill();
   }
 };
 // anchor : l'arrière touche le sol au point de contact (en jeu) ; sinon le vaisseau est centré
@@ -1445,7 +1651,7 @@ let nameT = -1e9, nameKey = '', recMode = null, testRec = null, testRuns = null;
 // morceaux nés d'une planète coupée en deux : propres à la partie en cours
 function stripFrags(Lx) { if (!Lx) return; if (Lx.planets.some(p => p.frag)) Lx.planets = Lx.planets.filter(p => !p.frag); delete Lx._dyn; }
 function loadLevel(i, obj) {
-  infMode = false; SHIP_GK = 1; SHIP_GK_SKIP = -1; cancelJobs(); if (!obj) setLastMode('niveaux'); stripFrags(L); homeBg = false;
+  infMode = false; SHIP_GK = 1; SHIP_GK_SKIP = -1; SHIP_GK_STAR = 0; SHIP_GK_BODY = null; cancelJobs(); if (!obj) setLastMode('niveaux'); stripFrags(L); homeBg = false;
   shipPixelsOf(shipKind); // pixels du vaisseau préparés dès le chargement : rien à calculer au moment du choc
   if (hudCv.width !== cv.width || hudCv.height !== cv.height) { hudCv.width = cv.width; hudCv.height = cv.height; hudCv.getContext('2d').clearRect(0, 0, 1, 1); } // calque du fondu de fin prêt d'avance
   { const key = (obj ? 'p' : 'o') + i + ':' + ((obj || LV[i] || {}).name || ''); if (key !== nameKey || screen !== 'game') { nameT = sweepT = performance.now(); introPending = !obj && i === 40 && !tuto41Seen(); } nameKey = key; }
@@ -1720,24 +1926,29 @@ function thrustInput() {
 // son bilan (étoiles / record), son bouton pour jouer et son tutoriel (aucune mise en avant) ; le grand bouton sur la Terre reprend le dernier mode joué
 let lastMode = 'niveaux';
 try { lastMode = localStorage.getItem('orbite-mode') === 'infini' ? 'infini' : 'niveaux'; } catch (e) {}
-const setLastMode = m => { lastMode = m; try { localStorage.setItem('orbite-mode', m); } catch (e) {} };
+const setLastMode = m => { lastMode = m; try { localStorage.setItem('orbite-mode', m); } catch (e) {} if (typeof homePage !== 'undefined') { homePage = m === 'infini' ? 1 : 0; if (screen !== 'home') homeP = homePage; } }; // l'accueil s'ouvre sur la page du dernier mode
 function homeLayout() {
-  const titleY = safeTop + Math.max(42, H * 0.07), cy = titleY + 36, cw = Math.min(178, (W - 34) / 2), ch = 166, gap = 10;
-  const cardL = { x: W / 2 - gap / 2 - cw, y: cy, w: cw, h: ch }, cardI = { x: W / 2 + gap / 2, y: cy, w: cw, h: ch }, bw = cw - 20;
-  const editor = { x: W / 2 - 95, y: cy + ch + 12, w: 190, h: 40 };
+  // deux pages qui glissent à l'horizontale : 0 = niveaux, 1 = vers l'infini (homeP : position, de 0 à 1, pendant le glissé)
+  const titleY = safeTop + Math.max(42, H * 0.07), cy = titleY + 36, cw = Math.min(300, W - 48), tL = !tutoRead('orbite-tuto-lu'), tI = !tutoRead('orbite-tutoinf-lu');
+  const oL = -homeP * W, oI = (1 - homeP) * W, cx0 = W / 2 - cw / 2;
+  const cardL = { x: cx0 + oL, y: cy, w: cw, h: tL ? 166 : 126 }, cardI = { x: cx0 + oI, y: cy, w: cw, h: tI ? 126 : 84 }, bw = Math.min(cw - 20, 230), bx = W / 2 - bw / 2;
+  const editor = { x: bx + oL, y: cy + (tL ? 122 : 82), w: bw, h: 32 }; // « Créer / partager » : dans la carte des niveaux, comme le tutoriel // « Créer / partager » : sur la page des niveaux seulement
   // la Terre en bas : le bouton Jouer/Continuer est posé dessus, le vaisseau au sommet (touchable : ouvre le choix du vaisseau)
-  const R = Math.min(W * 0.75, 340), py = H + R * 0.5, cap = R * 0.5, topY = editor.y + editor.h + 28;
-  const play = { x: W / 2 - 115, y: H - cap + (cap - safeBot - 48) / 2 - 12, w: 230, h: 48 }, clearY = play.y + play.h + 10; // « Effacer ma progression » sous Jouer
+  const R = Math.min(W * 0.75, 340), py = H + R * 0.5, cap = R * 0.5, topY = cy + 206; // sous les cartes (taille du vaisseau stable, tutoriels lus ou non)
+  const base = H - Math.max(safeBot, 10) - 8, pw = Math.min(230, W - 136); // les trois boutons du bas, alignés au plus bas de l'écran
+  const play = { x: W / 2 - pw / 2, y: base - 48, w: pw, h: 48 };
   const u = Math.max(1.6, Math.min(5, ((py - R) - (topY + 30)) / 19)), sy = py - R - 8.6 * u, k = measureShip(shipKind);
   const ship = { cx: W / 2, cy: sy, u, R, py, x: W / 2 + k.l * u - 12, y: sy + k.t * u - 12, w: (k.r - k.l) * u + 24, h: (k.b - k.t) * u + 24 };
   return { titleY, ship, play, cardL, cardI,
-    levels: { x: cardL.x + 10, y: cy + 82, w: bw, h: 38 }, tuto: { x: cardL.x + 10, y: cy + 124, w: bw, h: 32 },
-    infini: { x: cardI.x + 10, y: cy + 82, w: bw, h: 38 }, tutoInf: { x: cardI.x + 10, y: cy + 124, w: bw, h: 32 },
-    editor, clear: { x: W / 2 - 100, y: clearY, w: 200, h: 30 },
-    save: { x: W - 56, y: H - Math.max(safeBot, 10) - 52, w: 44, h: 44 }, gfx: { x: 12, y: H - Math.max(safeBot, 10) - 52, w: 44, h: 44 } }; // disquette : sauvegarder / récupérer ; engrenage : réglages graphiques
+    tuto: tL ? { x: bx + oL, y: cy + 82, w: bw, h: 32 } : { x: 0, y: 0, w: 0, h: 0 }, tutoInf: tI ? { x: bx + oI, y: cy + 82, w: bw, h: 32 } : { x: 0, y: 0, w: 0, h: 0 },
+    dots: { x: W / 2, y: (py - R + base - 48) / 2 + 4 },
+    editor,
+    save: { x: W - 56, y: base - 46, w: 44, h: 44 }, gfx: { x: 12, y: base - 46, w: 44, h: 44 } }; // disquette : sauvegarder / récupérer ; engrenage : réglages graphiques
 }
+const tutoLu = {}, tutoRead = k => tutoLu[k] ?? (tutoLu[k] = (() => { try { return localStorage.getItem(k) === '1'; } catch (e) { return false; } })());
+const tutoMark = k => { tutoLu[k] = true; try { localStorage.setItem(k, '1'); } catch (e) {} }; // tutoriel lu jusqu'au bout : son bouton quitte l'accueil (il reste dans les réglages)
+let homePage = lastMode === 'infini' ? 1 : 0, homeP = homePage, homeDrag = null, homeAnimT = 0; // accueil : page affichée, position animée, glissé en cours
 const playBtn = () => homeLayout().play;
-const levelsBtn = () => homeLayout().levels;
 const editorBtn = () => homeLayout().editor;
 
 // effacer la progression du joueur (étoiles, dernier niveau) ; le vaisseau choisi est conservé
@@ -1803,6 +2014,20 @@ function openSaveModal() {
         el('button', { style: 'flex:1', onclick: () => { area.style.display = 'block'; go.style.display = 'block'; code.style.display = 'none'; out.textContent = ''; } }, 'Récupérer')),
       code, area, go, out, el('button', { onclick: close }, 'Fermer'));
   });
+}
+
+function homeTap(e) { // appui court sur l'accueil
+    { const hl = homeLayout(); if ([playBtn(), hl.tuto, hl.tutoInf, editorBtn(), hl.save, hl.gfx, hl.ship].some(bx => inBox(e, bx))) homeBg = false; } // un bouton : l'animation s'arrête (nouvelle au retour)
+    if (inBox(e, playBtn())) { if (homePage) infStart(); else screen = 'levels'; } // le mode de la page affichée
+    else if (inBox(e, homeLayout().tuto)) openTutorial();
+    else if (inBox(e, homeLayout().tutoInf)) infTutorial();
+    else if (inBox(e, editorBtn())) openEditorLogin();
+    else {
+      const hl = homeLayout();
+      if (inBox(e, hl.save)) openSaveModal();
+      else if (inBox(e, hl.gfx)) openGfx();
+      else if (inBox(e, hl.ship)) openShipPicker();
+    }
 }
 
 function clearProgress() {
@@ -1880,23 +2105,7 @@ cv.addEventListener('pointerdown', e => {
   e.preventDefault();
   if (screen === 'editor') { editorPointerDown(e); return; }
   if (screen === 'perso' || screen === 'tuto') return;
-  if (screen === 'home') {
-    { const hl = homeLayout(); if ([playBtn(), levelsBtn(), hl.infini, hl.tuto, hl.tutoInf, editorBtn(), hl.save, hl.gfx, hl.ship, hl.clear].some(bx => inBox(e, bx))) homeBg = false; } // un bouton : l'animation s'arrête (nouvelle au retour)
-    if (inBox(e, playBtn())) { if (lastMode === 'infini') infStart(); else { loadLevel(lvl); screen = 'game'; } } // le dernier mode joué
-    else if (inBox(e, levelsBtn())) screen = 'levels';
-    else if (inBox(e, homeLayout().infini)) infStart();
-    else if (inBox(e, homeLayout().tuto)) openTutorial();
-    else if (inBox(e, homeLayout().tutoInf)) infTutorial();
-    else if (inBox(e, editorBtn())) openEditorLogin();
-    else {
-      const hl = homeLayout();
-      if (inBox(e, hl.save)) openSaveModal();
-      else if (inBox(e, hl.gfx)) openGfx();
-      else if (inBox(e, hl.ship)) openShipPicker();
-      else if (inBox(e, hl.clear)) clearProgress();
-    }
-    return;
-  }
+  if (screen === 'home') { homeDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, p0: homeP, on: false, t: performance.now() }; return; } // tap ou glissé : décidé au relâcher
   if (screen === 'levels') {
     if (inBox(e, backBtn())) { screen = 'home'; return; }
     const tb = pageTabs().find(b => inBox(e, b));
@@ -1978,6 +2187,12 @@ cv.addEventListener('pointerdown', e => {
 }, { passive: false });
 cv.addEventListener('pointermove', e => {
   if (screen === 'editor') { editorPointerMove(e); return; }
+  if (screen === 'home' && homeDrag && homeDrag.id === e.pointerId) { // accueil : glisser à l'horizontale fait passer d'un mode à l'autre
+    const dx = e.clientX - homeDrag.x, dy = e.clientY - homeDrag.y;
+    if (!homeDrag.on && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) homeDrag.on = true;
+    if (homeDrag.on) { const q = homeDrag.p0 - dx / W; homeP = q < 0 ? q * 0.3 : q > 1 ? 1 + (q - 1) * 0.3 : q; } // au-delà des bords : ça résiste
+    return;
+  }
   const g = gamePtrs.get(e.pointerId); if (g) { g.x = e.clientX; g.y = e.clientY; if (pinch && gamePtrs.size >= 2 && (!departed || state !== 'play')) pinchMove(); }
   if (endPan && endPan.id === e.pointerId && !pinch && (state !== 'play' || scouting)) { // fin de partie ou repérage : la carte suit le doigt
     const dx = e.clientX - endPan.x, dy = e.clientY - endPan.y;
@@ -1989,9 +2204,23 @@ cv.addEventListener('pointermove', e => {
 let levSwipe = null;
 const release = e => {
   if (screen === 'editor') { editorPointerUp(e); return; }
+  if (screen === 'home' && homeDrag && homeDrag.id === e.pointerId) {
+    const d = homeDrag; homeDrag = null;
+    if (d.on) { // fin du glissé : page suivante si on a assez glissé (ou glissé vite), sinon retour
+      const dp = homeP - d.p0, v = dp / Math.max(0.05, (performance.now() - d.t) / 1000);
+      homePage = Math.abs(dp) > 0.25 || Math.abs(v) > 1.2 ? (dp > 0 ? 1 : 0) : Math.round(d.p0);
+      setLastMode(homePage ? 'infini' : 'niveaux'); // la page affichée est gardée en mémoire
+      return;
+    }
+    if (e.type === 'pointerup' && hyp(e.clientX - d.x, e.clientY - d.y) < 14) { homeTap(e); }
+    return;
+  }
   if (screen === 'levels' && levSwipe && levSwipe.id === e.pointerId) { // glisser à gauche / à droite : page suivante / précédente
     const sw = levSwipe, dx = e.clientX - sw.x, dy = e.clientY - sw.y; levSwipe = null;
-    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) { levelPage = Math.max(0, Math.min(pageCount() - 1, levelPage + (dx < 0 ? 1 : -1))); return; }
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+      if (dx > 0 && levelPage === 0) { screen = 'home'; homeP = homePage = 0; return; } // première page : retour à l'accueil (page des niveaux)
+      levelPage = Math.max(0, Math.min(pageCount() - 1, levelPage + (dx < 0 ? 1 : -1))); return;
+    }
     if (sw.t && Math.hypot(dx, dy) < 14 && levelOpen(sw.t.i)) { loadLevel(sw.t.i); screen = 'game'; } // niveau verrouillé : il faut au moins une étoile au précédent
     return;
   }
@@ -2098,9 +2327,15 @@ function openGfx() { // réglages graphiques : chaque joueur règle selon son ap
     { // mises à jour de l'appli (déplacé depuis l'accueil)
       const st = el('div', { style: 'font-size:12px;opacity:.8;margin-top:6px;min-height:15px;text-align:center' }, updState);
       const poll = setInterval(() => { if (!st.isConnected) { clearInterval(poll); return; } st.textContent = updState; }, 200);
-      box.append(el('div', { style: 'margin:16px 0 2px;font-weight:700' }, 'Mises à jour'),
+      box.append(el('div', { style: 'margin:16px 0 2px;font-weight:700' }, 'Mises à jour'), el('div', { style: 'font-size:12px;opacity:.65' }, `Version ${APP_VERSION}`),
         el('button', { style: 'margin-top:6px;width:100%', onclick: () => checkUpdate() }, 'Rechercher une mise à jour'), st);
     }
+    box.append(el('div', { style: 'margin:16px 0 2px;font-weight:700' }, 'Tutoriels'), // une fois lus, ils ne sont plus que là
+      el('div', { style: 'display:flex;gap:6px;margin-top:6px' },
+        el('button', { style: 'flex:1', onclick: () => { close(); openTutorial(); } }, 'Niveaux'),
+        el('button', { style: 'flex:1', onclick: () => { close(); infTutorial(); } }, 'Vers l’infini')));
+    box.append(el('div', { style: 'margin:16px 0 2px;font-weight:700' }, 'Progression'), // déplacé depuis l'accueil
+      el('button', { style: 'margin-top:6px;width:100%', onclick: () => { close(); clearProgress(); } }, 'Effacer ma progression'));
     box.append(el('button', { class: 'primary', style: 'margin-top:14px;width:100%', onclick: close }, 'OK'));
   });
 }
@@ -3442,6 +3677,7 @@ function releaseBelt(i, st) {
 }
 function moveFlyRocks(fdt) {
   if (!flyRocks.length || !B || !inWorld()) return;
+  const Dr = L._dyn || {}, ringed = B.filter(o => !o.gone && hasRings(visP(o.i)) && !(Dr.ringFree || {})[o.i] && !(Dr.ringRel || {})[o.i]); // astres à anneaux encore intacts
   for (const q of flyRocks) {
     const [ax, ay] = gravity(B, q.x, q.y); q.vx += ax * fdt; q.vy += ay * fdt; q.x += q.vx * fdt; q.y += q.vy * fdt; q.a += q.w * fdt;
     q.hot = 0;
@@ -3463,6 +3699,10 @@ function moveFlyRocks(fdt) {
       }
     }
     if (q.dead) continue;
+    for (const o of ringed) { // un caillou de ceinture qui traverse des anneaux y fait un trou (comme le vaisseau) et en arrache des grains
+      const p = visP(o.i), out = Math.max(...ringForm(p).bands.map(bd => bd[3])) * p.r + q.s; if (hyp(q.x - o.x, q.y - o.y) > out) continue;
+      if (inRings(p, o.x, o.y, q.x, q.y)) breakRings(p, o.i, o.x, o.y, { x: q.x, y: q.y, vx: q.vx, vy: q.vy, r: q.s * 1.4 });
+    }
     for (const o of B) {
       if (o.gone) continue;
       const dx = q.x - o.x, dy = q.y - o.y, d = hyp(dx, dy), sr = o.h ? surfR(o, dx, dy) : o.r;
@@ -4242,6 +4482,18 @@ function drawBackdrop() {
 // deux astres détachables, lancés lentement l'un vers l'autre depuis des bords au hasard : frôlement ou collision, avec tous les
 // effets des niveaux ; quand tout est sorti de l'écran (ou au bout d'un moment), une nouvelle rencontre commence
 let homeBg = false, homeBgT = 0, homeSeen = false, homeFade = 0, homeOut = null, homeWorldCv = null, homeShipCv = null;
+// gravité ressentie par un grain : sous la surface d'un astre (grain coincé pendant un choc, deux astres qui se chevauchent),
+// elle ne grandit plus (sans ça, tout près du centre elle devenait énorme et projetait le grain en ligne droite à des milliers de m/s)
+const GRAIN_VMAX = 2500;
+function grainGravity(B, x, y) {
+  let ax = 0, ay = 0;
+  for (const b of B) {
+    if (!b.m) continue;
+    const dx = b.x - x, dy = b.y - y, d2 = dx * dx + dy * dy, d = Math.sqrt(d2) || 1, g = b.m / Math.max(d2, b.r * b.r);
+    ax += g * dx / d; ay += g * dy / d;
+  }
+  return [ax, ay];
+}
 const inWorld = () => screen === 'game' || (homeBg && screen === 'home');
 // astres au hasard (fond de l'accueil, mode « Vers l'infini ») : tout au hasard, comme dans l'éditeur
 const rndR = (a, b) => a + Math.random() * (b - a), rndPick = a => a[Math.floor(Math.random() * a.length)], rndChance = q => Math.random() < q;
@@ -4301,7 +4553,7 @@ function startHomeBg() {
   launched = true; departed = true; state = 'lost'; stateT = 99; ship.dead = true; ship.x = ship.y = -1e5; endHide = true; endVis = 0;
   screen = 'game'; updateCam(); screen = 'home'; // repères écran ↔ monde de ce niveau
   // point de rencontre : le plus souvent entre les boutons et la Terre
-  const hl = homeLayout(), top = hl.editor.y + hl.editor.h + 30, bot = hl.ship.py - hl.ship.R - 20;
+  const hl = homeLayout(), top = hl.cardL.y + 196, bot = hl.ship.py - hl.ship.R - 20;
   const sx = W * (0.22 + 0.56 * Math.random()), sy = Math.random() < 0.8 ? top + (bot - top) * Math.random() : H * 0.1 + (top - H * 0.1) * Math.random();
   const mx = (sx - ox) / scale, my = (sy - oy) / scale;
   // chaque astre part de hors de l'écran (jamais d'apparition à l'écran), de deux côtés différents, très lentement
@@ -4398,6 +4650,7 @@ function drawHomeShip(hl, lt) {
   const g = c.getContext('2d'), keep = ctx;
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, cw, ch); g.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx = g; try { drawShip(shipKind, ax, ay, -Math.PI / 2, u, false, false); } finally { ctx = keep; }
+  if (homeP > 0.001) { home3D(g, cw, ch, ax * dpr, u * dpr, -Math.PI * Math.min(1, homeP)); g.setTransform(dpr, 0, 0, dpr, 0, 0); } // (même sens que l'astre) d'une page à l'autre : le vaisseau tourne sur lui-même, en 3D
   g.globalCompositeOperation = 'source-atop';
   const x0 = pad * u, x1 = w - pad * u, y0 = pad * u, y1 = h - pad * u;
   const vg = g.createLinearGradient(x0, 0, x1, 0); // coque arrondie : bords dans l'ombre, reflet étroit
@@ -4415,6 +4668,57 @@ function drawHomeShip(hl, lt) {
   g.globalCompositeOperation = 'source-over';
   ctx.drawImage(c, cx - ax, cy - ay, w, h);
 }
+// rotation 3D du vaisseau de l'accueil (demi-tour d'une page à l'autre, autour de son axe) : le corps est un cylindre (ou, pour les
+// vaisseaux ronds, toute la silhouette est un solide de révolution) dont la surface défile ; les ailes / ailerons / pieds sont des
+// plaques qui tournent autour de l'axe : 2 (de chaque côté) ou 4 (en croix, deux de face et de dos). Le dos = le devant en miroir.
+// rb : demi-largeur du corps (unités du vaisseau) ; rev : solide de révolution ; n : nombre d'ailes
+const SHIP_3D = { fusee: { rb: 3.05, n: 4 }, module: { rb: 4.5, n: 4 }, capsule: { rev: true }, navette: { rb: 2.9, n: 2 }, soucoupe: { rev: true, legs: 0.6, rb: 1.2, n: 4 },
+  cargo: { rb: 3.8, n: 2 }, intercepteur: { rb: 1.9, n: 2 }, aile: { rb: 2.3, n: 2 }, nef: { rb: 2.8, n: 4 }, anneau: { rev: true }, croissant: { rb: 1.4, n: 2 },
+  dague: { rb: 1.7, n: 2 }, delta: { rb: 1.8, n: 2 }, marteau: { rb: 1.7, n: 2 }, pelerin: { rb: 3.4, n: 2 }, harpon: { rb: 1.2, n: 2 }, braise: { rb: 2.2, n: 2 },
+  cathedrale: { rev: true }, scarabee: { rev: true, legs: 0.86, rb: 2.4, n: 4 }, filante: { rb: 1.5, n: 4 }, lanterne: { rev: true, legs: 0.62, rb: 1.6, n: 4 },
+  colibri: { rb: 1.9, n: 2 }, manta: { rb: 2.3, n: 2 }, fleche: { rb: 1.3, n: 2 }, goeland: { rb: 1.8, n: 2 }, comete: { rb: 3.1, n: 4 }, sillage: { rb: 1.5, n: 2 },
+  perle: { rev: true, legs: 0.7, rb: 2.3, n: 2 }, zephyr: { rb: 1.7, n: 2 }, aurore: { rb: 1.3, n: 2 }, vega: { rb: 2.5, n: 4 } };
+let home3DMemo = null;
+function home3D(g, cw, ch, xc, uP, th) {
+  const cf = SHIP_3D[shipKind] || { rb: 3, n: 2 }, key = shipKind + '|' + cw + 'x' + ch + '|' + xc.toFixed(1);
+  let M = home3DMemo;
+  if (!M || M.key !== key) { // une fois par vaisseau et par taille : image d'origine, rayon du corps à chaque rangée, ailes à part
+    const src = g.getImageData(0, 0, cw, ch), d = src.data, R = new Float32Array(ch);
+    let top = ch, bot = 0; for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) if (d[(y * cw + x) * 4 + 3] > 8) { top = Math.min(top, y); bot = Math.max(bot, y); break; }
+    for (let y = 0; y < ch; y++) {
+      let x0 = -1, x1 = -1; for (let x = 0; x < cw; x++) if (d[(y * cw + x) * 4 + 3] > 8) { if (x0 < 0) x0 = x; x1 = x; }
+      const rev = cf.rev && (!cf.legs || (y - top) / Math.max(1, bot - top) < cf.legs); // soucoupe : le disque tourne en entier, ses pieds sont des plaques
+      R[y] = x0 < 0 ? 0 : Math.min(rev ? Infinity : cf.rb * uP, Math.max(xc - x0, x1 + 1 - xc));
+    }
+    const wing = side => { const cv2 = document.createElement('canvas'); cv2.width = cw; cv2.height = ch; const im = new ImageData(new Uint8ClampedArray(d), cw, ch), q = im.data;
+      for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { const dx = (x + 0.5 - xc) * side; if (dx <= R[y]) q[(y * cw + x) * 4 + 3] = 0; } cv2.getContext('2d').putImageData(im, 0, 0); return cv2; };
+    const body = document.createElement('canvas'); body.width = cw; body.height = ch;
+    const hasW = !cf.rev || cf.legs;
+    M = home3DMemo = { key, d, R, wr: hasW ? wing(1) : null, wl: hasW ? wing(-1) : null, body, out: new ImageData(cw, ch), th: -1 };
+  }
+  if (M.th !== th) { // le corps : chaque rangée s'enroule sur son cylindre, qui a tourné de th (au dos : le devant en miroir)
+    const o = M.out.data, d = M.d, ek = 1 - 0.22 * Math.abs(Math.sin(th)); o.fill(0); // ek : en tournant, on évite les bords de l'image (assombris par le relief dessiné)
+    for (let y = 0; y < ch; y++) {
+      const Ry = M.R[y]; if (Ry < 0.5) continue;
+      for (let x = Math.max(0, Math.floor(xc - Ry)); x < Math.min(cw, Math.ceil(xc + Ry)); x++) {
+        const v = (x + 0.5 - xc) / Ry; if (v <= -1 || v >= 1) continue;
+        let a = Math.asin(v) - th; a = Math.atan2(Math.sin(a), Math.cos(a)); if (a > Math.PI / 2) a = Math.PI - a; else if (a < -Math.PI / 2) a = -Math.PI - a;
+        let xs = Math.min(cw - 1, Math.max(0, Math.floor(xc + Ry * ek * Math.sin(a)))), si = (y * cw + xs) * 4; const di = (y * cw + x) * 4;
+        while (d[si + 3] < 120 && Math.abs(xs + 0.5 - xc) > 1) { xs += xs + 0.5 < xc ? 1 : -1; si = (y * cw + xs) * 4; } // un trou : la couleur la plus proche, vers l'axe
+        o[di] = d[si]; o[di + 1] = d[si + 1]; o[di + 2] = d[si + 2]; o[di + 3] = d[di + 3]; // la silhouette du corps ne change pas : seule sa surface défile
+      }
+    }
+    M.body.getContext('2d').putImageData(M.out, 0, 0); M.th = th;
+  }
+  const parts = [{ z: 0, cv: M.body, s: 1 }], c = Math.cos(th), sn = Math.sin(th);
+  if (M.wr) {
+    parts.push({ z: -sn, cv: M.wr, s: c }, { z: sn, cv: M.wl, s: c }); // les deux de côté
+    if (cf.n === 4) parts.push({ z: c, cv: M.wr, s: sn }, { z: -c, cv: M.wr, s: -sn }); // celle de face et celle de dos
+  }
+  parts.sort((a, b) => a.z - b.z);
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cw, ch);
+  for (const p of parts) { if (Math.abs(p.s) < 0.01) continue; g.setTransform(p.s, 0, 0, 1, xc * (1 - p.s), 0); g.drawImage(p.cv, 0, 0); }
+}
 function drawHome() {
   drawBackdrop();
   if (homeBg && L && homeFade > 0) { // le niveau de fond, un peu assombri ; il apparaît et disparaît en fondu (lumières comprises)
@@ -4425,13 +4729,17 @@ function drawHome() {
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = homeFade; ctx.drawImage(wc, 0, 0); ctx.globalAlpha = 1;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = `rgba(0,0,0,${0.25 * homeFade})`; ctx.fillRect(0, 0, W, H);
   }
+  { // glissé entre les deux pages : une fois lâché, la page rejoint sa place en douceur
+    const now = performance.now(), dt = Math.min(0.05, (now - (homeAnimT || now)) / 1000); homeAnimT = now;
+    if (!homeDrag || !homeDrag.on) { homeP += (homePage - homeP) * Math.min(1, dt * 9); if (Math.abs(homePage - homeP) < 0.001) homeP = homePage; }
+  }
   const hl = homeLayout(), lt = homeLight(hl);
   // l'astre en bas (tiré au démarrage), qui tourne sur son axe, le vaisseau choisi posé dessus ; éclairés par la scène de fond
   const { R, py } = hl.ship, px = W / 2;
   ctx.save(); ctx.beginPath(); ctx.arc(px, py, R, 0, Math.PI * 2); ctx.clip();
   { // rotation autour de l'axe de la fusée (le pôle nord est sous le vaisseau) : chaque bande de latitude tourne sur elle-même,
     // lentement près du pôle (le sol sous la fusée tourne sur place), plus vite vers l'équateur
-    const S = homeMap.height, W2 = homeMap.width, off = (((performance.now() / 1000 * HOME_BODY.roll / (2 * Math.PI)) % 1) + 1) % 1 * W2, st = 2;
+    const S = homeMap.height, W2 = homeMap.width, off = (((performance.now() / 1000 * HOME_BODY.roll / (2 * Math.PI) + homeP / 2) % 1) + 1) % 1 * W2, st = 2; // + un demi-tour d'une page à l'autre
     for (let y = py - R, sy0; y < Math.min(H, py + R); y += sy0) {
       sy0 = y < py - R * 0.8 ? 1 / dpr : st; // près du pôle, des bandes plus fines (sinon le dessin y paraît en escalier)
       const v = Math.max(-1, Math.min(1, (py - (y + sy0 / 2)) / R)), phi = Math.asin(v), half = R * Math.cos(phi);
@@ -4479,12 +4787,17 @@ function drawHome() {
   ctx.font = `800 48px ${FONT}`; ctx.fillText('Orbite', W / 2, hl.titleY);
   const total = LV.reduce((a, _, i) => a + starsOf(i), 0), ib = typeof infBest !== 'undefined' ? infBest : { m: 0, s: 0 };
   const mc = modeColors();
-  homeCard(hl.cardL, mc.lv.col, mc.lv.rgb, 'NIVEAUX', `★ ${total} / ${LV.length * 3}`, `${LV.length} niveaux`, false);
-  homeCard(hl.cardI, mc.inf.col, mc.inf.rgb, 'VERS L’INFINI', ib.m ? `${Math.round(ib.m).toLocaleString('fr-FR')} m` : '—', ib.m ? `Record · ${Math.round(ib.s).toLocaleString('fr-FR')} pts` : 'Pas encore de record', false);
-  homeBtn(hl.levels, 'Jouer', mc.lv.rgb, true); homeBtn(hl.tuto, 'Tutoriel', mc.lv.rgb, false);
-  homeBtn(hl.infini, 'Jouer', mc.inf.rgb, true); homeBtn(hl.tutoInf, 'Tutoriel', mc.inf.rgb, false);
-  button(hl.play, lastMode === 'infini' ? 'Continuer · Vers l’infini' : lvl > 0 ? `Continuer · niveau ${lvl + 1}` : 'Jouer', true);
-  button(hl.editor, 'Créer / partager', false);
+  const vis = c => c.x + c.w > 0 && c.x < W;
+  if (vis(hl.cardL)) homeCard(hl.cardL, mc.lv.col, mc.lv.rgb, 'NIVEAUX', `★ ${total} / ${LV.length * 3}`, `${LV.length} niveaux`, false);
+  if (vis(hl.cardI)) homeCard(hl.cardI, mc.inf.col, mc.inf.rgb, 'VERS L’INFINI', ib.m ? `${Math.round(ib.m).toLocaleString('fr-FR')} m` : '—', ib.m ? `Record · ${Math.round(ib.s).toLocaleString('fr-FR')} pts` : 'Pas encore de record', false);
+  if (vis(hl.cardL)) { if (hl.tuto.w) homeBtn(hl.tuto, 'Tutoriel', mc.lv.rgb, false); homeBtn(hl.editor, 'Créer / partager', mc.lv.rgb, false); }
+  if (vis(hl.cardI)) { if (hl.tutoInf.w) homeBtn(hl.tutoInf, 'Tutoriel', mc.inf.rgb, false); }
+  for (let k = 0; k < 2; k++) { // les deux pages : deux points sous le vaisseau, celui de la page affichée plus gros
+    const f = Math.max(0, 1 - Math.abs(homeP - k)), x = hl.dots.x + (k ? 9 : -9), r = 2.6 + 2 * f;
+    ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.arc(x, hl.dots.y, r + 1.2, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = `rgba(255,255,255,${0.45 + 0.55 * f})`; ctx.beginPath(); ctx.arc(x, hl.dots.y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  button(hl.play, 'Jouer', true);
   { // engrenage : réglages graphiques
     const b = hl.gfx, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
     ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.beginPath(); ctx.arc(cx, cy, 21, 0, Math.PI * 2); ctx.fill();
@@ -4501,8 +4814,6 @@ function drawHome() {
     ctx.beginPath(); ctx.moveTo(cx - 10, cy - 10); ctx.lineTo(cx + 6, cy - 10); ctx.lineTo(cx + 10, cy - 6); ctx.lineTo(cx + 10, cy + 10); ctx.lineTo(cx - 10, cy + 10); ctx.closePath(); ctx.stroke();
     ctx.fillStyle = '#fff'; ctx.fillRect(cx - 6, cy - 10, 10, 6); ctx.strokeRect(cx - 6, cy + 2, 12, 8);
   }
-  ctx.font = `400 12px ${FONT}`; ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.textAlign = 'center';
-  ctx.fillText(`Effacer ma progression · v${APP_VERSION}`, hl.clear.x + hl.clear.w / 2, hl.clear.y + hl.clear.h / 2);
 }
 
 function drawLevels() {
@@ -5166,7 +5477,7 @@ function frame(now) {
     }
     if (q.dust && B) { q.vx *= 1 - Math.min(1, 2.2 * fdt); q.vy *= 1 - Math.min(1, 2.2 * fdt); } // la poussière soulevée ralentit vite
     if (q.grav && B) { // débris d'anneaux : gravité des astres, et ils s'écrasent à leur surface
-      let [ax, ay] = q.ae ? auraPull(q) : gravity(B, q.x, q.y);
+      let [ax, ay] = q.ae ? auraPull(q) : grainGravity(B, q.x, q.y);
       if (q.free !== undefined && B[q.free]) { const o = B[q.free], dx = o.x - q.x, dy = o.y - q.y, d2 = Math.max(1, dx * dx + dy * dy), g = o.m / (d2 * Math.sqrt(d2)); ax -= g * dx; ay -= g * dy; }
       q.vx += ax * fdt; q.vy += ay * fdt;
       if (q.tide === undefined && starsHere) for (const S of B) { // gouttes de magma, roches, poussières qui passent trop près : happées par le canal
@@ -5215,6 +5526,7 @@ function frame(now) {
     if (q.magma !== undefined && q.magma < 1) { // bulle de magma : elle refroidit en quelques secondes (orange vif → croûte sombre)
       q.magma = Math.min(1, q.magma + fdt / 7); q.rgb = magmaRGB(q.magma);
     }
+    if (q.grav) { const v2 = q.vx * q.vx + q.vy * q.vy; if (v2 > GRAIN_VMAX * GRAIN_VMAX) { const k = GRAIN_VMAX / Math.sqrt(v2); q.vx *= k; q.vy *= k; } } // garde-fou : jamais de grain lancé à des vitesses absurdes
     q.x += q.vx * fdt; q.y += q.vy * fdt; q.life -= fdt;
   }
   particles = particles.filter(q => q.life > 0 && (!q.slide || (q.x > -2000 && q.x < WORLD_W + 2000 && q.y > -2000 && q.y < worldH(L) + 2000))); // l'épave partie très loin est oubliée
@@ -5224,7 +5536,7 @@ function frame(now) {
 }
 
 addEventListener('resize', resize);
-resize(); loadLevel(lvl);
+resize(); { const m = lastMode; loadLevel(lvl); setLastMode(m); } // démarrage : niveau chargé en coulisse, le dernier mode joué reste en mémoire
 requestAnimationFrame(loop);
 
 // appui long : ni sélection de texte ni menu contextuel (sauf champs de saisie et code de sauvegarde)

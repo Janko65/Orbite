@@ -25,7 +25,16 @@ const INF_SHIELD_RGB = [['90,200,255', '135,206,250', '235,250,255'], ['60,220,1
 const INF_SHIELD_MAX = 3; // boucliers cumulables (un V de plus devant les autres : la pointe s'affine)
 const INF_TILT = 1.4;     // inclinaison maximale du vaisseau (rad, ~80°)
 const INF_R = [20, 240];  // tailles des astres : celles de l'éditeur
-const INF_GRAV = 3;       // gravité ressentie par le vaisseau, multipliée (trajectoires plus courbées) ; les astres entre eux : normale
+const INF_STAR_RHO = 2;   // étoiles : pour le vaisseau, aussi denses qu'une planète de gravité 2 (les planètes : de 0,3 à 1,2 env.)
+const INF_GRAV = 5;
+// densité ressentie par le vaisseau, propre à chaque astre (sa physique avec les autres astres ne change pas) : en général
+// de 0,6 à 1,6 ; mais un astre sur huit est « dense » (×3 à ×6), plus encore s'il est petit : il peut alors tirer bien plus
+// fort qu'un astre beaucoup plus gros
+const INF_DENSE = 0.12;
+function infShipG(p) {
+  if (!rndChance(INF_DENSE)) return +rndR(0.6, 1.6).toFixed(2);
+  return +(rndR(3, 6) * (p.r < 80 ? 1.6 : 1)).toFixed(2);
+}       // gravité ressentie par le vaisseau, multipliée (trajectoires plus courbées) ; les astres entre eux : normale
 let infZoneB = [INF_H], infTopY = 0, infZone = 1, infGenZ = 0, infSys = [], infFuelT = -1e9, infN = 0, infStartY = 0;
 let infShieldBelt = null, infScore = 0, infShield = 0, infShieldC = 0, infShieldT = -1e9, infGraceT = -1e9, infStarGraceT = -1e9, infRecD = false, infRecS = false;
 let infBest = { m: 0, s: 0 }, infDust = [], infDustAng = {}, infSkyPrev = null, infSkyT = -1e9, infSkyK = 0;
@@ -45,16 +54,16 @@ function infStart() {
   }
   loadLevel(lvl, Lx); // (loadLevel remet infMode à faux)
   setLastMode('infini');
-  infMode = true; SHIP_GK = INF_GRAV; SHIP_GK_SKIP = 0; sweepT = -1e9; camY = camTarget(); nameT = performance.now();
+  infMode = true; SHIP_GK = INF_GRAV; SHIP_GK_SKIP = 0; SHIP_GK_STAR = INF_STAR_RHO; SHIP_GK_BODY = L.planets; sweepT = -1e9; camY = camTarget(); nameT = performance.now();
   infDrift();
   infStartY = infTopY = ship.y; infZone = 1; infFuelT = -1e9; infN = 0;
   for (const k in infStarSeen) delete infStarSeen[k];
   infDust = []; infDustAng = {}; infSkyPrev = null; infSkyT = -1e9; infSkyK = skyLight ? skyLight.k : 0;
   infScore = 0; infShieldBelt = null; infOver = false; infRage = null; infShield = 0; infShieldC = 0; infShieldT = -1e9; infGraceT = -1e9; infStarGraceT = -1e9; infStarFrags = new Set(); infRecD = infRecS = false;
-  infGraze = new Map(); infNoGraze = new Set(); infGrazeT = -1e9; infTrail = []; infAspire = -1; infWarp = null; infFlameK = 0; infThNow = null;
+  infGraze = new Map(); infNoGraze = new Set(); infGrazeT = -1e9; infTrail = []; infAspire = -1; infChargeDone = false; infWarp = null; infFlameK = 0; infThNow = null;
   screen = 'game';
 }
-function infQuit() { SHIP_GK = 1; SHIP_GK_SKIP = -1; touches.clear(); keys.clear(); cancelJobs(); infMode = false; screen = 'home'; }
+function infQuit() { SHIP_GK = 1; SHIP_GK_SKIP = -1; SHIP_GK_STAR = 0; SHIP_GK_BODY = null; touches.clear(); keys.clear(); cancelJobs(); infMode = false; screen = 'home'; }
 const infDist = () => Math.max(0, Math.round(infStartY - infTopY));
 const infFmt = n => Math.round(n).toLocaleString('fr-FR');
 const infMult = () => Math.min(10, 1 + Math.floor(hyp(ship.vx, ship.vy) / 100));
@@ -144,7 +153,7 @@ function infGen(Lx, z) {
         : rndR(Math.min(WORLD_W / 2, e * 0.4), Math.max(WORLD_W / 2, WORLD_W - e * 0.4)), y = rndR(yTop + e, yBot - e);
       if (infSys.some(s => hyp(s.x - x, s.y - y) < s.ext + e + gap + (s.drift || sys.drift ? 120 : 0))) continue;
       const base = P.length;
-      sys.bodies.forEach(p => { p.x = x; p.y = y; p.name = infNamePick(p.star); if (p.orbit) p.orbit.p = base + p.orbit.p; P.push(p); });
+      sys.bodies.forEach(p => { p.x = x; p.y = y; p.name = infNamePick(p.star); p.sg = infShipG(p); if (p.orbit) p.orbit.p = base + p.orbit.p; P.push(p); });
       for (const bl of sys.belts) Lx.belts.push({ ...bl, p: base + bl.p });
       infSys.push({ x, y, ext: e, drift: !!sys.drift });
       break;
@@ -355,6 +364,23 @@ function infShave(i, A) {
 }
 
 // impact encaissé par le bouclier : le vaisseau perd dv m/s (sans s'arrêter tout à fait)
+// ===== Recharge Gamma : plus on traverse vite la zone de décomposition, plus elle est rapide ; et bien plus encore si l'étoile est
+// petite (zone étroite, plus dure à attraper) : à grande vitesse sur une petite étoile, la jauge se remplit d'un coup
+const INF_CHARGE_V = 250, INF_CHARGE_R = 100, INF_CHARGE_REF = 300; // courbe de vitesse (m/s), rayon d'étoile de référence (m) ;
+// étalonnage : étoile de 100 m de rayon ou plus traversée à 300 m/s → 3 s pour remplir (au bord de la zone)
+// un seul gain par passage dans une zone de recharge : soit la jauge se remplit, soit un bouclier (ou la surpuissance) se forme ;
+// la suite attend le passage suivant (on doit d'abord ressortir de la zone)
+let infChargeDone = false;
+function infChargeK() {
+  const sp = hyp(ship.vx, ship.vy), fv = (1 + (sp / INF_CHARGE_V) ** 2) / (1 + (INF_CHARGE_REF / INF_CHARGE_V) ** 2); let k = 0;
+  for (const S of B) {
+    if (!S.star || S.gone) continue;
+    const dz = zoneOf(L, S.i, 'dz') * S.r; if (!dz || hyp(ship.x - S.x, ship.y - S.y) >= dz) continue;
+    k = Math.max(k, fv * Math.max(1, Math.min(12, (INF_CHARGE_R / S.r) ** 2))); // petite étoile : bien plus rapide
+  }
+  return k || fv;
+}
+
 // ===== Frôlements : passer tout près d'un astre sans le toucher rapporte un bonus (plus on passe près, plus il est gros) =====
 const INF_GRAZE = 25; // distance à la surface (m) en dessous de laquelle c'est un frôlement (étoile : au bord de sa zone d'aspiration)
 let infGraze = new Map(), infNoGraze = new Set(), infGrazeT = -1e9, infGrazeTxt = '';
@@ -499,7 +525,7 @@ function infAfterTick() {
   // autant de temps qu'il en faut pour remplir la jauge ; jusqu'à INF_SHIELD_MAX boucliers l'un sur l'autre
   if (launched && !gammaUsed && !infRage && gamma >= 0.999 && (infShield < INF_SHIELD_MAX || !infOver)) {
     const dk = decayK();
-    if (dk) { infShieldC += DT / 3 * dk; if (infShieldC >= 1) { infShieldC = 0; if (infShield < INF_SHIELD_MAX) { infShield++; infShieldT = performance.now(); } else { infOver = true; infOverT = performance.now(); } } } // au-delà du troisième : Gamma rouge
+    if (dk && !infChargeDone) { infShieldC += DT / 3 * dk * infChargeK(); if (infShieldC >= 1) { infShieldC = 0; infChargeDone = true; if (infShield < INF_SHIELD_MAX) { infShield++; infShieldT = performance.now(); } else { infOver = true; infOverT = performance.now(); } } } // au-delà du troisième : Gamma rouge
   }
   // moitiés d'étoile traversées : la collision revient une fois sorti de chacune
   for (const n of infStarFrags) { const b = B[n]; if (!b || b.gone || hyp(ship.x - b.x, ship.y - b.y) > b.r + HULL_R + 20) infStarFrags.delete(n); }
@@ -514,6 +540,7 @@ function infAfterTick() {
     const back = 22 * u * e, side = 6.5 * u * e, tx = nose.x + nx * 6 * u, ty = nose.y + ny * 6 * u, x = tx - nx * back - ny * side * sg, y = ty - ny * back + nx * side * sg;
     particles.push({ x, y, vx: ship.vx * 0.9 + (Math.random() - 0.5) * 6, vy: ship.vy * 0.9 + (Math.random() - 0.5) * 6, life: 0.2 + Math.random() * 0.25, max: 0.9, rgb: Math.random() < 0.5 ? '255,120,100' : '255,210,200', sz: 0.5 });
   }
+  if (infChargeDone && !decayK()) infChargeDone = false; // sorti de la zone : prochain passage, prochain gain
   if (infAspire >= 0) { const b = B[infAspire]; if (!b || b.gone || hyp(ship.x - b.x, ship.y - b.y) > Math.max(b.r, b.za || 0) + HULL_R + 30) infAspire = -1; }
   infGrazeTick();
   // score : la hauteur gagnée, multipliée par la vitesse
@@ -733,6 +760,7 @@ function infTutorial(page = 0) {
   document.getElementById('tutoScr')?.remove();
   screen = 'tuto';
   const T = INF_TUTO[page], n = INF_TUTO.length;
+  if (page === n - 1) tutoMark('orbite-tutoinf-lu'); // lu jusqu'au bout
   const close = () => { document.getElementById('tutoScr')?.remove(); screen = 'home'; };
   const art = el('div', { style: 'display:flex;justify-content:center' });
   art.append(el('img', { src: `tuto-i${T.img}.jpg`, alt: '', style: `display:block;max-width:100%;max-height:42vh;border-radius:14px;border:1px solid rgba(${modeColors().inf.rgb},.45)` }));
