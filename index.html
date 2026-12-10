@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 328; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 329; // à garder égal au numéro de CACHE dans sw.js
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
@@ -1909,6 +1909,7 @@ function fingerJet(t) {
   if (d < ctrl.r * 0.12) return null;
   // doigt à droite → gaz éjecté à droite → poussée vers la gauche
   const v = { x: -dx / d, y: -dy / d, p: Math.min(1, d / ctrl.r) };
+  if (infMode && infInvert) v.x = -v.x; // « Vers l'infini », réglage inversé : doigt à droite → poussée vers la droite (gaz dessiné à gauche)
   if (!fixedNorth) return v;
   // mode fixe : 4 directions seulement (avant, arrière, gauche, droite), la puissance est conservée
   return Math.abs(v.x) >= Math.abs(v.y) ? { x: Math.sign(v.x), y: 0, p: v.p } : { x: 0, y: Math.sign(v.y), p: v.p };
@@ -5177,7 +5178,8 @@ function draw() {
     for (const [ux, uy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) {
       const x0 = ux ? ctrl.x + ux * (ux > 0 ? a0 : R) : ctrl.x - aw / 2, y0 = uy ? ctrl.y + uy * (uy > 0 ? a0 : R) : ctrl.y - aw / 2;
       const w = ux ? R - a0 : aw, hh = uy ? R - a0 : aw;
-      const on = ctlJets.some(v => Math.round(-v.x) === ux && Math.round(-v.y) === uy && v.p > 0);
+      const ix = infMode && infInvert ? -1 : 1; // réglage inversé (infini) : c'est le bouton sous le doigt qui s'allume
+      const on = ctlJets.some(v => Math.round(-v.x * ix) === ux && Math.round(-v.y) === uy && v.p > 0);
       ctx.beginPath(); ctx.roundRect(x0, y0, w, hh, 10);
       ctx.fillStyle = on ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.35)'; ctx.fill(); ctx.stroke();
     }

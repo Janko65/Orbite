@@ -87,6 +87,9 @@ function infNamePick(star) {
 // réglage du débit de gaz (bouton « Réglages ») : plus de débit, vaisseau plus vif, mais plus de gaz consommé
 let infDebit = 1;
 try { infDebit = Math.max(0.5, Math.min(2, +localStorage.getItem('orbite-infini-debit') || 1)); } catch (e) {}
+// réglage « Inverser gauche / droite » : doigt à droite du cercle → le vaisseau part à droite (et non plus à gauche) ; le haut et le bas ne changent pas
+let infInvert = false;
+try { infInvert = localStorage.getItem('orbite-infini-inverse') === '1'; } catch (e) {}
 // poussée : le débit réglé (poussée et consommation). Virage : plus on insiste du même côté (gauche ou droite de l'écran), plus la
 // trajectoire s'oriente vite vers la direction voulue — la vitesse tourne, sans poussée ni gaz en plus (jusqu’à ~45°/s au bout d’1 s)
 let infTurnT = 0, infTurnS = 0, infTurnA = 0;
@@ -122,9 +125,18 @@ function infOpenCfg() {
     el('div', { style: 'font-size:13px;font-weight:700;text-align:center' }, 'Débit de gaz'), val, zone,
     el('div', { style: 'font-size:11px;line-height:1.35;color:rgba(255,255,255,.55);text-align:center' }, 'Plus de débit : le vaisseau est plus vif dans les virages, mais consomme plus de gaz.'),
     el('button', { style: 'min-height:36px;padding:0 8px;font-size:13px;width:100%', onclick: () => { infDebit = 1; save(); show(); } }, 'Reset'));
+  // inversion gauche / droite des poussées (interrupteur)
+  const knobI = el('span', { style: 'position:absolute;top:3px;width:24px;height:24px;border-radius:12px;background:#fff;transition:left .15s' });
+  const sw = el('span', { style: 'position:relative;flex:none;width:52px;height:30px;border-radius:15px;transition:background .15s' }, knobI);
+  const showI = () => { sw.style.background = infInvert ? '#30d158' : 'rgba(255,255,255,.2)'; knobI.style.left = infInvert ? '25px' : '3px'; };
+  const inv = el('div', { role: 'switch', style: 'background:#1c1c20;border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:12px;display:flex;align-items:center;gap:12px;cursor:pointer',
+    onclick: () => { infInvert = !infInvert; try { localStorage.setItem('orbite-infini-inverse', infInvert ? '1' : '0'); } catch (e) {} showI(); } },
+    el('div', { style: 'flex:1;display:flex;flex-direction:column;gap:3px' }, el('div', { style: 'font-size:13px;font-weight:700' }, 'Inverser gauche / droite'),
+      el('div', { style: 'font-size:11px;line-height:1.35;color:rgba(255,255,255,.55)' }, 'Doigt à droite du cercle : le vaisseau part à droite.')), sw);
   modal((box, close) => {
     box.style.width = 'min(100%,300px)';
-    box.append(el('h3', {}, 'Réglages du vaisseau'), card, el('button', { class: 'pri', onclick: close }, 'OK'));
+    box.append(el('h3', {}, 'Réglages du vaisseau'), card, inv, el('button', { class: 'pri', onclick: close }, 'OK'));
+    showI();
     show();
   });
 }
@@ -811,7 +823,7 @@ function infEndLines(ty) {
 // pages illustrées par des captures du mode (tuto-i1.jpg à tuto-i5.jpg, à côté des autres fichiers) ; une ou deux phrases courtes par page
 const INF_TUTO = [
   { t: 'Vers l’infini', img: 1, p: ['Monte le plus loin possible.', 'Chaque zone passée remplit ton réservoir.'] },
-  { t: 'Sans se poser', img: 2, p: ['Mêmes commandes, mais toucher un astre, c’est s’écraser.', '<b>Réglages</b> : le débit de gaz.'] },
+  { t: 'Sans se poser', img: 2, p: ['Mêmes commandes, mais toucher un astre, c’est s’écraser.', '<b>Réglages</b> : débit de gaz, inversion gauche / droite.'] },
   { t: 'Gamma', img: 3, p: ['Près d’une étoile, la jauge <b>Gamma</b> se remplit. Grains rouges : elle aspire.', 'Le bouton <b>Gamma</b> te propulse, sans gaz.'] },
   { t: 'Boucliers', img: 4, p: ['Jauge pleine près d’une étoile : un <b>bouclier</b>, jusqu’à trois.', 'Il coupe en deux l’astre percuté. À trois, une étoile éclate.'] },
   { t: 'Score', img: 5, p: ['Points = distance × vitesse. Frôler un astre rapporte un bonus.', 'Records : <b>distance</b> et <b>score</b>.'] },
