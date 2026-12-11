@@ -1044,6 +1044,7 @@ function infGhostTick() {
 }
 // humeurs du pilote : chaque émotion de la partie (frôlement, vitesse, surpuissance, choc…) est notée au moment où elle arrive ;
 // le fantôme du défi les revit au même moment, en émoticône à côté de son vaisseau (ou de sa flèche quand il est hors de la vue)
+const GH_FLAME_PAL = [[1, '80,150,255', 0.55], [0.72, '135,206,250', 0.75], [0.42, '225,245,255', 0.95]]; // flamme du fantôme : bleutée
 const GH_MOODS = ['😬', '😱', '🥵', '🫣', '😎', '🤠', '😤', '🤯', '😵', '🫨', '🥳', '😮‍💨', '😌', '😳']; // (ordre figé : les codes de défi gardent ces numéros)
 function infMood(m) {
   const g = infGhost; if (!g || g.t0 === null || ship.dead || state !== 'play') return;
@@ -1105,12 +1106,11 @@ function infGhostHud() {
   } else if (!out && dead && q.end < 5) {
     ctx.globalAlpha = Math.min(1, 5 - q.end); ctx.font = `${Math.round(20 + 8 * Math.min(1, q.end * 3))}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('☠️', sx, sy); ctx.globalAlpha = 1;
   }
-  const md = infGhostMood(q); // son émotion du moment : à côté de son vaisseau, ou de sa flèche quand il est hors de la vue
+  const md = out ? infGhostMood(q) : null; // son émotion du moment : seulement à côté de sa flèche, en haut ou en bas de l'écran (hors de la vue)
   if (md) {
     const pop = md.age < 0.18 ? 0.6 + 0.4 * md.age / 0.18 + 0.25 * Math.sin(md.age / 0.18 * Math.PI) : 1, fade = md.age > 1.4 ? Math.max(0, 1 - (md.age - 1.4) / 0.4) : 1;
     let mx, my;
-    if (!out) { mx = sx + 20; my = sy - 22; }
-    else if (upA) { mx = ex + 22; my = ey; }
+    if (upA) { mx = ex + 22; my = ey; }
     else { const right = ex < W - 80; mx = ex + (right ? -22 : 22); my = ey; } // (en bas, la distance est de l'autre côté)
     mx = Math.max(14, Math.min(W - 14, mx));
     ctx.globalAlpha = fade; ctx.font = `${Math.round(20 * pop)}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(md.em, mx, my); ctx.globalAlpha = 1;
@@ -1125,10 +1125,10 @@ function infGhostDraw(u) { // le fantôme : son vaisseau, translucide, dans un h
   ctx.fillStyle = g; ctx.beginPath(); ctx.arc(q.x, q.y, 28 * u, 0, Math.PI * 2); ctx.fill(); ctx.restore();
   if (q.end < 0 && q.f > 0) { // sa flamme, comme la nôtre (poussée, propulsion Gamma ou surpuissance), un peu translucide
     const kd = infDefi.k || shipKind, o = jetOrigin(-Math.cos(q.a), -Math.sin(q.a), kd, q.x, q.y, q.a), rot = q.a + Math.PI, j = 0.88 + 0.2 * Math.random();
-    ctx.save(); ctx.globalAlpha = 0.75;
-    if (q.f >= 20) infFlameDraw(o, rot, u * HULL_R * 15 * j, u * HULL_R * 2, INF_RAGE_PAL);
-    else if (q.f >= 10) infFlameDraw(o, rot, u * HULL_R * 7 * j, u * HULL_R * 1.1, INF_BOOST_PAL);
-    else { const f = q.f / 9, e = f * f * (3 - 2 * f); infFlameDraw(o, rot, u * HULL_R * 7 * e * j, u * HULL_R * 1.1 * (0.35 + 0.65 * e), INF_FLAME_PAL.map(([k, c, a], n) => [k, c, n ? a : a * (0.5 + 0.5 * e)])); }
+    ctx.save(); ctx.globalAlpha = 0.75; // (toujours bleutée, comme lui)
+    if (q.f >= 20) infFlameDraw(o, rot, u * HULL_R * 15 * j, u * HULL_R * 2, GH_FLAME_PAL);
+    else if (q.f >= 10) infFlameDraw(o, rot, u * HULL_R * 7 * j, u * HULL_R * 1.1, GH_FLAME_PAL);
+    else { const f = q.f / 9, e = f * f * (3 - 2 * f); infFlameDraw(o, rot, u * HULL_R * 7 * e * j, u * HULL_R * 1.1 * (0.35 + 0.65 * e), GH_FLAME_PAL.map(([k, c, a], n) => [k, c, n ? a : a * (0.5 + 0.5 * e)])); }
     ctx.restore();
   }
   drawShip(infDefi.k || shipKind, q.x, q.y, q.a, u, 2 * (1 - 0.45 * al)); // (drawShip : transparence 1 - dim / 2)

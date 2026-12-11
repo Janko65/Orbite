@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 366; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 367; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -721,7 +721,7 @@ const ringForm = p => { const f = RING_FORMS[p.ringForm] || RING_FORMS.classique
 const RING_SEG = 320, RING_DR = 0.08; // anneau = dessin en cases (rangées × segments), chaque case destructible
 // débris d'anneaux (niveaux et infini) : chaque case détruite devient RING_PX minuscules rochers, qui ne disparaissent jamais
 // (sauf avalés par une étoile) ; ils ne sont pas éclaircis par le réglage « Particules », et passent avant les autres au plafond
-const RING_PX = 6, RING_PX_SZ = 0.5, RING_DUST_MAX = 60000; // (grains deux fois plus petits qu'au début)
+const RING_PX = 6, RING_PX_SZ = 0.6, RING_DUST_MAX = 60000; // (grains un peu plus fins qu'au début)
 const ringPx = () => RING_PX;
 function ringCells(p) {
   const f = ringForm(p), rows = [];
