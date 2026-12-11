@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 364; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 366; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -721,7 +721,7 @@ const ringForm = p => { const f = RING_FORMS[p.ringForm] || RING_FORMS.classique
 const RING_SEG = 320, RING_DR = 0.08; // anneau = dessin en cases (rangées × segments), chaque case destructible
 // débris d'anneaux (niveaux et infini) : chaque case détruite devient RING_PX minuscules rochers, qui ne disparaissent jamais
 // (sauf avalés par une étoile) ; ils ne sont pas éclaircis par le réglage « Particules », et passent avant les autres au plafond
-const RING_PX = 6, RING_PX_SZ = 1, RING_DUST_MAX = 60000;
+const RING_PX = 6, RING_PX_SZ = 0.5, RING_DUST_MAX = 60000; // (grains deux fois plus petits qu'au début)
 const ringPx = () => RING_PX;
 function ringCells(p) {
   const f = ringForm(p), rows = [];
@@ -2365,16 +2365,16 @@ function shipPoint(dx, dy) {
   const px = dx * unit, py = dy * unit + off;
   return { x: ship.x + px * -ny - py * nx, y: ship.y + px * nx - py * ny };
 }
-function jetOrigin(ex, ey) {
-  const k = measureShip(shipKind), unit = Math.max(1, 1.15 / scale), off = HULL_R - 8.6 * unit;
-  const nx = Math.cos(ship.ang), ny = Math.sin(ship.ang); // nez ; droite du vaisseau = (-ny, nx)
+function jetOrigin(ex, ey, kind = shipKind, sx = ship.x, sy = ship.y, sa = ship.ang) { // (aussi pour le fantôme du défi : son vaisseau, sa place)
+  const k = measureShip(kind), unit = Math.max(1, 1.15 / scale), off = HULL_R - 8.6 * unit;
+  const nx = Math.cos(sa), ny = Math.sin(sa); // nez ; droite du vaisseau = (-ny, nx)
   const lx = ex * -ny + ey * nx, ly = -(ex * nx + ey * ny), gy = (k.t + k.b) / 2; // visuel : comme si G était au centre du dessin
   const hw = 0.7 * (k.r - k.l) / 2; // largeur du corps (sans le bout des ailerons)
   let tt = Infinity;
   if (lx > 1e-6) tt = Math.min(tt, hw / lx); else if (lx < -1e-6) tt = Math.min(tt, -hw / lx);
   if (ly > 1e-6) tt = Math.min(tt, (k.b - gy) / ly); else if (ly < -1e-6) tt = Math.min(tt, (k.t - gy) / ly);
   const px = lx * tt * unit, py = (gy + ly * tt) * unit + off; // repère local tourné (−y = nez)
-  return { x: ship.x + px * -ny - py * nx, y: ship.y + px * nx - py * ny };
+  return { x: sx + px * -ny - py * nx, y: sy + px * nx - py * ny }; /* (jetOrigin) */
 }
 // choix du vaisseau (depuis l'accueil, en touchant le vaisseau)
 function openGfx() { // réglages graphiques : chaque joueur règle selon son appareil (par défaut : la qualité actuelle)
@@ -2639,7 +2639,7 @@ function tick() {
   // traversée d'anneaux : des poussières s'en échappent (sans effet sur le vaisseau)
   for (const b of B) {
     const p = visP(b.i);
-    if (hasRings(p) && !(L._dyn && L._dyn.ringFree && L._dyn.ringFree[b.i]) && inRings(p, b.x, b.y, ship.x, ship.y)) breakRings(p, b.i, b.x, b.y);
+    if (hasRings(p) && !(L._dyn && L._dyn.ringFree && L._dyn.ringFree[b.i]) && inRings(p, b.x, b.y, ship.x, ship.y)) { breakRings(p, b.i, b.x, b.y); if (infMode) infMood('🫨'); } // (défi : le pilote traverse un anneau)
   }
   shipWear(DT); shipOnGround = landed; assistTick(landed);
   { // « Se poser sur… » alors qu'on y est déjà posé : l'objectif est validé sans avoir à redécoller
@@ -2999,9 +2999,14 @@ function dentCore(i, cx, cy, R, rv, dt) {
   for (let k = 0; k < PROF_N; k++) if (w[k]) { const r0 = rc * c[k], r1 = Math.min(rc * 1.35, Math.sqrt(r0 * r0 + lost * w[k] / sw)); c[k] = r1 / rc; if (h[k] < r1) h[k] = r1; } // le bourrelet repousse la croûte
   const o = c.slice(); for (let k = 0; k < PROF_N; k++) if (!hitK.has(k)) c[k] = (o[(k + PROF_N - 1) % PROF_N] + 2 * o[k] + o[(k + 1) % PROF_N]) / 4; // sans arête vive
 }
+// chocs de l'image en cours : la poussière (anneaux compris) proche d'un impact est soufflée, une fois, dans la mise à jour des grains
+let impactPush = [];
 function dig(i, ang, depth, hw, ivx, ivy, power) {
   if (!movable(i) || depth <= 0.05) return 0;
   const D = dynBody(i), h = D.h[i], p = L.planets[i], rc = D.rc[i];
+  { const b0 = bodyNow(i), ix = b0.x + Math.cos(ang) * p.r, iy = b0.y + Math.sin(ang) * p.r, pw = Math.max(0, power || 0);
+    if (hasRings(visP(i)) && !(D.ringFree && D.ringFree[i])) ringRelease(i, ix, iy, Math.min(30, 4 + pw * 0.04)); // astre percuté : ses anneaux décoratifs se défont en poussière, qui vit ensuite sous la gravité
+    if (impactPush.length < 24) impactPush.push({ x: ix, y: iy, R: Math.max(25, hw * 3 + pw * 0.08), f: Math.min(120, 10 + pw * 0.15) }); }
   const kc = ((ang / (2 * Math.PI)) * PROF_N + PROF_N) % PROF_N, hs = Math.max(0.5, hw / Math.max(1, p.r) * PROF_N / (2 * Math.PI));
   const cut = [];
   for (let dk = -Math.ceil(hs); dk <= Math.ceil(hs); dk++) {
@@ -5374,6 +5379,7 @@ function draw() {
     ctx.restore();
   }
   if (infMode) infDrawDust();
+  if (infMode && infDefi && !homeTrHide()) infGhostDraw(Math.max(1, 1.15 / scale)); // le fantôme continue sa route, même après notre mort
   if (!ship.dead && !homeTrHide()) { const u = Math.max(1, 1.15 / scale) * (ship.suck && B[ship.suck.s] ? 0.25 + 0.75 * Math.max(0, Math.min(1, (ship.suck.rho - B[ship.suck.s].r) / Math.max(1, ship.suck.rho0 - B[ship.suck.s].r))) : 1); if (infMode) infDrawWorld(u); drawRocket(ship.x, ship.y, ship.ang, u, infMode ? 0 : shipDarkness(B, ship.x, ship.y)); if (ship.wear > 0) drawShipWear(ship.x, ship.y, ship.ang, u, ship.wear); }
   ctx.restore();
   if (infMode) infWarpDraw(); // onde de choc du vaisseau (mode infini)
@@ -5381,7 +5387,7 @@ function draw() {
 
   // fin de partie : l'interface s'efface en fondu (le jeu continue de tourner), la question arrive au bout de 3 s
   const hudA = (state === 'play' ? 1 : Math.max(0, 1 - stateT / 0.6)) * (homeTr && homeTr.ph === 'zoom' ? homeTrHud() : 1); // (l'interface arrive en fondu à la fin du passage depuis l'accueil)
-  if (hudA <= 0) { drawEndPanel(); return; }
+  if (hudA <= 0) { if (infMode && infDefi) infGhostHud(); drawEndPanel(); return; } // (défi : le fantôme et ses repères continuent après notre mort)
   let mainCtx = null;
   if (hudA < 1) {
     if (hudCv.width !== cv.width || hudCv.height !== cv.height) { hudCv.width = cv.width; hudCv.height = cv.height; }
@@ -5783,11 +5789,13 @@ function frame(now) {
   if (starsHere && screen === 'game') auraEmit(fdt);
   const holes = B ? B.filter(b => b.bh && !b.gone) : []; // rien ne reste visible dans un trou noir
   if (hitList) for (const b of hitList) { let m = b.r; if (b.h) for (const v of b.h) if (v > m) m = v; b._rm = m; } /* rayon maximal de chaque obstacle : un grain loin de lui n'a pas à calculer sa surface */
-  beltRotFix = performance.now() / 1000 * 0.02; grainF++;
+  beltRotFix = performance.now() / 1000 * 0.02; grainF++; const ipush = impactPush; impactPush = [];
   for (const q of particles) {
     if (q.nq === undefined) { q.nq = 1; const pa = q.ring ? 1 : infMode ? GFX.pa * infPaK() : GFX.pa; /* (les débris d’anneaux sont toujours complets, partout) */ if (pa < 1 && q.wait === undefined) { if (Math.random() > pa) { q.life = 0; q.dead = true; continue; } q.fw = 1 / pa; } } // (« Vers l'infini » : bien moins de particules, encore moins à grande vitesse) // réglage « Particules » : une part des nouvelles est écartée dès leur naissance (l'épave du vaisseau est toujours complète)
     if (holes.length && holes.some(h => (q.x - h.x) ** 2 + (q.y - h.y) ** 2 < h.r * h.r * 1.1)) { q.life = 0; q.dead = true; continue; }
+    for (const ip of ipush) { const dx = q.x - ip.x, dy = q.y - ip.y, d2 = dx * dx + dy * dy; if (d2 < ip.R * ip.R) { const d = Math.sqrt(d2) || 1, f = ip.f * (1 - d / ip.R) * (0.6 + 0.8 * Math.random()); q.vx += dx / d * f; q.vy += dy / d * f; q.sl = undefined; q.rt = 0; } } // choc tout proche : soufflé (et son repos recommence)
     if (q.sl !== undefined) { // grain endormi sur un astre : il le suit ; tout est recalculé une image sur 8 (cratère creusé dessous, astre qui bouge autrement…)
+      if (q.ring && (q.rt = (q.rt || 0) + fdt) > 2.5) { q.life = q.max = 1.5; q.sl = undefined; } // poussière d'anneau posée depuis 2,5 s : elle s'efface en 1,5 s (moins de grains au fil du temps)
       const b = B && B[q.sl];
       if (b && !b.gone && ((grainF + (q.sid ?? (q.sid = Math.random() * 8 | 0))) & 7)) { q.vx = b.vx; q.vy = b.vy; q.x += b.vx * fdt; q.y += b.vy * fdt; if (q.magma !== undefined && q.magma < 1) { q.magma = Math.min(1, q.magma + fdt / 7); q.rgb = magmaRGB(q.magma); } continue; }
       q.sl = undefined;
