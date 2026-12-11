@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 337; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 339; // à garder égal au numéro de CACHE dans sw.js
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
@@ -701,7 +701,11 @@ const hasRings = p => p.ring !== false && (!!p.ring || p.type === 'saturne'); //
 const ringColor = p => typeof p.ring === 'string' ? p.ring : '#d6c496';
 const ringForm = p => { const f = RING_FORMS[p.ringForm] || RING_FORMS.classique; return p.ringTilt === undefined && p.ringFlat === undefined ? f : { ...f, tilt: p.ringTilt !== undefined ? p.ringTilt * Math.PI / 180 : f.tilt, flat: p.ringFlat ?? f.flat }; }; // ringFlat : aplatissement (ovale) des anneaux, tiré au hasard dans « Vers l'infini » // ringTilt : rotation des anneaux autour de l'astre (degrés)
 // découpage en cellules (rayon × angle) : le vaisseau détruit les cellules qu'il traverse
-const RING_SEG = 160, RING_DR = 0.08;
+const RING_SEG = 320, RING_DR = 0.08; // anneau = dessin en cases (rangées × segments), chaque case destructible
+// débris d'anneaux (niveaux et infini) : chaque case détruite devient RING_PX minuscules rochers, qui ne disparaissent jamais
+// (sauf avalés par une étoile) ; ils ne sont pas éclaircis par le réglage « Particules », et passent avant les autres au plafond
+const RING_PX = 2, RING_PX_SZ = 1, RING_DUST_MAX = 20000;
+const ringPx = () => RING_PX;
 function ringCells(p) {
   const f = ringForm(p), rows = [];
   for (const [k, al, a, b] of f.bands) for (let r = a; r < b - 1e-6; r += RING_DR) rows.push({ k, al, a: r, b: Math.min(b, r + RING_DR) });
@@ -740,7 +744,7 @@ function inRings(p, x, y, px, py) {
 // passage du vaisseau : détruit les cellules sous lui et projette des pixels de poussière
 function breakRings(p, i, x, y, cut = null) {
   // cut : corps qui traverse les anneaux {x, y, vx, vy, r} (un astre détachable) ; par défaut le vaisseau
-  const C = cut || { x: ship.x, y: ship.y, vx: ship.vx, vy: ship.vy, r: SHIP_R * 1.1 }, per = cut ? 1 : 3;
+  const C = cut || { x: ship.x, y: ship.y, vx: ship.vx, vy: ship.vy, r: SHIP_R * 1.1 }, per = (cut ? 1 : 2) * ringPx();
   const f = ringForm(p), rows = ringCells(p), loc = ringLocal(p, x, y, C.x, C.y), da = Math.PI * 2 / RING_SEG;
   const holes = ringHoles[i] || (ringHoles[i] = new Set()), reach = C.r, rgbBase = ringColor(p);
   const c = Math.cos(f.tilt), sn = Math.sin(f.tilt);
@@ -760,8 +764,8 @@ function breakRings(p, i, x, y, cut = null) {
       const ddx = wx - C.x, ddy = wy - C.y, dd = hyp(ddx, ddy) || 1;
       for (let n = 0; n < per; n++) {
         const k = 0.6 + Math.random() * 0.4, out = 15 + Math.random() * 40, an = Math.random() * Math.PI * 2, j = Math.random() * 12;
-        particles.push({ x: wx, y: wy, vx: C.vx * k + ddx / dd * out + Math.cos(an) * j, vy: C.vy * k + ddy / dd * out + Math.sin(an) * j,
-          life: 6 + Math.random() * 6, max: 1, rgb, sz: 0.7, grav: true });
+        particles.push({ x: wx + (Math.random() - 0.5) * 2, y: wy + (Math.random() - 0.5) * 2, vx: C.vx * k + ddx / dd * out + Math.cos(an) * j, vy: C.vy * k + ddy / dd * out + Math.sin(an) * j,
+          life: Infinity, max: 1, rgb, sz: RING_PX_SZ, grav: true, slide: true, ring: true });
       }
     }
   });
@@ -3120,7 +3124,7 @@ function stepDyn(dt) {
   collideBodies(wt + dt, dt); lavaFill(wt + dt, dt);
   { const Bt = snapshot(L, wt + dt); beltSweep(Bt); tidalStrip(dt, Bt);
     for (const o of Bt) if (!o.gone && !o.star && hasRings(visP(o.i)) && heatOf(o.i) > 0 && !(D.ringFree || {})[o.i]) { const hd = D.heat[o.i]; ringRelease(o.i, o.x + (hd.lx || 0), o.y + (hd.ly || 0), 35); }
-    ringReleaseStep(); }
+    ringReleaseStep(); ringClash(Bt); }
   { // anneaux : un astre libre qui les traverse (ou dont les anneaux balaient un autre astre) les creuse
     const Bt = snapshot(L, wt + dt);
     for (const h of Bt) {
@@ -3810,12 +3814,54 @@ function ringReleaseStep() {
         const a = (sg + 0.5) * da, lx0 = r0 * Math.cos(a), ly0 = r0 * Math.sin(a) * f.flat, wx = b.x + lx0 * c - ly0 * sn, wy = b.y + lx0 * sn + ly0 * c, dd = hyp(wx - fx, wy - fy);
         if (dd > R) { left++; continue; }
         holes.add(id);
-        const aj = (sg + Math.random()) * da, rr = r0 + (Math.random() - 0.5) * RING_DR * p.r, lx = rr * Math.cos(aj), ly = rr * Math.sin(aj) * f.flat, vlx = -Math.sin(aj) * v, vly = Math.cos(aj) * v * f.flat;
-        const kx = wx - fx, ky = wy - fy, kl = hyp(kx, ky) || 1, kv = e.kick * Math.max(0, 1 - dd / (out * 1.2)) * (0.5 + Math.random()); // près du choc : soufflé vers l'extérieur
-        particles.push({ x: b.x + lx * c - ly * sn, y: b.y + lx * sn + ly * c, vx: b.vx + vlx * c - vly * sn + kx / kl * kv, vy: b.vy + vlx * sn + vly * c + ky / kl * kv, life: Infinity, max: 1, rgb, sz: 0.8, grav: true, slide: true });
+        const kx = wx - fx, ky = wy - fy, kl = hyp(kx, ky) || 1;
+        for (let n = 0, N = ringPx(); n < N; n++) { // (plusieurs pixels par case en infini, chacun à sa place dans la case)
+          const aj = (sg + Math.random()) * da, rr = r0 + (Math.random() - 0.5) * RING_DR * p.r, lx = rr * Math.cos(aj), ly = rr * Math.sin(aj) * f.flat, vlx = -Math.sin(aj) * v, vly = Math.cos(aj) * v * f.flat;
+          const kv = e.kick * Math.max(0, 1 - dd / (out * 1.2)) * (0.5 + Math.random()); // près du choc : soufflé vers l'extérieur
+          particles.push({ x: b.x + lx * c - ly * sn, y: b.y + lx * sn + ly * c, vx: b.vx + vlx * c - vly * sn + kx / kl * kv, vy: b.vy + vlx * sn + vly * c + ky / kl * kv, life: Infinity, max: 1, rgb, sz: RING_PX_SZ, grav: true, slide: true, ring: true });
+        }
       }
     });
     if (!left) { delete D.ringRel[k]; (D.ringFree = D.ringFree || {})[i] = true; }
+  }
+}
+// deux anneaux qui se croisent (dessin à plat) alors qu'au moins un de leurs astres est instable (décroché) : ils se détruisent
+// mutuellement, case par case, là où ils se recouvrent ; chaque case détruite part en minuscules rochers sur son orbite
+function ringDustCell(i, p, b, f, rows, ri, sg, m, scat) {
+  const row = rows[ri], da = Math.PI * 2 / RING_SEG, c = Math.cos(f.tilt), sn = Math.sin(f.tilt), r0 = (row.a + row.b) / 2 * p.r, v = m ? Math.sqrt(m / r0) : 0;
+  const dim = 0.4 + 0.5 * (row.al ?? 1), rgb = shade(ringColor(p), row.k).slice(4, -1).split(',').map(x => Math.round(+x * dim)).join(',');
+  for (let n = 0; n < RING_PX; n++) {
+    const a = (sg + Math.random()) * da, rr = r0 + (Math.random() - 0.5) * RING_DR * p.r, lx = rr * Math.cos(a), ly = rr * Math.sin(a) * f.flat, vlx = -Math.sin(a) * v, vly = Math.cos(a) * v * f.flat, an = Math.random() * Math.PI * 2, j = Math.random() * scat;
+    particles.push({ x: b.x + lx * c - ly * sn, y: b.y + lx * sn + ly * c, vx: b.vx + vlx * c - vly * sn + Math.cos(an) * j, vy: b.vy + vlx * sn + vly * c + Math.sin(an) * j, life: Infinity, max: 1, rgb, sz: RING_PX_SZ, grav: true, slide: true, ring: true });
+  }
+}
+function ringClash(Bt) {
+  const D = L._dyn; if (!D) return;
+  const ringed = Bt.filter(o => !o.gone && !o.star && hasRings(visP(o.i)) && !(D.ringFree || {})[o.i]);
+  for (let u = 0; u < ringed.length; u++) for (let w = u + 1; w < ringed.length; w++) {
+    const A = ringed[u], Bb = ringed[w]; if (!D.st[A.i] && !D.st[Bb.i]) continue; // au moins un astre instable
+    const pA = visP(A.i), pB = visP(Bb.i), fA = ringForm(pA), fB = ringForm(pB);
+    const outA = Math.max(...fA.bands.map(bd => bd[3])) * pA.r, outB = Math.max(...fB.bands.map(bd => bd[3])) * pB.r;
+    if (hyp(A.x - Bb.x, A.y - Bb.y) > outA + outB) continue;
+    const rA = ringCells(pA), rB = ringCells(pB), hA = ringHoles[A.i] || (ringHoles[A.i] = new Set()), hB = ringHoles[Bb.i] || (ringHoles[Bb.i] = new Set());
+    const mA = D.gone[A.i] ? 0 : D.m[A.i] ?? bodyMass(pA), mB = D.gone[Bb.i] ? 0 : D.m[Bb.i] ?? bodyMass(pB), da = Math.PI * 2 / RING_SEG;
+    const cellOf = (p, f, rows, x, y, px, py) => { // case de l'anneau (p en x, y) sous le point (px, py), ou -1
+      const loc = ringLocal(p, x, y, px, py), d = loc.d / p.r, ri = rows.findIndex(r => d >= r.a && d < r.b); if (ri < 0) return -1;
+      return ri * RING_SEG + ((Math.floor((((loc.a % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) / da)) % RING_SEG);
+    };
+    const c = Math.cos(fA.tilt), sn = Math.sin(fA.tilt);
+    rA.forEach((row, ri) => {
+      const rr = (row.a + row.b) / 2 * pA.r;
+      for (let sg = 0; sg < RING_SEG; sg++) {
+        const id = ri * RING_SEG + sg; if (hA.has(id)) continue;
+        const a = (sg + 0.5) * da, lx = rr * Math.cos(a), ly = rr * Math.sin(a) * fA.flat, wx = A.x + lx * c - ly * sn, wy = A.y + lx * sn + ly * c;
+        if (hyp(wx - Bb.x, wy - Bb.y) > outB + 2) continue;
+        const idB = cellOf(pB, fB, rB, Bb.x, Bb.y, wx, wy); if (idB < 0 || hB.has(idB)) continue;
+        hA.add(id); hB.add(idB); // les deux cases se brisent l'une contre l'autre
+        ringDustCell(A.i, pA, A, fA, rA, ri, sg, mA, 12);
+        ringDustCell(Bb.i, pB, Bb, fB, rB, Math.floor(idB / RING_SEG), idB % RING_SEG, mB, 12);
+      }
+    });
   }
 }
 function freeRings(i) {
@@ -3825,8 +3871,10 @@ function freeRings(i) {
     const r0 = (row.a + row.b) / 2 * p.r, v = Math.sqrt(m / r0), dim = 0.3 + 0.45 * (row.al ?? 1), rgb = shade(base, row.k).slice(4, -1).split(',').map(c => Math.round(+c * dim)).join(','); // teinte de l'anneau telle qu'on la voyait (translucide), pas plus lumineuse
     for (let sg = 0; sg < RING_SEG; sg++) { // un pixel par case de l'anneau : la densité ne change pas quand il se désagrège
       if (holes.has(ri * RING_SEG + sg)) continue;
-      const a = (sg + Math.random()) * da, rr = r0 + (Math.random() - 0.5) * RING_DR * p.r, lx = rr * Math.cos(a), ly = rr * Math.sin(a) * f.flat, vlx = -Math.sin(a) * v, vly = Math.cos(a) * v * f.flat;
-      particles.push({ x: b.x + lx * c - ly * sn, y: b.y + lx * sn + ly * c, vx: b.vx + vlx * c - vly * sn, vy: b.vy + vlx * sn + vly * c, life: Infinity, max: 1, rgb, sz: 0.6, grav: true, slide: true });
+      for (let n = 0, N = ringPx(); n < N; n++) {
+        const a = (sg + Math.random()) * da, rr = r0 + (Math.random() - 0.5) * RING_DR * p.r, lx = rr * Math.cos(a), ly = rr * Math.sin(a) * f.flat, vlx = -Math.sin(a) * v, vly = Math.cos(a) * v * f.flat;
+        particles.push({ x: b.x + lx * c - ly * sn, y: b.y + lx * sn + ly * c, vx: b.vx + vlx * c - vly * sn, vy: b.vy + vlx * sn + vly * c, life: Infinity, max: 1, rgb, sz: RING_PX_SZ, grav: true, slide: true, ring: true });
+      }
     }
   });
   (D.ringFree = D.ringFree || {})[i] = true;
@@ -4296,13 +4344,10 @@ function splitPlanet(i, j, A, Bj) {
     textures[n] = paintBody(np, np.r * scale * dpr, lvl * 97 + n * 13 + 7); bodyRGB[n] = bodyColor(i);
     if (f.a > bestA) { bestA = f.a; best = n; }
   }
-  if (hasRings(p)) { // ses anneaux se défont en poussière
-    const f = ringForm(p), c = Math.cos(f.tilt), sn = Math.sin(f.tilt), rgb = ringColor(p).match(/\w\w/g).map(x => parseInt(x, 16)).join(',');
-    for (let n = 0; n < 400; n++) {
-      const bd = f.bands[Math.floor(Math.random() * f.bands.length)], rr = (bd[2] + Math.random() * (bd[3] - bd[2])) * p.r, a = Math.random() * Math.PI * 2;
-      const lx = rr * Math.cos(a), ly = rr * Math.sin(a) * f.flat, x = A.x + lx * c - ly * sn, y = A.y + lx * sn + ly * c, v = 5 + Math.random() * 20, va = Math.random() * Math.PI * 2;
-      particles.push({ x, y, vx: st0.vx + Math.cos(va) * v, vy: st0.vy + Math.sin(va) * v, life: Infinity, max: 1, rgb, sz: 0.8, grav: true, slide: true });
-    }
+  if (hasRings(p) && !(D.ringFree || {})[i]) { // ses anneaux se défont en poussière : chaque case encore là part en minuscules rochers
+    const f = ringForm(p), rows = ringCells(p), holes = ringHoles[i] || new Set(), m = bodyMass(p), Bo = { x: A.x, y: A.y, vx: st0.vx, vy: st0.vy };
+    rows.forEach((row, ri) => { for (let sg = 0; sg < RING_SEG; sg++) if (!holes.has(ri * RING_SEG + sg)) ringDustCell(i, p, Bo, f, rows, ri, sg, m, 15); });
+    (D.ringFree = D.ringFree || {})[i] = true;
   }
   freeChildren(i); releaseBelt(i, st0);
   D.gone[i] = true; D.alias[i] = best; delete D.st[i];
@@ -5544,7 +5589,7 @@ function frame(now) {
   if (starsHere && screen === 'game') auraEmit(fdt);
   const holes = B ? B.filter(b => b.bh && !b.gone) : []; // rien ne reste visible dans un trou noir
   for (const q of particles) {
-    if (q.nq === undefined) { q.nq = 1; const pa = infMode ? GFX.pa * infPaK() : GFX.pa; if (pa < 1 && q.wait === undefined) { if (Math.random() > pa) { q.life = 0; q.dead = true; continue; } q.fw = 1 / pa; } } // (« Vers l'infini » : bien moins de particules, encore moins à grande vitesse) // réglage « Particules » : une part des nouvelles est écartée dès leur naissance (l'épave du vaisseau est toujours complète)
+    if (q.nq === undefined) { q.nq = 1; const pa = q.ring ? 1 : infMode ? GFX.pa * infPaK() : GFX.pa; if (pa < 1 && q.wait === undefined) { if (Math.random() > pa) { q.life = 0; q.dead = true; continue; } q.fw = 1 / pa; } } // (« Vers l'infini » : bien moins de particules, encore moins à grande vitesse) // réglage « Particules » : une part des nouvelles est écartée dès leur naissance (l'épave du vaisseau est toujours complète)
     if (holes.length && holes.some(h => (q.x - h.x) ** 2 + (q.y - h.y) ** 2 < h.r * h.r * 1.1)) { q.life = 0; q.dead = true; continue; }
     if (q.wait > 0) { q.wait -= fdt; continue; } // pixel encore accroché à l'épave : il part quand l'onde de choc l'atteint
     if (!q.grav && !q.rgb && B && screen === 'game') { // gaz du réacteur : il s'écrase sur l'astre et file le long de sa surface (décollage, atterrissage)
@@ -5615,7 +5660,11 @@ function frame(now) {
   }
   particles = particles.filter(q => q.life > 0 && (!q.slide || (q.x > -2000 && q.x < WORLD_W + 2000 && q.y > -2000 && q.y < worldH(L) + 2000))); // l'épave partie très loin est oubliée
   tideCount = 0; seamCount = 0; dustCount = 0; for (const q of particles) { if (q.tide !== undefined) tideCount++; if (q.seam) seamCount++; else if (q.mdust !== undefined) dustCount++; }
-  if (particles.length > 16000) particles = particles.slice(particles.length - 16000); // plafond (les plus anciens partent)
+  if (particles.length > 16000 + RING_DUST_MAX) { // plafond : les débris d'anneaux gardent jusqu'à RING_DUST_MAX places, les autres 16000 (les plus anciens partent)
+    let nr = 0; for (const q of particles) if (q.ring) nr++;
+    const dropR = Math.max(0, nr - RING_DUST_MAX), dropO = Math.max(0, particles.length - nr - 16000); let r = 0, o = 0;
+    particles = particles.filter(q => q.ring ? r++ >= dropR : o++ >= dropO);
+  }
   if (infMode) infDrawInterp(); else draw();
 }
 
