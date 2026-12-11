@@ -52,6 +52,8 @@ function infHomePlanet() {
 function infStart(defi = null) {
   homeBg = false; touches.clear(); keys.clear(); cancelJobs();
   infDefi = defi; infShareCode = null; infLens = {};
+  if (defi && defi.cfg) { if (!infOwnCfg) infOwnCfg = { db: infDebit, inv: infInvert }; infDebit = defi.cfg.db; infInvert = !!defi.cfg.inv; } // défi : réglages de son auteur
+  else infCfgRestore();
   const seed0 = defi ? defi.seed : 1 + Math.floor(Math.random() * 2e9); infSeedBase = seed0;
   let Lx;
   for (let tries = 0; tries < 30; tries++) { // la planète de départ doit voir une étoile (lumière du décor)
@@ -75,7 +77,7 @@ function infStart(defi = null) {
   infGraze = new Map(); infNoGraze = new Set(); infGrazeT = -1e9; infTrail = []; infAspire = -1; infChargeDone = false; infWarp = null; infFlameK = 0; infThNow = null;
   screen = 'game';
 }
-function infQuit() { infDefi = null; infShareCode = null; if (renderK !== 1) { renderK = 1; infMode = false; resize(); } SHIP_GK = 1; SHIP_GK_SKIP = -1; SHIP_GK_STAR = 0; SHIP_GK_BODY = null; touches.clear(); keys.clear(); cancelJobs(); infMode = false; screen = 'home'; }
+function infQuit() { infDefi = null; infShareCode = null; infCfgRestore(); if (renderK !== 1) { renderK = 1; infMode = false; resize(); } SHIP_GK = 1; SHIP_GK_SKIP = -1; SHIP_GK_STAR = 0; SHIP_GK_BODY = null; touches.clear(); keys.clear(); cancelJobs(); infMode = false; screen = 'home'; }
 const infDist = () => Math.max(0, Math.round(infStartY - infTopY));
 const infFmt = n => Math.round(n).toLocaleString('fr-FR');
 const infMult = () => Math.min(10, 1 + Math.floor(hyp(ship.vx, ship.vy) / 100));
@@ -129,25 +131,27 @@ function infOpenCfg() {
   const track = el('div', { style: `position:relative;width:14px;height:${TH}px;border-radius:7px;background:rgba(255,255,255,.12)` }, fill, knob);
   const val = el('div', { style: 'font-size:15px;font-weight:700;min-height:18px' });
   const show = () => { const v = (infDebit - 0.5) / 1.5; fill.style.height = v * 100 + '%'; knob.style.bottom = `calc(${v * 100}% - 15px)`; val.textContent = Math.round(infDebit * 100) + ' %'; };
-  const set = y => { const r = track.getBoundingClientRect(), v = Math.max(0, Math.min(1, 1 - (y - r.top) / r.height)); infDebit = Math.round((0.5 + v * 1.5) * 20) / 20; save(); show(); };
+  const lock = !!infDefi; // défi : les réglages sont ceux de l'auteur du défi (affichés, non modifiables)
+  const set = y => { if (lock) return; const r = track.getBoundingClientRect(), v = Math.max(0, Math.min(1, 1 - (y - r.top) / r.height)); infDebit = Math.round((0.5 + v * 1.5) * 20) / 20; save(); show(); };
   const zone = el('div', { style: 'padding:15px 20px;touch-action:none;cursor:pointer;display:flex;justify-content:center' }, track);
   zone.addEventListener('pointerdown', e => { e.preventDefault(); zone.setPointerCapture(e.pointerId); set(e.clientY); });
   zone.addEventListener('pointermove', e => { if (zone.hasPointerCapture(e.pointerId)) set(e.clientY); });
   const card = el('div', { style: 'background:#1c1c20;border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:12px 10px;display:flex;flex-direction:column;align-items:center;gap:10px' },
     el('div', { style: 'font-size:13px;font-weight:700;text-align:center' }, 'Débit de gaz'), val, zone,
     el('div', { style: 'font-size:11px;line-height:1.35;color:rgba(255,255,255,.55);text-align:center' }, 'Plus de débit : le vaisseau est plus vif dans les virages, mais consomme plus de gaz.'),
-    el('button', { style: 'min-height:36px;padding:0 8px;font-size:13px;width:100%', onclick: () => { infDebit = 1; save(); show(); } }, 'Reset'));
+    el('button', { style: 'min-height:36px;padding:0 8px;font-size:13px;width:100%', onclick: () => { if (lock) return; infDebit = 1; save(); show(); } }, 'Reset'));
   // inversion gauche / droite des poussées (interrupteur)
   const knobI = el('span', { style: 'position:absolute;top:3px;width:24px;height:24px;border-radius:12px;background:#fff;transition:left .15s' });
   const sw = el('span', { style: 'position:relative;flex:none;width:52px;height:30px;border-radius:15px;transition:background .15s' }, knobI);
   const showI = () => { sw.style.background = infInvert ? '#30d158' : 'rgba(255,255,255,.2)'; knobI.style.left = infInvert ? '25px' : '3px'; };
   const inv = el('div', { role: 'switch', style: 'background:#1c1c20;border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:12px;display:flex;align-items:center;gap:12px;cursor:pointer',
-    onclick: () => { infInvert = !infInvert; try { localStorage.setItem('orbite-infini-inverse', infInvert ? '1' : '0'); } catch (e) {} showI(); } },
+    onclick: () => { if (lock) return; infInvert = !infInvert; try { localStorage.setItem('orbite-infini-inverse', infInvert ? '1' : '0'); } catch (e) {} showI(); } },
     el('div', { style: 'flex:1;display:flex;flex-direction:column;gap:3px' }, el('div', { style: 'font-size:13px;font-weight:700' }, 'Inverser gauche / droite'),
       el('div', { style: 'font-size:11px;line-height:1.35;color:rgba(255,255,255,.55)' }, 'Doigt à droite du cercle : le vaisseau part à droite.')), sw);
   modal((box, close) => {
     box.style.width = 'min(100%,300px)';
-    box.append(el('h3', {}, 'Réglages du vaisseau'), card, inv, el('button', { class: 'pri', onclick: close }, 'OK'));
+    box.append(el('h3', {}, 'Réglages du vaisseau'), ...(lock ? [el('div', { style: 'font-size:12px;line-height:1.4;color:#87cefa;text-align:center' }, 'Défi : ce sont les réglages de son auteur, pour une course à armes égales.')] : []), card, inv, el('button', { class: 'pri', onclick: close }, 'OK'));
+    if (lock) { card.style.opacity = inv.style.opacity = '0.6'; }
     showI();
     show();
   });
@@ -718,8 +722,8 @@ function infLost() {
   if (infRecD) infBest.m = dist;
   if (infRecS) infBest.s = sc;
   if (infRecD || infRecS) try { localStorage.setItem('orbite-infini-record', JSON.stringify(infBest)); } catch (e) {}
-  infShareCode = null; const dd = infDist(), ss = Math.round(infScore);
-  infDefiPack().then(c => { infShareCode = c; try { localStorage.setItem('orbite-defi-derniere', JSON.stringify({ c, d: dd, sc: ss })); } catch (e) {} }).catch(() => {}); // (gardé : « Défis » sur l'accueil) // le lien du défi est prêt avant qu'on touche « Défier »
+  infShareCode = null; const dd = infDist(), ss = Math.round(infScore), zz = infZone;
+  infDefiPack().then(c => { infShareCode = c; try { localStorage.setItem('orbite-defi-derniere', JSON.stringify({ c, d: dd, sc: ss, zn: zz })); } catch (e) {} }).catch(() => {}); // (gardé : « Défis » sur l'accueil) // le lien du défi est prêt avant qu'on touche « Défier »
 }
 
 // quelques grains fins arrachés autour de chaque étoile, à deux endroits opposés (qui tournent lentement) : ils glissent en spirale dans la
@@ -910,7 +914,7 @@ function infEndLines(ty) {
   ctx.font = `600 13px ${FONT}`; ctx.fillStyle = '#ffd60a';
   const rd = infRecD ? 'Nouveau record de distance' : `Record ${infFmt(infBest.m)} m`, rs = infRecS ? 'nouveau record de score !' : `${infFmt(infBest.s)} pts`;
   ctx.fillText(`${rd} · ${rs}`, W / 2, ty + 58, W - 30);
-  if (infDefi) { const dd = infDist() - infDefi.d; ctx.font = `700 15px ${FONT}`; ctx.fillStyle = dd > 0 ? '#30d158' : '#ff6b5a'; ctx.fillText(dd > 0 ? `Défi gagné : +${infFmt(dd)} m sur le fantôme !` : `Défi perdu : il te manque ${infFmt(-dd)} m`, W / 2, ty - 50, W - 30); }
+  if (infDefi) { const dd = infDist() - infDefi.d; ctx.font = `600 12px ${FONT}`; ctx.fillStyle = 'rgba(190,225,255,0.9)'; ctx.fillText(`Fantôme : ${infDefi.zn ? `zone ${infDefi.zn} · ` : ''}${infFmt(infDefi.d)} m · ${infFmt(infDefi.sc)} pts`, W / 2, ty - 74, W - 30); ctx.font = `700 15px ${FONT}`; ctx.fillStyle = dd > 0 ? '#30d158' : '#ff6b5a'; ctx.fillText(dd > 0 ? `Défi gagné : +${infFmt(dd)} m sur le fantôme !` : `Défi perdu : il te manque ${infFmt(-dd)} m`, W / 2, ty - 50, W - 30); }
 }
 
 // ===== Défi : partager sa partie (même parcours) et son fantôme =====
@@ -918,6 +922,8 @@ function infEndLines(ty) {
 // de départ et les longueurs des zones, celui qui reçoit le défi retrouve exactement le même parcours. Le fantôme : la position du vaisseau
 // toutes les 0,15 s depuis son décollage. On partage un code (données compressées, en texte) à coller dans « Défis » sur l'accueil.
 const GH_DT = 0.15, GH_MAX = 8000;
+let infOwnCfg = null; // (nos propres réglages, mis de côté pendant un défi)
+const infCfgRestore = () => { if (infOwnCfg) { infDebit = infOwnCfg.db; infInvert = infOwnCfg.inv; infOwnCfg = null; } };
 let infSeed = 1, infSeedBase = 1, infLens = {}, infDefi = null, infShareCode = null, infGhost = null, infGhostOwnT0 = null;
 function infGhostTick() {
   if (!departed) return;
@@ -957,7 +963,7 @@ async function infDefiPack() {
   let px = 0, py = 0, pa = 0; for (const [x, y, a] of S) { const ai = Math.round(a * 100); g.push(x - px, y - py, ai - pa); px = x; py = y; pa = ai; } // écarts successifs (petits nombres)
   const z = {}; for (let k = 2; k < infGenZ; k++) if (infLens[k]) z[k] = infLens[k];
   // graine de départ (celui qui reçoit refait les mêmes essais de planète éclairée), planète de départ, vaisseau, résultat, zones, fantôme
-  const data = { v: 1, seed: infSeedBase, sp: { type: sp.type, skin: sp.skin, pal: sp.pal, seed: sp.seed }, k: infGhost.k, d: infDist(), sc: Math.round(infScore), z, g };
+  const data = { v: 1, seed: infSeedBase, sp: { type: sp.type, skin: sp.skin, pal: sp.pal, seed: sp.seed }, k: infGhost.k, d: infDist(), sc: Math.round(infScore), zn: infZone, cfg: { db: infDebit, inv: infInvert ? 1 : 0 }, z, g };
   const raw = new TextEncoder().encode(JSON.stringify(data));
   if (typeof CompressionStream === 'function') { try { return 'z' + b64u(await streamBytes(raw, new CompressionStream('deflate-raw'))); } catch (e) {} }
   return 'j' + b64u(raw);
@@ -997,7 +1003,7 @@ function infDefiModal() {
     box.style.width = 'min(100%,340px)';
     const card = (...k) => el('div', { style: 'background:#1c1c20;border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px' }, ...k);
     const t = (x, st = '') => el('div', { style: 'font-size:13px;line-height:1.4;' + st }, x);
-    const share = last ? card(t('Ma dernière partie', 'font-weight:700'), t(`${infFmt(last.d)} m · ${infFmt(last.sc)} pts`, 'color:rgba(255,255,255,.7)'),
+    const share = last ? card(t('Ma dernière partie', 'font-weight:700'), t(`${last.zn ? `Zone ${last.zn} · ` : ''}${infFmt(last.d)} m · ${infFmt(last.sc)} pts`, 'color:rgba(255,255,255,.7)'),
       el('div', { class: 'row' },
         el('button', { onclick: () => { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(last.c).then(() => infToast('Code du défi copié'), () => showCode(last.c)); else showCode(last.c); } }, 'Copier le code'),
         el('button', { class: 'pri', onclick: () => { if (navigator.share) navigator.share({ text: last.c }).catch(() => {}); else showCode(last.c); } }, 'Partager')))
@@ -1005,7 +1011,7 @@ function infDefiModal() {
     const ta = el('textarea', { placeholder: 'Colle ici le code du défi', style: 'width:100%;height:76px;font-size:14px;background:#111;color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:8px;resize:none' });
     const go = el('button', { class: 'pri', onclick: async () => {
       const c = infDefiFind(ta.value); if (!c) { infToast('Aucun code de défi trouvé'); return; }
-      try { const d = await infDefiUnpack(c); close(); infStart(d); } catch (e) { infToast('Ce code de défi est illisible'); }
+      try { const d = await infDefiUnpack(c); close(); infToast(`Défi : ${d.zn ? `zone ${d.zn} · ` : ''}${infFmt(d.d)} m · ${infFmt(d.sc)} pts`); infStart(d); } catch (e) { infToast('Ce code de défi est illisible'); }
     } }, 'Relever le défi');
     const showCode = msg => { ta.value = msg; ta.focus(); ta.select(); infToast('Copie impossible : sélectionne le texte'); };
     box.append(el('h3', {}, 'Défis'), share, card(t('Relever un défi', 'font-weight:700'), ta, go), el('button', { onclick: close }, 'Fermer'));
@@ -1018,7 +1024,7 @@ async function infDefiOpen() { // ouverture d'un lien de défi
   modal((box, close) => {
     box.style.width = 'min(100%,320px)';
     box.append(el('h3', {}, 'Défi reçu !'),
-      el('p', { style: 'margin:0;font-size:15px;line-height:1.45' }, `Vers l'infini : ${infFmt(d.d)} m · ${infFmt(d.sc)} pts.`),
+      el('p', { style: 'margin:0;font-size:15px;line-height:1.45' }, `Vers l'infini : ${d.zn ? `zone ${d.zn} · ` : ''}${infFmt(d.d)} m · ${infFmt(d.sc)} pts.`),
       el('p', { style: 'margin:0;font-size:13px;line-height:1.45;color:rgba(255,255,255,.65)' }, 'Même parcours, et son fantôme pour faire la course.'),
       el('div', { class: 'row' }, el('button', { onclick: close }, 'Plus tard'), el('button', { class: 'pri', onclick: () => { close(); infStart(d); } }, 'Relever le défi')));
   });
