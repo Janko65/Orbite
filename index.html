@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 331; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 337; // à garder égal au numéro de CACHE dans sw.js
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
@@ -63,7 +63,7 @@ let gammaScrew = 0, gammaOut = 0; // vis d'arrimage : 0 → 1 en 1 s à l'enclen
 let gammaFired = false, gamma = 0, gammaZ = 0, gammaOn = false, gammaUsed = false, gammaAtt = null, gammaTh = null, groundBody = -1;
 const GAMMA_A = 8, GAMMA_TIME = 2.5; // poussée (accélération donnée à un astre de référence, r = 100) ; durée de la jauge une fois entamée
 const gammaBtn = () => ({ x: ctrl.x - ctrl.r - 52, y: ctrl.y, r: 22 });
-const gammaReady = () => infMode ? state === 'play' && departed && !ship.dead && !gammaUsed && !infRage && (gamma > 0.02 || infShield > 0 || infOver) : customPlay() && state === 'play' && departed && !gammaOn && gamma > 0.02 && shipOnGround && groundBody >= 0 && B[groundBody] && !B[groundBody].gone && !B[groundBody].star && !ship.dead;
+const gammaReady = () => infMode ? state === 'play' && departed && !ship.dead && !gammaUsed && !infRage && !infRecAnim && (gamma > 0.02 || infShield > 0 || infOver) : customPlay() && state === 'play' && departed && !gammaOn && gamma > 0.02 && shipOnGround && groundBody >= 0 && B[groundBody] && !B[groundBody].gone && !B[groundBody].star && !ship.dead;
 function gammaStart() { // le vaisseau s'arrime à l'astre
   if (infMode) { infBoostStart(); return; } // « Vers l'infini » : Gamma est une propulsion, à lancer quand on veut
   const b = B[groundBody], D = dynBody(groundBody), rot = (D.rot && D.rot[groundBody]) || 0;
@@ -1744,6 +1744,7 @@ function lose(why, pi = -1) {
   if (shipRandom && !homeBg && ['speed', 'angle', 'star', 'belt', 'aspire'].includes(why)) shipReroll = true; // vaisseau détruit : un autre au prochain essai
   if (why === 'aspire') suckShip(pi); // aspiré : entraîné pour de bon dans l'étoile, sans pulvérisation
   else if (why === 'speed' || why === 'angle' || why === 'star' || why === 'belt') boom(pi, why);
+  if (why === 'out' && infMode) ship.dead = true; // « Vers l'infini » : perdu dans l'espace pour de bon (il ne revient plus, plus de trajectoire)
   [msg, sub] = LOSS[why];
   if (why === 'shadow') pi = shadowCaster();
   const n = pi >= 0 ? lossName(pi) : null;
@@ -2158,6 +2159,7 @@ cv.addEventListener('pointerdown', e => {
     if (ii >= 0) { tip = tip && tip.i === ii ? null : { i: ii, until: performance.now() + 4000 }; return; }
   }
   tip = null;
+  if (infMode && infRecycleOn() && hyp(e.clientX - gammaBtn().x, e.clientY - gammaBtn().y) <= gammaBtn().r * 2 + 6) { infRecycle(); return; } // réservoir vide : recyclage (grisé s'il n'y a rien à recycler)
   if (gammaReady() && hyp(e.clientX - gammaBtn().x, e.clientY - gammaBtn().y) <= gammaBtn().r + 8) { gammaStart(); return; } // bouton Gamma
   if (gammaOn && !gammaOut && !gammaUsed && gamma > 0 && hyp(e.clientX - gammaBtn().x, e.clientY - gammaBtn().y) <= gammaBtn().r + 8) { gammaRelease(false); return; } // pas encore servi : on revient aux commandes normales
   if (gammaOn && gammaFired && !gammaOut && hyp(e.clientX - ctrl.x, e.clientY - ctrl.y) <= validBtn().w / 2) { gammaRelease(true); return; } // « Éjection » (une fois la poussée Gamma enclenchée)
@@ -2541,6 +2543,7 @@ function tick() {
     q.lo = Math.min(q.lo ?? q.rho, q.rho); // point le plus bas atteint depuis la stabilisation
   }
   gammaTick();
+  if (infMode) infRecTick(); // recyclage en cours : la jauge Gamma descend, celle du gaz monte
   for (let k = 0; k < SUB && !hold && !gammaOn && (launched || !sp0.spin || sp0.star); k++) {
     if (th) fuel = Math.max(0, fuel - h * (th.fuel ?? th.p));
     const r = physStep(launched ? snapshot(L, wt + k * h) : B0, ship, th, h);
@@ -2548,8 +2551,9 @@ function tick() {
     if (r.crash) { lose(r.crash, r.p ?? -1); return; }
     if (infMode && r.contact >= 0 && r.wasAir > 0) { if (infCrash({ crash: 'speed', p: r.contact })) continue; lose('speed', r.contact); return; } // « Vers l'infini » : impossible de se poser
     if (r.contact >= 0) { landed = true; groundBody = r.contact; if (r.wasAir > 0.5) landedOn = r.contact; }
-    if (outOfBounds(ship, worldH(L))) { lose('out'); return; }
+    if (infMode ? ship.y < -OUT_MARGIN || ship.y > worldH(L) + OUT_MARGIN : outOfBounds(ship, worldH(L))) { lose('out'); return; }
   }
+  if (infMode && infSideLost()) { lose('out'); return; } // « Vers l'infini » : bords gauche et droit, 4 s de répit (voir infini.js)
   if (launched && !L._dyn && (customPlay() || L.planets.some((p, i) => p.star && (zoneOf(L, i, 'dz') || zoneOf(L, i, 'az'))))) L._dyn = newDyn(); // (niveau de l'éditeur : les astres peuvent se percuter dès le départ) // une étoile à zones : ses effets commencent dès le départ
   if (launched && L._dyn) stepDyn(DT);
   if (launched) wt += DT;
@@ -3590,12 +3594,16 @@ let flyRocks = [];
 // impact d'un caillou de ceinture sur un astre : une gerbe de pixels qui s'écartent les uns des autres (chacun sa direction et sa
 // vitesse, dans le demi-espace hors de l'astre ; couleurs du sol touché et du caillou), qui retombent et s'effacent ; et le même
 // éclair que lors d'un choc entre astres (halo en anneau + cœur blanc), à la taille de l'impact (taille du caillou, vitesse)
+// « Vers l'infini » : impacts des cailloux deux fois moins forts (cratère, poussée, éclair, gerbe) ; beaucoup d'impacts rapprochés
+// sur un même astre le font chauffer (voir infRockHeat dans infini.js)
+const rockK = () => infMode ? 0.5 : 1;
 function rockHitFx(o, x, y, nx, ny, rv, rs, cRock) {
-  const rgbRock = rockRGB(cRock);
-  const now = performance.now(), R = Math.min(70, rs * 2.2 * (1 + rv / 120) + 4), cs = bodyColor(o.i);
+  if (infMode) infRockHeat(o.i, x, y);
+  const rgbRock = rockRGB(cRock), kI = rockK();
+  const now = performance.now(), R = Math.min(70, rs * 2.2 * (1 + rv / 120) + 4) * kI, cs = bodyColor(o.i);
   flashes.push({ x, y, r: R, t0: now, rgb: '255,236,200', dur: 900, ring: true });
   flashes.push({ x, y, r: R * 0.5, t0: now, rgb: '255,255,255', dur: 350 });
-  const n = Math.min(40, Math.round(4 + rs * rs * (0.6 + rv / 120))), a0 = Math.atan2(ny, nx);
+  const n = Math.round(Math.min(40, Math.round(4 + rs * rs * (0.6 + rv / 120))) * kI), a0 = Math.atan2(ny, nx);
   for (let k = 0; k < n; k++) {
     const a = a0 + (Math.random() - 0.5) * 2.7, v = 10 + Math.random() * (14 + rv * 0.35), lf = 1.2 + Math.random() * 1.8;
     particles.push({ x: x + (Math.random() - 0.5) * rs, y: y + (Math.random() - 0.5) * rs, vx: o.vx + Math.cos(a) * v, vy: o.vy + Math.sin(a) * v, life: lf, max: lf, rgb: Math.random() < 0.6 ? cs : rgbRock, sz: 0.6 + Math.random() * 0.6, grav: true });
@@ -3620,7 +3628,7 @@ function beltSweep(Bt) {
         gone.add(ri);
         const rv = hyp(o.vx - host.vx, o.vy - host.vy), out = 15 + rv * (0.3 + Math.random() * 0.4);
         flyRocks.push({ x: cx, y: cy, vx: host.vx * 0.5 + o.vx * 0.5 + dx / d * out, vy: host.vy * 0.5 + o.vy * 0.5 + dy / d * out, r: r.s * 0.85, s: r.s, c: r.c, k: r.k, a: r.a, w: (Math.random() - 0.5) * 4 });
-        if (movable(o.i)) dig(o.i, Math.atan2(dy, dx), Math.min(r.s * 1.2, 1 + rv * 0.05), r.s * 1.6, host.vx, host.vy, rv); // le caillou entame l'astre au passage
+        if (movable(o.i)) dig(o.i, Math.atan2(dy, dx), Math.min(r.s * 1.2, 1 + rv * 0.05) * rockK(), r.s * 1.6 * rockK(), host.vx, host.vy, rv); // le caillou entame l'astre au passage
         { const sr = surfR(o, dx, dy); rockHitFx(o, o.x + dx / d * sr, o.y + dy / d * sr, dx / d, dy / d, rv, r.s * 0.85, r.c); }
       });
     }
@@ -3765,7 +3773,7 @@ function moveFlyRocks(fdt) {
         tideCount += n; flashes.push({ x: q.x, y: q.y, r: 6 + q.s * 2.5, t0: performance.now(), rgb: '255,230,170' });
         break;
       }
-      if (movable(o.i)) { dig(o.i, Math.atan2(ny, nx), Math.min(q.r * 1.5, 1 + rv * 0.06), q.r * 2 + rv * 0.05, q.vx, q.vy, rv); if (L.planets[o.i].r <= SMALL_R) pushBody(o.i, o.x + nx * sr, o.y + ny * sr, q.vx, q.vy, K * q.r ** 3); } // un grand astre ne dévie pas sous les cailloux, il n'en garde que les cratères
+      if (movable(o.i)) { dig(o.i, Math.atan2(ny, nx), Math.min(q.r * 1.5, 1 + rv * 0.06) * rockK(), (q.r * 2 + rv * 0.05) * rockK(), q.vx, q.vy, rv); if (L.planets[o.i].r <= SMALL_R) pushBody(o.i, o.x + nx * sr, o.y + ny * sr, q.vx, q.vy, K * q.r ** 3 * rockK()); } // un grand astre ne dévie pas sous les cailloux, il n'en garde que les cratères
       rockHitFx(o, o.x + nx * (sr + 0.5), o.y + ny * (sr + 0.5), nx, ny, rv, q.r, q.c); // gerbe de pixels indépendants et éclair, à la mesure de l'impact
       break;
     }
@@ -5222,7 +5230,7 @@ function draw() {
   { const t = (performance.now() - assistMsgT) / 1000; // « Stabilisation effectuée » : bref
     if (t >= 0 && t < 2.2) banner('Stabilisation effectuée', 'stab', t < 1.7 ? 1 : 1 - (t - 1.7) / 0.5); }
   if (state === 'play' && gammaOn) banner(gammaOut ? 'Retrait de la vis' : gammaScrew < 1 ? 'Arrimage…' : !gammaFired ? 'Commandes Gamma' : gamma > 0 ? 'Poussée Gamma active' : 'Gamma épuisé · Éjection', 'gamma');
-  else if (gammaReady()) banner('Gamma prêt', 'gamma');
+  else if (gammaReady() && !(infMode && infRecycleOn())) banner('Gamma prêt', 'gamma'); // (réservoir vide en infini : le bouton est devenu le recyclage)
   for (const t of touches.values()) {
     ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(t.x, t.y, 18, 0, Math.PI * 2); ctx.stroke();
@@ -5337,9 +5345,32 @@ function draw() {
       ctx.fillStyle = '#d6f0ff'; ctx.font = `600 11px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'top';
       ctx.fillText('Gamma', gb.x - 2, gb.y + gb.h + 20);
     }
+    if (infMode && infRecAnim) { // recyclage : les deux jauges s'illuminent, des grains bleus passent de Gamma au gaz
+      const k = Math.min(1, infRecAnim.t / INF_REC_DUR), al = Math.sin(Math.PI * k), now = performance.now();
+      ctx.save(); ctx.shadowColor = '#87cefa'; ctx.shadowBlur = 12 * al; ctx.strokeStyle = `rgba(135,206,250,${0.9 * al})`; ctx.lineWidth = 2;
+      ctx.strokeRect(gb.x - 1, gb.y - 1, gb.w * 2 + 4, gb.h + 2); ctx.restore();
+      ctx.fillStyle = `rgba(200,235,255,${al})`;
+      for (let i = 0; i < 6; i++) { const ph = ((now / 400) + i / 6) % 1, y = gb.y + gb.h - 4 - (gb.h - 8) * ((i * 0.37 + now / 1300) % 1); ctx.fillRect(gb.x + gb.w * 2 - ph * gb.w * 1.6, y, 2, 2); }
+    }
   }
   // bouton Gamma (posé sur un astre, jauge pleine ou entamée) : cercle bleu ciel, flamme bleue
-  if (gammaReady() || (gammaOn && !gammaOut && !gammaUsed && gamma > 0)) {
+  const recyc = infMode && infRecycleOn();
+  const recOk = recyc && infRecycleOk();
+  if (recyc) { // réservoir vide (infini) : logo recyclage façon ♻ (trois flèches épaisses pliées en triangle) autour du bouton Gamma ;
+    // il clignote ; gris et fixe sans jauge Gamma pleine ni bouclier
+    const gbn = gammaBtn(), Rt = 2 * (gbn.r + 9), V = [0, 1, 2].map(k => { const a = -Math.PI / 2 + k * Math.PI * 2 / 3; return [gbn.x + Math.cos(a) * Rt, gbn.y + Math.sin(a) * Rt]; });
+    const P = (i, t) => { const A = V[(i + 3) % 3], B2 = V[(i + 4) % 3]; return [A[0] + (B2[0] - A[0]) * t, A[1] + (B2[1] - A[1]) * t]; }; // point du côté i (de V[i] à V[i+1])
+    ctx.save(); ctx.globalAlpha = recOk ? 0.5 + 0.5 * (0.5 + 0.5 * Math.sin(performance.now() / 160)) : 0.45;
+    const col = recOk ? '#87cefa' : '#8e8e93'; ctx.strokeStyle = col; ctx.fillStyle = col; ctx.lineWidth = 9; ctx.lineJoin = 'round'; ctx.lineCap = 'butt';
+    for (let k = 0; k < 3; k++) { // flèche k : du milieu du côté k-1, pliée au coin V[k], jusqu'à sa pointe sur le côté k
+      const s0 = P(k - 1, 0.6), c = V[k], e = P(k, 0.36), tip = P(k, 0.54), ux = (tip[0] - e[0]), uy = (tip[1] - e[1]), ul = Math.hypot(ux, uy) || 1, nx = -uy / ul, ny = ux / ul;
+      ctx.beginPath(); ctx.moveTo(s0[0], s0[1]); ctx.arcTo(c[0], c[1], e[0], e[1], 10); ctx.lineTo(e[0], e[1]); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(tip[0], tip[1]); ctx.lineTo(e[0] + nx * 10, e[1] + ny * 10); ctx.lineTo(e[0] - nx * 10, e[1] - ny * 10); ctx.closePath(); ctx.fill(); // pointe
+    }
+    ctx.restore();
+  }
+  if (recyc || gammaReady() || (gammaOn && !gammaOut && !gammaUsed && gamma > 0)) { // (réservoir vide : le bouton reste tel quel, grisé s'il n'y a rien à recycler)
+    ctx.save(); if (recyc && !recOk) ctx.globalAlpha = 0.4;
     const gbn = gammaBtn();
     ctx.beginPath(); ctx.arc(gbn.x, gbn.y, gbn.r, 0, Math.PI * 2); ctx.fillStyle = gammaOn ? 'rgba(135,206,250,0.35)' : 'rgba(0,0,0,0.5)'; ctx.fill();
     const red = infMode && infOver; ctx.strokeStyle = red ? '#ff6b60' : '#87cefa'; ctx.lineWidth = 2; ctx.stroke();
@@ -5356,6 +5387,7 @@ function draw() {
       ctx.fillStyle = c; ctx.fill();
     };
     if (red) { flame(1, '#ff2d20'); flame(0.7, '#ff7a5a'); flame(0.4, '#ffe8e0'); } else { flame(1, '#2f7dff'); flame(0.7, '#5ac8ff'); flame(0.4, '#e6f7ff'); }
+    ctx.restore();
   }
 
   // explication d'une icône de statut (avant le lancement)

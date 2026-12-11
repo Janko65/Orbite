@@ -59,7 +59,7 @@ function infStart() {
   infStartY = infTopY = ship.y; infZone = 1; infFuelT = -1e9; infN = 0;
   for (const k in infStarSeen) delete infStarSeen[k];
   infDust = []; infDustAng = {}; infSkyPrev = null; infSkyT = -1e9; infSkyK = skyLight ? skyLight.k : 0;
-  infScore = 0; infShieldBelt = null; infOver = false; infRage = null; infShield = 0; infShieldC = 0; infShieldT = -1e9; infGraceT = -1e9; infStarGraceT = -1e9; infStarFrags = new Set(); infRecD = infRecS = false;
+  infSide = { l: { t0: null, cd: -1e9 }, r: { t0: null, cd: -1e9 } }; infRecAnim = null; infRockAcc = {}; infScore = 0; infShieldBelt = null; infOver = false; infRage = null; infShield = 0; infShieldC = 0; infShieldT = -1e9; infGraceT = -1e9; infStarGraceT = -1e9; infStarFrags = new Set(); infRecD = infRecS = false;
   infGraze = new Map(); infNoGraze = new Set(); infGrazeT = -1e9; infTrail = []; infAspire = -1; infChargeDone = false; infWarp = null; infFlameK = 0; infThNow = null;
   screen = 'game';
 }
@@ -254,7 +254,7 @@ function infBoostStart() {
 }
 // Gamma rouge (au-delà du troisième bouclier, si l'on continue de remplir la jauge) : un appui vide tout, le vaisseau gagne
 // 500 m/s en moins d'un quart de seconde et détruit tout sur son chemin, le temps de parcourir la longueur de la zone en cours
-// (fixée à son entrée) ; ensuite il perd 200 m/s et tous ses boucliers
+// (fixée à son entrée) ; ensuite il perd 200 m/s, sa jauge Gamma est vidée et il ne garde qu'un bouclier
 let infOver = false, infOverT = -1e9, infRage = null;
 const INF_RAGE_DV = 500, INF_RAGE_T = 0.225;
 const infRed = () => infMode && (infOver || !!infRage);
@@ -264,7 +264,51 @@ function infRageStart() {
   infRage = { t: 0, hit: new Set(), t0: performance.now(), d: 0, len: zl > 0 && zl < 1e6 ? zl : INF_ZONE };
   flashes.push({ x: ship.x, y: ship.y, r: 140, t0: performance.now(), rgb: '255,70,50', dur: 700, ring: true });
 }
-function infRageEnd() { infRage = null; infBrake(200); infShield = 0; infShieldBelt = null; infShieldC = 0; }
+// ===== Recyclage : réservoir de gaz vide → le bouton Gamma devient une flamme bleue entourée du logo recyclage (clignotant) ;
+// un appui vide la jauge Gamma pleine (sinon retire un bouclier) et refait le plein de gaz. Grisé sans jauge pleine ni bouclier.
+const infRecycleOn = () => infMode && state === 'play' && departed && !ship.dead && fuel <= 0 && !infRage && !infRecAnim;
+const infRecycleOk = () => !gammaUsed && (gamma >= 0.999 || infShield > 0);
+// animation (0,9 s) : la jauge Gamma descend pendant que celle du gaz se remplit (ou seulement le gaz, si c'est un bouclier qui est recyclé)
+let infRecAnim = null;
+const INF_REC_DUR = 0.9;
+function infRecycle() {
+  if (!infRecycleOk()) return;
+  const gam = gamma >= 0.999;
+  if (gam) infOver = false; else { infShield--; if (!infShield) infShieldBelt = null; }
+  infRecAnim = { t: 0, g0: gamma, f0: fuel, gam };
+  flashes.push({ x: ship.x, y: ship.y, r: 70, t0: performance.now(), rgb: '135,206,250', dur: 500 });
+}
+function infRecTick() { // à chaque pas, après la recharge Gamma : impose les valeurs de l'animation
+  const a = infRecAnim; if (!a) return;
+  a.t += DT; const k = Math.min(1, a.t / INF_REC_DUR), e = k * k * (3 - 2 * k);
+  fuel = a.f0 + (L.fuel - a.f0) * e;
+  if (a.gam) gamma = a.g0 * (1 - e);
+  if (k >= 1) { fuel = L.fuel; if (a.gam) gamma = 0; infRecAnim = null; }
+}
+// ===== Pluie de cailloux : chaque impact sur un astre ajoute 1 (qui retombe de moitié toutes les 3 s) ; à INF_ROCK_HEAT, l'astre chauffe
+// depuis le dernier point d'impact, selon sa nature : roche (lueur discrète, 3 fois moindre) ou magmatique (fusion locale, sous la croûte)
+const INF_ROCK_HEAT = 6, INF_ROCK_HALF = 3;
+let infRockAcc = {};
+function infRockHeat(i, x, y) {
+  const D = L._dyn, b = B && B[i], p = L.planets[i]; if (!D || !b || !p || p.star || D.gone[i]) return;
+  const a = infRockAcc[i] || (infRockAcc[i] = { v: 0, t: wt });
+  a.v = a.v * Math.pow(0.5, (wt - a.t) / INF_ROCK_HALF) + 1; a.t = wt;
+  if (a.v < INF_ROCK_HEAT) return;
+  D.heat = D.heat || {}; if (!D.heat[i]) D.heat[i] = { lx: x - b.x, ly: y - b.y, t0: wt, full: false };
+}
+// ===== Bords gauche et droit : hors de l'écran, 4 s au plus avant d'être perdu dans l'espace ; une fois par côté, puis 10 s
+// d'attente (comptées depuis le retour) avant de pouvoir recommencer de ce côté — pendant ces 10 s, sortir = perdu tout de suite
+const INF_SIDE_T = 4, INF_SIDE_CD = 10;
+let infSide = { l: { t0: null, cd: -1e9 }, r: { t0: null, cd: -1e9 } };
+function infSideLost() { // appelé à chaque pas : true = perdu dans l'espace
+  const side = ship.x < -OUT_MARGIN ? 'l' : ship.x > WORLD_W + OUT_MARGIN ? 'r' : null;
+  for (const k of ['l', 'r']) { const sd = infSide[k]; if (k !== side && sd.t0 !== null) { sd.t0 = null; sd.cd = wt + INF_SIDE_CD; } } // revenu : l'attente commence
+  if (!side) return false;
+  const sd = infSide[side];
+  if (sd.t0 === null) { if (wt < sd.cd) return true; sd.t0 = wt; }
+  return wt - sd.t0 > INF_SIDE_T;
+}
+function infRageEnd() { infRage = null; infBrake(200); gamma = 0; gammaUsed = false; infShield = 1; infShieldT = performance.now(); infShieldBelt = null; infShieldC = 0; } // fin : jauge Gamma vidée, un seul bouclier gardé
 // tout ce que touche le vaisseau en surpuissance est détruit : étoile éclatée, astre coupé (ou rasé, ou pulvérisé), ceinture ouverte
 function infRageCrash(r) {
   if (r.crash === 'aspire') { // dans la zone d'aspiration, la physique ne signale plus le contact avec l'étoile : on le vérifie ici
@@ -710,8 +754,11 @@ function infBanners(list) {
     if (!s || now - s.last > 700) { s = { t0: now }; infBanSeen.set(b.text, s); }
     s.last = now;
     const age = now - s.t0;
+    if (b.top) return [{ ...b }]; // décompte des bords : toujours affiché, par-dessus tout
+    if (b.sticky) continue; // message permanent : affiché seulement quand aucun message temporaire n'est en cours
     if (age < 2200 && age < bestAge) { bestAge = age; best = { ...b, alpha: b.alpha * Math.min(1, age / 150) * (age > 1800 ? (2200 - age) / 400 : 1) }; }
   }
+  if (!best) { const b = list.find(b => b.sticky); if (b) best = { ...b, alpha: b.alpha * Math.min(1, (now - infBanSeen.get(b.text).t0) / 150) }; }
   for (const [k, s] of infBanSeen) if (now - s.last > 5000) infBanSeen.delete(k);
   return best ? [best] : [];
 }
@@ -732,6 +779,7 @@ function infPredict(Lx, o) {
   const belts = (B0.belts || []).filter(bl => near.some(b => b.i === bl.p)).map(bl => ({ ...bl }));
   let x = o.x, y = o.y, vx = o.vx, vy = o.vy;
   const h = 1 / 60, path = [[x, y]];
+  let outS = null, outK = 0; const back = new Set(); // sorties par les bords (répit de 4 s)
   for (let k = 1; k <= 600; k++) {
     const t = t0 + k * h;
     for (const b of near) { const q = bodyPos(Lx, b.i, t); b.x = q[0]; b.y = q[1]; b.vx = q[2]; b.vy = q[3]; }
@@ -749,7 +797,12 @@ function infPredict(Lx, o) {
       }
       if (d < p.r + HULL_R) { path.push([x, y]); return { path, hit: { x, y, t: k * h, p: p.i, v: hyp(vx - p.vx, vy - p.vy), da: 0, star: p.star, crash: true } }; }
     }
-    if (x < -OUT_MARGIN || x > WORLD_W + OUT_MARGIN) break;
+    const side = x < -OUT_MARGIN ? 'l' : x > WORLD_W + OUT_MARGIN ? 'r' : null; // hors des bords : la courbe continue tant que le répit le permet
+    if (side) {
+      if (outS !== side) { outS = side; outK = k; }
+      const sd = infSide[side], allowed = back.has(side) ? 0 : sd.t0 !== null ? INF_SIDE_T - (wt - sd.t0) : wt + k * h >= sd.cd ? INF_SIDE_T : 0;
+      if ((k - outK) * h > allowed) break;
+    } else if (outS) { back.add(outS); outS = null; } // revenu : ressortir du même côté serait fatal
   }
   return { path, hit: null };
 }
@@ -814,6 +867,9 @@ function infHud() {
   else if (infOver && now - infOverT < 1800) banner('Gamma rouge', 'stab');
   if (infBoosting()) banner('Propulsion Gamma', 'gamma');
   const tg = now - infGrazeT; if (tg < 1600) banner(infGrazeTxt, 'ok', tg < 1100 ? 1 : 1 - (tg - 1100) / 500);
+  { const sd = infSide.l.t0 !== null ? infSide.l : infSide.r.t0 !== null ? infSide.r : null; // hors de la carte par un côté : décompte
+    if (sd) banners.push({ text: `Revenir sur la carte dans : ${Math.max(1, Math.ceil(INF_SIDE_T - (wt - sd.t0)))} s`, kind: 'stab', alpha: 1, top: true }); }
+  if (infRecycleOn()) banners.push({ text: 'Jauge de gaz vide', kind: 'warn', alpha: 1, sticky: true });
   const ts = now - infShieldT;
   if (infShield && ts < 1800) banner(infShield > 1 ? `Bouclier ×${infShield}` : 'Bouclier formé', 'gamma', ts < 1300 ? 1 : 1 - (ts - 1300) / 500);
 }
