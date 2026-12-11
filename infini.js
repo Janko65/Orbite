@@ -916,7 +916,7 @@ function infEndLines(ty) {
 // ===== Défi : partager sa partie (même parcours) et son fantôme =====
 // Chaque partie a une graine ; chaque zone est tirée avec (graine, numéro de zone) et garde sa longueur : avec la graine, la planète
 // de départ et les longueurs des zones, celui qui reçoit le défi retrouve exactement le même parcours. Le fantôme : la position du vaisseau
-// toutes les 0,15 s depuis son décollage. Le lien : #defi=… (données compressées) ; à l'ouverture, on propose de relever le défi.
+// toutes les 0,15 s depuis son décollage. On partage un code (données compressées, en texte) à coller dans « Défis » sur l'accueil.
 const GH_DT = 0.15, GH_MAX = 8000;
 let infSeed = 1, infSeedBase = 1, infLens = {}, infDefi = null, infShareCode = null, infGhost = null, infGhostOwnT0 = null;
 function infGhostTick() {
@@ -974,21 +974,22 @@ function infToast(text) {
   t.style.cssText = 'position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 120px);transform:translateX(-50%);background:rgba(20,22,30,.95);color:#fff;padding:10px 16px;border-radius:12px;font:600 14px ' + FONT + ';z-index:60;border:1px solid rgba(255,255,255,.15);pointer-events:none';
   document.body.append(t); setTimeout(() => t.remove(), 2200);
 }
-function infShare() {
+function infShare() { // le défi se partage sous forme de code (une simple chaîne de texte), à coller dans « Défis » sur l'accueil
   if (!infShareCode) { infToast('Le défi se prépare…'); infDefiPack().then(c => { infShareCode = c; }); return; }
-  const url = infDefiUrl(infShareCode), text = `Défi Orbite : bats mes ${infFmt(infDist())} m dans « Vers l'infini » !`;
-  const manual = () => modal((box, close) => { // si le partage et la copie sont refusés : le lien, à copier à la main
-    box.style.width = 'min(100%,340px)';
-    const ta = el('textarea', { style: 'width:100%;height:90px;font-size:12px;background:#111;color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:8px' }); ta.value = url; ta.readOnly = true;
-    box.append(el('h3', {}, 'Lien du défi'), ta, el('button', { class: 'pri', onclick: close }, 'OK')); setTimeout(() => { ta.focus(); ta.select(); }, 50);
-  });
-  const copy = () => { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(infDefiMsg(infShareCode, infDist())).then(() => infToast('Message du défi copié'), manual); else manual(); };
-  if (navigator.share) { navigator.share({ title: 'Orbite — défi', text, url }).catch(err => { if (err && err.name !== 'AbortError') copy(); }); return; }
-  copy();
+  infShareText(infShareCode);
 }
-const infDefiUrl = c => location.origin + location.pathname + '#defi=' + c;
-const infDefiMsg = (c, d) => `Défi Orbite : bats mes ${infFmt(d)} m dans « Vers l'infini » ! Ouvre le lien, ou colle ce message dans Orbite (accueil › Vers l'infini › Défis) :\n${infDefiUrl(c)}`;
-const infDefiFind = txt => { const m = String(txt || '').match(/defi=([zj][A-Za-z0-9_-]{8,})/) || String(txt || '').match(/(?:^|[^A-Za-z0-9_-])([zj][A-Za-z0-9_-]{30,})(?![A-Za-z0-9_-])/); return m ? m[1] : null; }; // le code, dans un lien ou un message collé
+function infShareText(code) {
+  const manual = () => modal((box, close) => { // si la copie est refusée : le code, à copier à la main
+    box.style.width = 'min(100%,340px)';
+    const ta = el('textarea', { style: 'width:100%;height:90px;font-size:12px;background:#111;color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:8px' }); ta.value = code; ta.readOnly = true;
+    box.append(el('h3', {}, 'Code du défi'), ta, el('button', { class: 'pri', onclick: close }, 'OK')); setTimeout(() => { ta.focus(); ta.select(); }, 50);
+  });
+  if (navigator.share) { navigator.share({ text: code }).catch(err => { if (err && err.name !== 'AbortError') copyCode(); }); return; }
+  copyCode();
+  function copyCode() { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(() => infToast('Code du défi copié'), manual); else manual(); }
+}
+const infDefiFind = txt => // (un lien ou un message contenant le code marchent aussi)
+  { const m = String(txt || '').match(/defi=([zj][A-Za-z0-9_-]{8,})/) || String(txt || '').match(/(?:^|[^A-Za-z0-9_-])([zj][A-Za-z0-9_-]{30,})(?![A-Za-z0-9_-])/); return m ? m[1] : null; }; // le code, dans un lien ou un message collé
 // accueil › « Vers l'infini » › Défis : partager sa dernière partie (copier le message, ou le partage du téléphone) ; relever un défi collé
 function infDefiModal() {
   let last = null; try { last = JSON.parse(localStorage.getItem('orbite-defi-derniere') || 'null'); } catch (e) {}
@@ -998,10 +999,10 @@ function infDefiModal() {
     const t = (x, st = '') => el('div', { style: 'font-size:13px;line-height:1.4;' + st }, x);
     const share = last ? card(t('Ma dernière partie', 'font-weight:700'), t(`${infFmt(last.d)} m · ${infFmt(last.sc)} pts`, 'color:rgba(255,255,255,.7)'),
       el('div', { class: 'row' },
-        el('button', { onclick: () => { const msg = infDefiMsg(last.c, last.d); if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(msg).then(() => infToast('Message du défi copié'), () => showCode(msg)); else showCode(msg); } }, 'Copier'),
-        el('button', { class: 'pri', onclick: () => { const url = infDefiUrl(last.c); if (navigator.share) navigator.share({ title: 'Orbite — défi', text: `Défi Orbite : bats mes ${infFmt(last.d)} m dans « Vers l'infini » !`, url }).catch(() => {}); else showCode(infDefiMsg(last.c, last.d)); } }, 'Partager')))
+        el('button', { onclick: () => { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(last.c).then(() => infToast('Code du défi copié'), () => showCode(last.c)); else showCode(last.c); } }, 'Copier le code'),
+        el('button', { class: 'pri', onclick: () => { if (navigator.share) navigator.share({ text: last.c }).catch(() => {}); else showCode(last.c); } }, 'Partager')))
       : card(t('Ma dernière partie', 'font-weight:700'), t('Joue une partie de « Vers l’infini » : tu pourras ensuite la partager en défi.', 'color:rgba(255,255,255,.6)'));
-    const ta = el('textarea', { placeholder: 'Colle ici le message ou le lien du défi', style: 'width:100%;height:76px;font-size:14px;background:#111;color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:8px;resize:none' });
+    const ta = el('textarea', { placeholder: 'Colle ici le code du défi', style: 'width:100%;height:76px;font-size:14px;background:#111;color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:8px;resize:none' });
     const go = el('button', { class: 'pri', onclick: async () => {
       const c = infDefiFind(ta.value); if (!c) { infToast('Aucun code de défi trouvé'); return; }
       try { const d = await infDefiUnpack(c); close(); infStart(d); } catch (e) { infToast('Ce code de défi est illisible'); }
