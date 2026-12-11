@@ -39,7 +39,7 @@ let infZoneB = [INF_H], infTopY = 0, infZone = 1, infGenZ = 0, infSys = [], infF
 let infShieldBelt = null, infScore = 0, infShield = 0, infShieldC = 0, infShieldT = -1e9, infGraceT = -1e9, infStarGraceT = -1e9, infRecD = false, infRecS = false;
 let infBest = { m: 0, s: 0 }, infDust = [], infDustAng = {}, infSkyPrev = null, infSkyT = -1e9, infSkyK = 0;
 const INF_SKY_FADE = 4000; // fondu d'un fond à l'autre (ms)
-try { const o = JSON.parse(localStorage.getItem('orbite-infini-record') || '{}'); infBest = { m: +o.m || 0, s: +o.s || 0 }; } catch (e) {}
+try { const o = JSON.parse(localStorage.getItem('orbite-infini-record') || '{}'); infBest = { m: +o.m || 0, s: +o.s || 0, z: +o.z || 0 }; } catch (e) {}
 
 // planète de départ : celle du bas de l'accueil (type, aspect, couleurs, dessin), à la taille du départ et axe droit
 // (le vaisseau posé sur son pôle, comme sur l'accueil) ; sa masse ne dépend que de sa taille (gravité 1, comme avant)
@@ -102,7 +102,8 @@ function infNamePick(star) {
 let infDebit = 1;
 try { infDebit = Math.max(0.5, Math.min(2, +localStorage.getItem('orbite-infini-debit') || 1)); } catch (e) {}
 // réglage « Inverser gauche / droite » : doigt à droite du cercle → le vaisseau part à droite (et non plus à gauche) ; le haut et le bas ne changent pas
-let infInvert = false;
+let infInvert = false, infLeft = false; // infLeft : gaucher (réglage de confort, propre à chacun : il ne part pas avec les défis)
+try { infLeft = localStorage.getItem('orbite-infini-gaucher') === '1'; } catch (e) {}
 try { infInvert = localStorage.getItem('orbite-infini-inverse') === '1'; } catch (e) {}
 // poussée : le débit réglé (poussée et consommation). Virage : plus on insiste du même côté (gauche ou droite de l'écran), plus la
 // trajectoire s'oriente vite vers la direction voulue — la vitesse tourne, sans poussée ni gaz en plus (jusqu’à ~45°/s au bout d’1 s)
@@ -148,9 +149,16 @@ function infOpenCfg() {
     onclick: () => { if (lock) return; infInvert = !infInvert; try { localStorage.setItem('orbite-infini-inverse', infInvert ? '1' : '0'); } catch (e) {} showI(); } },
     el('div', { style: 'flex:1;display:flex;flex-direction:column;gap:3px' }, el('div', { style: 'font-size:13px;font-weight:700' }, 'Inverser gauche / droite'),
       el('div', { style: 'font-size:11px;line-height:1.35;color:rgba(255,255,255,.55)' }, 'Doigt à droite du cercle : le vaisseau part à droite.')), sw);
+  // droitier / gaucher : place des boutons (et de la barre du défi) — réglage de confort, jamais imposé par un défi
+  const hand = el('div', { style: 'display:flex;gap:6px' });
+  const showH = () => { hand.innerHTML = ''; for (const [v, t] of [[false, 'Droitier'], [true, 'Gaucher']]) hand.append(el('button', { style: `flex:1;min-height:40px;font-size:14px;${infLeft === v ? 'background:#fff;color:#000;border-color:#fff;font-weight:700' : ''}`, onclick: () => { infLeft = v; try { localStorage.setItem('orbite-infini-gaucher', v ? '1' : '0'); } catch (e) {} showH(); } }, t)); };
+  const handCard = el('div', { style: 'background:#1c1c20;border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px' },
+    el('div', { style: 'font-size:13px;font-weight:700' }, 'Main'), hand,
+    el('div', { style: 'font-size:11px;line-height:1.35;color:rgba(255,255,255,.55)' }, 'Gaucher : Gamma passe à droite, Réglages et Boussole à gauche, la barre du défi à droite.'));
+  showH();
   modal((box, close) => {
     box.style.width = 'min(100%,300px)';
-    box.append(el('h3', {}, 'Réglages du vaisseau'), ...(lock ? [el('div', { style: 'font-size:12px;line-height:1.4;color:#87cefa;text-align:center' }, 'Défi : ce sont les réglages de son auteur, pour une course à armes égales.')] : []), card, inv, el('button', { class: 'pri', onclick: close }, 'OK'));
+    box.append(el('h3', {}, 'Réglages du vaisseau'), ...(lock ? [el('div', { style: 'font-size:12px;line-height:1.4;color:#87cefa;text-align:center' }, 'Défi : ce sont les réglages de son auteur, pour une course à armes égales.')] : []), card, inv, handCard, el('button', { class: 'pri', onclick: close }, 'OK'));
     if (lock) { card.style.opacity = inv.style.opacity = '0.6'; }
     showI();
     show();
@@ -489,6 +497,17 @@ function infGrazeTick() {
       infGrazeTxt = `${k > 0.7 ? 'Frôlement extrême' : b.star ? 'Frôlement d’étoile' : 'Frôlement'} · +${infFmt(pts)} pts`;
     }
   }
+  for (const bl of B.belts || []) { // les ceintures d'astéroïdes : passer tout près de l'anneau sans y entrer compte aussi
+    const key = 'c' + bl.p; if (Math.abs(bl.y - ship.y) > bl.r + bl.w + 400) { infGraze.delete(key); continue; }
+    const gap = beltDist(bl, ship.x, ship.y) - bl.w / 2 - HULL_R, g = infGraze.get(key);
+    if (gap < INF_GRAZE) infGraze.set(key, Math.min(g ?? 1e9, gap));
+    else if (g !== undefined && gap > INF_GRAZE * 2.5) {
+      infGraze.delete(key);
+      const k = 1 - Math.max(0, g) / INF_GRAZE, pts = Math.round((500 + 1500 * k) / 50) * 50 * infMult();
+      infScore += pts; infGrazeT = performance.now();
+      infGrazeTxt = `${k > 0.7 ? 'Frôlement extrême' : 'Frôlement de ceinture'} · +${infFmt(pts)} pts`;
+    }
+  }
 }
 
 // ===== Onde de choc : quand le vaisseau percute une planète ou une étoile (bouclier ou choc mortel), l'image se déforme en une onde
@@ -640,6 +659,22 @@ function infPaint(i) {
   textures[i] = paintBody(p, p.r * scale * dpr, texSeed(i));
   nightTex[i] = sk === 'cite' || sk === 'cendre' ? paintBody(p, p.r * scale * dpr, texSeed(i), false, true) : null;
 }
+// fin de partie (« Vers l'infini ») : le monde continue de vivre derrière le tableau, mais on garde la main sur ce qu'il coûte —
+// particules hors de la vue effacées, plafond de 2 500, rochers projetés partis loin supprimés (sans ça, une explosion pouvait
+// laisser des dizaines de milliers de grains à calculer et faire tomber l'image)
+let infEndN = 0;
+// plafonds des particules : 2500 pour la matière, 10000 à part pour les débris d'anneaux (les plus anciennes partent)
+function infCap() {
+  let n = 0, r = 0; for (const q of particles) if (!q.dead) { if (q.ring) r++; else n++; }
+  for (let k = 0; k < particles.length && (n > 2500 || r > 10000); k++) { const q = particles[k]; if (q.dead) continue; if (q.ring) { if (r > 10000) { q.life = 0; q.dead = true; r--; } } else if (n > 2500) { q.life = 0; q.dead = true; n--; } }
+}
+function infEndTick() {
+  if (++infEndN % 3) return;
+  const m = 300, yVis = (H - oy) / scale, xl = -ox / scale - m, xr = (W - ox) / scale + m, yt = -oy / scale - m, yb = yVis + m;
+  for (const q of particles) if (q.x < xl || q.x > xr || q.y < yt || q.y > yb) { q.life = 0; q.dead = true; }
+  infCap();
+  flyRocks = flyRocks.filter(q => q.x > xl - 600 && q.x < xr + 600 && q.y > yt - 600 && q.y < yb + 600);
+}
 function infAfterTick() {
   if (ship.dead) return;
   // nez vers l'avant, incliné selon la trajectoire (jamais tête en bas)
@@ -709,7 +744,7 @@ function infAfterTick() {
     for (const q of particles) if (q.x < xl || q.x > xr || q.y < yt || q.y > yb) { q.life = 0; q.dead = true; }
     flyRocks = flyRocks.filter(q => q.x > xl - 600 && q.x < xr + 600 && q.y > yt && q.y < yb + 600); // rochers projetés partis loin de la vue
   }
-  for (let k = 0, n = particles.length - 2500; k < n; k++) { particles[k].life = 0; particles[k].dead = true; } // plafond : les plus anciennes partent
+  infCap(); // plafond : les plus anciennes partent
   B.forEach((b, i) => {
     if (b.gone) return;
     if (D && (b.y - infExt(b) - (b.star ? b.r * 4 : 0) > yGone || b.x < -3000 || b.x > WORLD_W + 3000)) { D.gone[i] = true; /* (une étoile : son halo compte) */ delete D.st[i]; textures[i] = null; nightTex[i] = null; globeMaps[i] = null; return; }
@@ -719,7 +754,7 @@ function infAfterTick() {
 function infLost() {
   const dist = infDist(), sc = Math.round(infScore);
   infRecD = dist > infBest.m; infRecS = sc > infBest.s;
-  if (infRecD) infBest.m = dist;
+  if (infRecD) { infBest.m = dist; infBest.z = infZone; } // (zone du record de distance)
   if (infRecS) infBest.s = sc;
   if (infRecD || infRecS) try { localStorage.setItem('orbite-infini-record', JSON.stringify(infBest)); } catch (e) {}
   infShareCode = null; const dd = infDist(), ss = Math.round(infScore), zz = infZone;
@@ -884,17 +919,22 @@ function infDrawWorld(u) { // flamme de la propulsion Gamma et bouclier en V, da
 function infHud() {
   const now = performance.now(), t = now - infFuelT;
   // distance, score et multiplicateur, sous le titre
-  ctx.save(); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = `600 13px ${FONT}`;
-  const m = infMult();
-  ctx.fillText(`${infFmt(infDist())} m · ${infFmt(infScore)} pts`, 14, safeTop + 54, W - 140);
-  const w0 = Math.min(W - 140, ctx.measureText(`${infFmt(infDist())} m · ${infFmt(infScore)} pts`).width);
-  ctx.fillStyle = m > 1 ? '#ffd60a' : 'rgba(255,255,255,0.5)'; ctx.fillText(` ×${m}`, 14 + w0, safeTop + 54);
-  if (infDefi) { // défi : où en est le fantôme
-    const gd = infGhostDist(), dd = infDist() - gd, fin = infGhostDone();
-    ctx.font = `600 12px ${FONT}`; ctx.fillStyle = 'rgba(190,225,255,0.9)';
-    ctx.fillText(`Fantôme ${infFmt(gd)} m${fin ? ' (arrêté)' : ''} · ${dd >= 0 ? '+' : '−'}${infFmt(Math.abs(dd))} m`, 14, safeTop + 74, W - 140);
+  // une seule ligne, en haut à gauche : zone · distance · score ×multiplicateur (en défi : zone · où en est le fantôme)
+  ctx.save(); ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = `600 14px ${FONT}`;
+  const m = infMult(), hy = safeTop + 28, maxW = W - 28;
+  if (!infDefi) {
+    const t1 = `Zone ${infZone} · ${infFmt(infDist())} m · ${infFmt(infScore)} pts`;
+    ctx.fillText(t1, 14, hy, maxW - 40);
+    const w0 = Math.min(maxW - 40, ctx.measureText(t1).width);
+    ctx.fillStyle = m > 1 ? '#ffd60a' : 'rgba(255,255,255,0.5)'; ctx.fillText(` ×${m}`, 14 + w0, hy);
+  } else { // défi : où en est le fantôme (au-dessus ↑ ou en dessous ↓ ; ☠️ quand il s'est écrasé)
+    const gd = infGhostDist(), dd = infDist() - gd, fin = infGhostDone(), q = infGhostAt(), up = q && q.y < ship.y;
+    const t0 = `Zone ${infZone} · `; ctx.fillText(t0, 14, hy); const w0 = ctx.measureText(t0).width;
+    ctx.fillStyle = 'rgba(190,225,255,0.95)';
+    ctx.fillText(`Fantôme ${fin ? '☠️' : up ? '↑' : '↓'} ${infFmt(gd)} m · ${dd >= 0 ? '+' : '−'}${infFmt(Math.abs(dd))} m`, 14 + w0, hy, maxW - w0);
   }
   ctx.restore();
+  if (infDefi) infGhostHud();
   if (state !== 'play') return;
   if (t < 1800) banner('Zone passée · plein de gaz', 'ok', t < 1300 ? 1 : 1 - (t - 1300) / 500);
   if (infRage) banner('Surpuissance', 'stab');
@@ -907,14 +947,79 @@ function infHud() {
   const ts = now - infShieldT;
   if (infShield && ts < 1800) banner(infShield > 1 ? `Bouclier ×${infShield}` : 'Bouclier formé', 'gamma', ts < 1300 ? 1 : 1 - (ts - 1300) / 500);
 }
-function infEndLines(ty) {
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  if (sub) { ctx.font = `400 13px ${FONT}`; ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillText(sub, W / 2, ty + 8, W - 30); }
-  ctx.font = `600 15px ${FONT}`; ctx.fillStyle = '#fff'; ctx.fillText(`Zone ${infZone} · ${infFmt(infDist())} m · ${infFmt(infScore)} pts`, W / 2, ty + 34, W - 30);
-  ctx.font = `600 13px ${FONT}`; ctx.fillStyle = '#ffd60a';
-  const rd = infRecD ? 'Nouveau record de distance' : `Record ${infFmt(infBest.m)} m`, rs = infRecS ? 'nouveau record de score !' : `${infFmt(infBest.s)} pts`;
-  ctx.fillText(`${rd} · ${rs}`, W / 2, ty + 58, W - 30);
-  if (infDefi) { const dd = infDist() - infDefi.d; ctx.font = `600 12px ${FONT}`; ctx.fillStyle = 'rgba(190,225,255,0.9)'; ctx.fillText(`Fantôme : ${infDefi.zn ? `zone ${infDefi.zn} · ` : ''}${infFmt(infDefi.d)} m · ${infFmt(infDefi.sc)} pts`, W / 2, ty - 74, W - 30); ctx.font = `700 15px ${FONT}`; ctx.fillStyle = dd > 0 ? '#30d158' : '#ff6b5a'; ctx.fillText(dd > 0 ? `Défi gagné : +${infFmt(dd)} m sur le fantôme !` : `Défi perdu : il te manque ${infFmt(-dd)} m`, W / 2, ty - 50, W - 30); }
+// fin de partie (« Vers l'infini » et défi) : un tableau de score — toi, le fantôme (en défi), ton record — en zone · distance · score,
+// le résultat en titre, et le détail de l'accident en bas
+function infEndPanel(by) {
+  const rows = [{ n: 'Toi', z: infZone, d: infDist(), s: Math.round(infScore), c: '#fff', rd: infRecD, rs: infRecS }];
+  if (infDefi) rows.push({ n: 'Fantôme', z: infDefi.zn || 0, d: infDefi.d, s: infDefi.sc, c: '#87cefa', skull: true });
+  if (infBest.m || infBest.s) rows.push({ n: 'Record', z: infBest.z || 0, d: infBest.m, s: infBest.s, c: '#ffd60a' });
+  const pw = Math.min(W - 24, 360), rh = 30, hh = 24, th = 44, fh = sub || infDefi || infRecD || infRecS ? 34 : 10, ph = th + hh + rows.length * rh + fh + 8;
+  const px = W / 2 - pw / 2, py = by - 14 - ph;
+  ctx.save();
+  ctx.fillStyle = 'rgba(14,16,24,0.92)'; ctx.strokeStyle = 'rgba(255,255,255,0.14)'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 16); ctx.fill(); ctx.stroke();
+  // titre : le résultat
+  let title = msg, tc = '#fff';
+  if (infDefi) { const dd = infDist() - infDefi.d; title = dd > 0 ? `Défi gagné · +${infFmt(dd)} m` : `Défi perdu · −${infFmt(-dd)} m`; tc = dd > 0 ? '#30d158' : '#ff6b5a'; }
+  else if (infRecD || infRecS) { title = 'Nouveau record !'; tc = '#ffd60a'; }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `800 19px ${FONT}`; ctx.fillStyle = tc; ctx.fillText(title, W / 2, py + th / 2 + 2, pw - 24);
+  // colonnes
+  const cx = [px + 14, px + pw * 0.43, px + pw * 0.66, px + pw - 14], hy = py + th + hh / 2;
+  ctx.font = `600 11px ${FONT}`; ctx.fillStyle = 'rgba(255,255,255,0.5)';
+  ctx.textAlign = 'center'; ctx.fillText('ZONE', cx[1], hy); ctx.fillText('DISTANCE', cx[2], hy); ctx.textAlign = 'right'; ctx.fillText('SCORE', cx[3], hy);
+  ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.fillRect(px + 10, py + th + hh - 1, pw - 20, 1);
+  rows.forEach((r, k) => {
+    const y = py + th + hh + rh * k + rh / 2;
+    if (k === 0) { ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.beginPath(); ctx.roundRect(px + 6, y - rh / 2 + 2, pw - 12, rh - 4, 8); ctx.fill(); }
+    ctx.fillStyle = r.c; ctx.textAlign = 'left'; ctx.font = `700 14px ${FONT}`; ctx.fillText(r.n + (r.skull ? ' ☠️' : ''), cx[0], y);
+    ctx.font = `600 14px ${FONT}`; ctx.textAlign = 'center';
+    ctx.fillText(r.z ? String(r.z) : '—', cx[1], y);
+    ctx.fillText(`${infFmt(r.d)} m${r.rd ? ' ★' : ''}`, cx[2], y);
+    ctx.textAlign = 'right'; ctx.fillText(`${infFmt(r.s)}${r.rs ? ' ★' : ''}`, cx[3], y);
+  });
+  // le détail de l'accident
+  const foot = title === msg ? sub : sub ? `${msg} — ${sub}` : msg; // (sans répéter le titre)
+  if (foot) { ctx.textAlign = 'center'; ctx.font = `400 12.5px ${FONT}`; ctx.fillStyle = 'rgba(255,255,255,0.65)'; ctx.fillText(foot, W / 2, py + ph - fh / 2 - 2, pw - 24); }
+  ctx.restore();
+}
+
+// ===== Pause (« Vers l'infini ») : un seul bouton, en bas du côté de la main libre (droitier : à gauche ; gaucher : à droite) ;
+// la fenêtre met le jeu en pause : en-tête « Infinite », trois cases (zone, distance, score ×multiplicateur), le fantôme en défi,
+// puis Reprendre (grand) et Recommencer / Accueil
+const infPauseBtns = () => [{ x: infLeft ? W - 30 : 30, y: ctrl.y - 72, r: 18 }];
+const infPauseHit = e => infMode && state === 'play' && infPauseBtns().some(b => hyp(e.clientX - b.x, e.clientY - b.y) <= b.r + 8);
+function infPauseDraw() {
+  if (!infMode || state !== 'play') return;
+  ctx.save(); ctx.strokeStyle = '#fff'; ctx.fillStyle = '#fff'; ctx.lineWidth = 1.5;
+  for (const b of infPauseBtns()) { ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.stroke(); ctx.fillRect(b.x - 5.5, b.y - 7, 4, 14); ctx.fillRect(b.x + 1.5, b.y - 7, 4, 14); }
+  ctx.restore();
+}
+function infPause() {
+  touches.clear(); keys.clear();
+  const mc = modeColors().inf, rgb = mc.rgb, col = mc.col;
+  modal((box, close) => {
+    box.style.cssText += `;width:min(100%,330px);padding:18px 16px 16px;gap:14px;background:linear-gradient(160deg,rgba(${rgb},0.22),rgba(12,14,22,0.97) 55%);border:1px solid rgba(${rgb},0.45);box-shadow:0 18px 60px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.04) inset`;
+    const head = el('div', { style: 'display:flex;align-items:center;justify-content:space-between' },
+      el('div', { style: `font:italic 700 15px Georgia,'Times New Roman',serif;color:${col};letter-spacing:.5px` }, 'Infinite'),
+      el('div', { style: 'font-size:11px;font-weight:800;letter-spacing:3px;color:rgba(255,255,255,.55)' }, 'PAUSE'));
+    const tile = (lab, val, extra = '') => el('div', { style: `flex:1;min-width:0;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09);border-radius:14px;padding:10px 6px;display:flex;flex-direction:column;align-items:center;gap:4px;${extra}` },
+      el('div', { style: 'font-size:10px;font-weight:700;letter-spacing:1.5px;color:rgba(255,255,255,.5)' }, lab),
+      el('div', { style: 'font-size:18px;font-weight:800;white-space:nowrap' }, val));
+    const m = infMult();
+    const tiles = el('div', { style: 'display:flex;gap:8px' }, tile('ZONE', String(infZone)), tile('DISTANCE', `${infFmt(infDist())} m`), tile('SCORE', `${infFmt(Math.round(infScore))}`));
+    const parts = [head, tiles];
+    if (m > 1) parts.push(el('div', { style: 'text-align:center;font-size:12px;font-weight:700;color:#ffd60a;margin-top:-6px' }, `Multiplicateur ×${m}`));
+    if (infDefi) { const gd = infGhostDist(), dd = infDist() - gd, ok = dd >= 0;
+      parts.push(el('div', { style: `display:flex;align-items:center;justify-content:space-between;gap:8px;background:rgba(135,206,250,.08);border:1px solid rgba(135,206,250,.3);border-radius:12px;padding:9px 12px;font-size:13px` },
+        el('span', { style: 'color:#87cefa;font-weight:700' }, `Fantôme ${infGhostDone() ? '☠️' : ''}`), el('span', { style: 'color:rgba(255,255,255,.8)' }, `${infFmt(gd)} m`),
+        el('span', { style: `font-weight:800;color:${ok ? '#30d158' : '#ff6b5a'}` }, `${ok ? '+' : '−'}${infFmt(Math.abs(dd))} m`))); }
+    const resume = el('button', { class: 'pri', style: `min-height:52px;font-size:17px;font-weight:800;background:${col};border-color:${col};color:#000;border-radius:16px`, onclick: close }, '▶  Reprendre');
+    const sub = st => `flex:1;min-height:44px;font-size:14px;border-radius:14px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.18)${st || ''}`;
+    parts.push(resume, el('div', { style: 'display:flex;gap:8px' },
+      el('button', { style: sub(), onclick: () => { close(); infStart(infDefi); } }, '↻  Recommencer'),
+      el('button', { style: sub(), onclick: () => { close(); cancelJobs(); infQuit(); } }, '⌂  Accueil')));
+    box.append(...parts);
+  });
 }
 
 // ===== Défi : partager sa partie (même parcours) et son fantôme =====
@@ -947,6 +1052,42 @@ function infGhostDist() { // hauteur atteinte par le fantôme à ce moment de so
   let top = S[0][1]; for (let i = 0; i <= n; i++) if (S[i][1] < top) top = S[i][1];
   return Math.max(0, Math.round(S[0][1] - top));
 }
+// défi, à l'écran : une barre de course collée au bord gauche (en bas : le départ ; en haut : la plus grande hauteur des deux) ; juste à sa
+// droite, la moitié droite de chaque vaisseau (le nôtre, et celui du fantôme en bleuté), posée sur la barre. Fantôme hors de la vue : une
+// flèche (et ☠️ s'il vient de s'écraser) au bord haut ou bas de l'écran ; à l'écran : ☠️ à sa place quand il vient de s'écraser
+let infGhostTopOn = false;
+function infGhostHud() {
+  const q = infGhostAt(); infGhostTopOn = false; if (!q || state !== 'play') return;
+  const now = performance.now(), dead = q.end >= 0, L2 = infLeft, x0 = L2 ? W - 5 : 5, cx = x0, side = L2 ? -1 : 1, y0 = safeTop + 56, y1 = bandTop - 186; if (y1 - y0 < 80) return; // (gaucher : barre à droite, moitiés gauches)
+  const me = Math.max(0, infStartY - ship.y), gh = Math.max(0, infStartY - q.y), top = Math.max(infDefi.d || 0, infDist(), gh, 500) * 1.05;
+  const yOf = h => y1 - (y1 - y0) * Math.min(1, h / top);
+  ctx.save();
+  ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0, y1); ctx.stroke();
+  const half = (kind, y, side, alpha) => { // une moitié de vaisseau (side -1 : moitié gauche, +1 : moitié droite), sa ligne médiane en cx
+    ctx.save(); ctx.beginPath(); ctx.rect(side < 0 ? cx - 30 : cx, y - 30, 30, 60); ctx.clip(); ctx.globalAlpha = alpha;
+    drawShip(kind, cx, y, -Math.PI / 2, 1.5, 0, false); ctx.restore();
+  };
+  if (dead) { ctx.font = `14px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('☠️', cx + side * 8, yOf(gh)); }
+  else half(infDefi.k || shipKind, yOf(gh), side, 0.55);
+  if (!ship.dead) half(shipKind, yOf(me), side, 1); // (les deux : moitié droite, sur la barre)
+  // repère du fantôme : hors de la vue, au bord haut (sous la ligne du score) ou en bas, juste au-dessus des commandes — une flèche,
+  // ou ☠️ à sa place s'il vient de s'écraser, avec la distance ; à l'écran : ☠️ à sa place, là où il s'est écrasé (5 s)
+  const sx = ox + q.x * scale, sy = oy + q.y * scale, topE = safeTop + 58, bLim = Math.min(bandTop - 8, ctrl.y - 104), shY = oy + ship.y * scale, botE = Math.max(Math.min(shY + 34, bLim), Math.min(bLim, Math.max(shY + 24, (shY + bLim) / 2))); /* en bas : entre le vaisseau et les commandes (au-dessus du bouton pause) */
+  const out = sy < topE || sy > bandTop - 14, upA = sy < topE; // (sous le haut des commandes : on ne le voit plus, il compte comme hors de la vue)
+  const ex = Math.max(36, Math.min(W - 36, sx)), ey = upA ? topE : botE, pul = 0.7 + 0.3 * Math.sin(now / 150);
+  infGhostTopOn = out && upA && (!dead || q.end < 5); // (les messages du haut se décalent pour ne pas le cacher)
+  if (out && (!dead || q.end < 5)) {
+    ctx.fillStyle = `rgba(135,206,250,${pul})`;
+    if (dead) { ctx.font = `20px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('☠️', ex, ey); }
+    else { ctx.beginPath(); if (upA) { ctx.moveTo(ex, ey - 9); ctx.lineTo(ex - 8, ey + 3); ctx.lineTo(ex + 8, ey + 3); } else { ctx.moveTo(ex, ey + 9); ctx.lineTo(ex - 8, ey - 3); ctx.lineTo(ex + 8, ey - 3); } ctx.closePath(); ctx.fill(); }
+    ctx.font = `600 11px ${FONT}`; const dTxt = `${infFmt(Math.round(Math.abs(q.y - ship.y)))} m`;
+    if (upA) { ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText(dTxt, ex, ey + (dead ? 12 : 6)); }
+    else { const right = ex < W - 80; ctx.textAlign = right ? 'left' : 'right'; ctx.textBaseline = 'middle'; ctx.fillText(dTxt, ex + (right ? 1 : -1) * (dead ? 14 : 12), ey); } // en bas : la distance à côté
+  } else if (!out && dead && q.end < 5) {
+    ctx.globalAlpha = Math.min(1, 5 - q.end); ctx.font = `${Math.round(20 + 8 * Math.min(1, q.end * 3))}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('☠️', sx, sy); ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+}
 function infGhostDraw(u) { // le fantôme : son vaisseau, translucide, dans un halo bleuté
   const q = infGhostAt(); if (!q) return;
   const al = q.end < 0 ? 1 : Math.max(0, 1 - q.end / 1.2); if (al <= 0) return; // à la fin de son vol, il s'efface
@@ -965,9 +1106,28 @@ async function infDefiPack() {
   // graine de départ (celui qui reçoit refait les mêmes essais de planète éclairée), planète de départ, vaisseau, résultat, zones, fantôme
   const data = { v: 1, seed: infSeedBase, sp: { type: sp.type, skin: sp.skin, pal: sp.pal, seed: sp.seed }, k: infGhost.k, d: infDist(), sc: Math.round(infScore), zn: infZone, cfg: { db: infDebit, inv: infInvert ? 1 : 0 }, z, g };
   const raw = new TextEncoder().encode(JSON.stringify(data));
-  if (typeof CompressionStream === 'function') { try { return 'z' + b64u(await streamBytes(raw, new CompressionStream('deflate-raw'))); } catch (e) {} }
-  return 'j' + b64u(raw);
+  let pay = null; // Z + données compressées (ou J + données brutes), en base64, puis en glyphes extraterrestres signés comme la sauvegarde
+  if (typeof CompressionStream === 'function') { try { pay = 'Z' + b64s(await streamBytes(raw, new CompressionStream('deflate-raw'))); } catch (e) {} }
+  if (!pay) pay = 'J' + b64s(raw);
+  return alienGlyphs(pay, '🏁');
 }
+const b64s = bytes => b64u(bytes).replace(/-/g, '+').replace(/_/g, '/');
+function alienGlyphs(b, head) { // même habit que la sauvegarde : glyphes par groupes de 5, signature à la fin, 🛸 pour finir
+  const h = fnv(b), chk = Array.from({ length: 6 }, (_, k) => B64[(h >>> (k * 5)) & 63]).join('');
+  return head + ' ' + [...(b + chk)].map(c => alienOf[c]).join('').match(/.{1,5}/gu).join(' ') + ' 🛸';
+}
+async function infDefiDecode(txt) { // un message extraterrestre de défi (ou, pour les anciens, un code / un lien)
+  const raw = [...String(txt || '')].filter(g => b64Of[g] !== undefined).map(g => b64Of[g]).join('');
+  if (raw.length >= 10) {
+    const b = raw.slice(0, -6), chk = raw.slice(-6), h = fnv(b);
+    if (Array.from({ length: 6 }, (_, k) => B64[(h >>> (k * 5)) & 63]).join('') !== chk) throw new Error('message retouché');
+    if (b[0] !== 'Z' && b[0] !== 'J') throw new Error('pas un défi');
+    return infDefiUnpack((b[0] === 'Z' ? 'z' : 'j') + b.slice(1).replace(/\+/g, '-').replace(/\//g, '_'));
+  }
+  const c = infDefiFind(txt); if (!c) throw new Error('aucun défi');
+  return infDefiUnpack(c);
+}
+
 async function infDefiUnpack(code) {
   let raw = unb64u(code.slice(1));
   if (code[0] === 'z') raw = await streamBytes(raw, new DecompressionStream('deflate-raw'));
@@ -987,12 +1147,12 @@ function infShare() { // le défi se partage sous forme de code (une simple cha�
 function infShareText(code) {
   const manual = () => modal((box, close) => { // si la copie est refusée : le code, à copier à la main
     box.style.width = 'min(100%,340px)';
-    const ta = el('textarea', { style: 'width:100%;height:90px;font-size:12px;background:#111;color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:8px' }); ta.value = code; ta.readOnly = true;
-    box.append(el('h3', {}, 'Code du défi'), ta, el('button', { class: 'pri', onclick: close }, 'OK')); setTimeout(() => { ta.focus(); ta.select(); }, 50);
+    const ta = el('textarea', { style: 'width:100%;height:90px;font-size:16px;touch-action:manipulation;background:#111;color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:8px' }); ta.value = code; ta.readOnly = true;
+    box.append(el('h3', {}, 'Message du défi'), ta, el('button', { class: 'pri', onclick: close }, 'OK')); setTimeout(() => { ta.focus(); ta.select(); }, 50);
   });
   if (navigator.share) { navigator.share({ text: code }).catch(err => { if (err && err.name !== 'AbortError') copyCode(); }); return; }
   copyCode();
-  function copyCode() { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(() => infToast('Code du défi copié'), manual); else manual(); }
+  function copyCode() { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(() => infToast('Message extraterrestre copié'), manual); else manual(); }
 }
 const infDefiFind = txt => // (un lien ou un message contenant le code marchent aussi)
   { const m = String(txt || '').match(/defi=([zj][A-Za-z0-9_-]{8,})/) || String(txt || '').match(/(?:^|[^A-Za-z0-9_-])([zj][A-Za-z0-9_-]{30,})(?![A-Za-z0-9_-])/); return m ? m[1] : null; }; // le code, dans un lien ou un message collé
@@ -1005,13 +1165,12 @@ function infDefiModal() {
     const t = (x, st = '') => el('div', { style: 'font-size:13px;line-height:1.4;' + st }, x);
     const share = last ? card(t('Ma dernière partie', 'font-weight:700'), t(`${last.zn ? `Zone ${last.zn} · ` : ''}${infFmt(last.d)} m · ${infFmt(last.sc)} pts`, 'color:rgba(255,255,255,.7)'),
       el('div', { class: 'row' },
-        el('button', { onclick: () => { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(last.c).then(() => infToast('Code du défi copié'), () => showCode(last.c)); else showCode(last.c); } }, 'Copier le code'),
+        el('button', { onclick: () => { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(last.c).then(() => infToast('Message extraterrestre copié'), () => showCode(last.c)); else showCode(last.c); } }, 'Copier le message'),
         el('button', { class: 'pri', onclick: () => { if (navigator.share) navigator.share({ text: last.c }).catch(() => {}); else showCode(last.c); } }, 'Partager')))
       : card(t('Ma dernière partie', 'font-weight:700'), t('Joue une partie de « Vers l’infini » : tu pourras ensuite la partager en défi.', 'color:rgba(255,255,255,.6)'));
-    const ta = el('textarea', { placeholder: 'Colle ici le code du défi', style: 'width:100%;height:76px;font-size:14px;background:#111;color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:8px;resize:none' });
+    const ta = el('textarea', { placeholder: 'Colle ici le message extraterrestre du défi…', style: 'width:100%;height:76px;font-size:16px;touch-action:manipulation;background:#111;color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:8px;resize:none' });
     const go = el('button', { class: 'pri', onclick: async () => {
-      const c = infDefiFind(ta.value); if (!c) { infToast('Aucun code de défi trouvé'); return; }
-      try { const d = await infDefiUnpack(c); close(); infToast(`Défi : ${d.zn ? `zone ${d.zn} · ` : ''}${infFmt(d.d)} m · ${infFmt(d.sc)} pts`); infStart(d); } catch (e) { infToast('Ce code de défi est illisible'); }
+      try { const d = await infDefiDecode(ta.value); close(); infToast(`Défi : ${d.zn ? `zone ${d.zn} · ` : ''}${infFmt(d.d)} m · ${infFmt(d.sc)} pts`); infStart(d); } catch (e) { infToast('📡 Signal brouillé : ce n’est pas un défi (ou il a été retouché)'); }
     } }, 'Relever le défi');
     const showCode = msg => { ta.value = msg; ta.focus(); ta.select(); infToast('Copie impossible : sélectionne le texte'); };
     box.append(el('h3', {}, 'Défis'), share, card(t('Relever un défi', 'font-weight:700'), ta, go), el('button', { onclick: close }, 'Fermer'));

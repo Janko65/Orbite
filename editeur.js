@@ -60,12 +60,13 @@ const ED = { mode: 'perso', levels: [], cur: 0, sel: null, tab: 'astre', drag: n
   .step button{min-height:40px;padding:0 10px}
   .bar{height:8px;border-radius:4px;background:#2a2a2e;overflow:hidden}.bar i{display:block;height:100%;background:#fff;width:0}
   .ok{color:#30d158}.ko{color:#ff6b61}
+  .modal,.modal *{touch-action:manipulation} /* pas de zoom au double appui dans les fenêtres (coller un défi, une sauvegarde…) */
   .modal{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:calc(env(safe-area-inset-top) + 20px) 20px calc(env(safe-area-inset-bottom) + 20px)}
   .modal .box{background:#141417;border:1px solid rgba(255,255,255,.2);border-radius:16px;padding:18px;width:min(100%,360px);display:flex;flex-direction:column;gap:12px;color:#fff;font:15px system-ui,-apple-system,sans-serif;box-sizing:border-box;max-height:100%;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch}
   .modal .box > *{flex-shrink:0}
   .modal h3{margin:0;font-size:18px}
   .modal input,.modal button,.modal textarea{font:inherit;color:#fff;background:#1c1c20;border:1px solid rgba(255,255,255,.25);border-radius:10px;min-height:44px;padding:0 12px}
-  .modal textarea{min-height:160px;padding:8px;font:12px ui-monospace,monospace}
+  .modal textarea{min-height:160px;padding:8px;font:16px ui-monospace,monospace} /* 16 px : sinon l'iPhone zoome en touchant le champ */
   .modal button.pri{background:#fff;color:#000}
   .menu{display:flex;flex-direction:column;gap:8px}
   `;

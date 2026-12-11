@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 348; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 364; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -66,7 +66,8 @@ function persoSave(k, arr) { try { localStorage.setItem(persoKey(k), JSON.string
 let gammaScrew = 0, gammaOut = 0; // vis d'arrimage : 0 → 1 en 1 s à l'enclenchement ; au lâcher (gammaOut : 1 = éjection, 2 = annulation), elle remonte en 1 s avant de libérer le vaisseau
 let gammaFired = false, gamma = 0, gammaZ = 0, gammaOn = false, gammaUsed = false, gammaAtt = null, gammaTh = null, groundBody = -1;
 const GAMMA_A = 8, GAMMA_TIME = 2.5; // poussée (accélération donnée à un astre de référence, r = 100) ; durée de la jauge une fois entamée
-const gammaBtn = () => ({ x: ctrl.x - ctrl.r - 52, y: ctrl.y, r: 22 });
+const gammaBtn = () => ({ x: handL() ? ctrl.x + ctrl.r + 52 : ctrl.x - ctrl.r - 52, y: ctrl.y, r: 22 }); // (gaucher, en infini : à droite)
+const handL = () => typeof infLeft !== 'undefined' && infMode && infLeft; // « Vers l'infini », réglage gaucher : boutons Gamma ↔ Réglages/Boussole inversés
 const gammaReady = () => infMode ? state === 'play' && departed && !ship.dead && !gammaUsed && !infRage && !infRecAnim && (gamma > 0.02 || infShield > 0 || infOver) : customPlay() && state === 'play' && departed && !gammaOn && gamma > 0.02 && shipOnGround && groundBody >= 0 && B[groundBody] && !B[groundBody].gone && !B[groundBody].star && !ship.dead;
 function gammaStart() { // le vaisseau s'arrime à l'astre
   if (infMode) { infBoostStart(); return; } // « Vers l'infini » : Gamma est une propulsion, à lancer quand on veut
@@ -214,14 +215,14 @@ checkModifiedLevels();
 // avec moins de pixels (définition ×0,8 à chaque cran, jusqu'à 1 pixel par point) ; retour à la normale en quittant le mode
 let renderK = 1, slowAvg = 16, slowT = 0;
 function renderAdapt(fdt) {
-  if (!infMode || screen !== 'game' || state !== 'play' || homeTr || document.hidden) { slowT = 0; return; }
+  if (!infMode && renderK !== 1 && (screen !== 'game' || !launched)) { renderK = 1; slowT = 0; slowAvg = 16; resize(); buildTextures(); return; } // niveaux : chaque essai (et tout écran hors partie) repart en pleine définition
+  if (screen !== 'game' || (infMode ? state !== 'play' : !launched) || homeTr || homeBg || document.hidden) { slowT = 0; return; } // niveaux : aussi après la fin (la matière continue de vivre)
   slowAvg += (fdt * 1000 - slowAvg) * 0.1;
   slowT = slowAvg > 21 ? slowT + fdt : 0;
   const full = Math.min(window.devicePixelRatio || 1, 2);
   if (slowT > 1 && full * renderK > 1.01) { renderK = Math.max(1 / full, renderK * 0.8); slowT = 0; slowAvg = 16; resize(); buildTextures(); }
 }
 function resize() {
-  if (!infMode) renderK = 1;
   dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2) * renderK);
   W = innerWidth; H = innerHeight;
   cv.width = W * dpr; cv.height = H * dpr;
@@ -720,7 +721,7 @@ const ringForm = p => { const f = RING_FORMS[p.ringForm] || RING_FORMS.classique
 const RING_SEG = 320, RING_DR = 0.08; // anneau = dessin en cases (rangées × segments), chaque case destructible
 // débris d'anneaux (niveaux et infini) : chaque case détruite devient RING_PX minuscules rochers, qui ne disparaissent jamais
 // (sauf avalés par une étoile) ; ils ne sont pas éclaircis par le réglage « Particules », et passent avant les autres au plafond
-const RING_PX = 2, RING_PX_SZ = 1, RING_DUST_MAX = 20000;
+const RING_PX = 6, RING_PX_SZ = 1, RING_DUST_MAX = 60000;
 const ringPx = () => RING_PX;
 function ringCells(p) {
   const f = ringForm(p), rows = [];
@@ -806,9 +807,43 @@ function beltRocks(b) {
 const BELT_BINS = 96;
 const cr0 = q => (Math.sin(q.a * 91.7 + q.dr * 3.1) * 0.5 + 0.5); // petite variation de taille propre à chaque rocher
 let beltGone = {}; // index de ceinture → Set des cailloux arrachés (remis à zéro à chaque niveau)
+// halos des gouttes de magma : additionnés à la main dans une image à la résolution de l'écran en points, puis posés en une fois (mode « lighter »)
+// (des milliers de petits disques translucides tracés un à un coûtaient plus que tout le reste de l'image)
+let haloCv = null, haloImg = null, haloBox = null;
+function haloPaint(halo) {
+  const hw = Math.max(1, Math.ceil(W)), hh = Math.max(1, Math.ceil(H));
+  if (!haloCv) haloCv = document.createElement('canvas');
+  if (haloCv.width !== hw || haloCv.height !== hh) { haloCv.width = hw; haloCv.height = hh; haloImg = null; haloBox = null; }
+  const hc = haloCv.getContext('2d');
+  if (!haloImg) haloImg = hc.createImageData(hw, hh);
+  const d = haloImg.data;
+  if (haloBox) { const [x0, y0, x1, y1] = haloBox; for (let y = y0; y <= y1; y++) d.fill(0, (y * hw + x0) * 4, (y * hw + x1 + 1) * 4); } // efface ce qui avait été peint
+  const m = ctx.getTransform(), f = hw / cv.width, ma = m.a * f, mb = m.b * f, mc = m.c * f, md = m.d * f, me = m.e * f, mf = m.f * f, ks = Math.hypot(ma, mb);
+  let bx0 = hw, by0 = hh, bx1 = -1, by1 = -1;
+  halo.forEach((a, mq) => {
+    const hot = 1 - mq, al = 0.22 * (Math.round(hot * 1024) / 1024), cr = 255 * al, cg = (90 + 80 * hot | 0) * al, cb = 20 * al;
+    for (const q of a) {
+      const R = q.sz / scale * (q.seam ? 1.4 + hot * 0.6 : 2.2 + hot) * ks, cx = ma * q.x + mc * q.y + me, cy = mb * q.x + md * q.y + mf;
+      const x0 = Math.max(0, Math.floor(cx - R)), x1 = Math.min(hw - 1, Math.ceil(cx + R)), y0 = Math.max(0, Math.floor(cy - R)), y1 = Math.min(hh - 1, Math.ceil(cy + R));
+      if (x0 > x1 || y0 > y1) continue;
+      if (x0 < bx0) bx0 = x0; if (x1 > bx1) bx1 = x1; if (y0 < by0) by0 = y0; if (y1 > by1) by1 = y1;
+      for (let y = y0; y <= y1; y++) { const dy = y + 0.5 - cy; for (let x = x0; x <= x1; x++) {
+        const dx = x + 0.5 - cx, c = R + 0.5 - Math.sqrt(dx * dx + dy * dy); if (c <= 0) continue;
+        const w = c < 1 ? c : 1, k = (y * hw + x) * 4; d[k] += cr * w; d[k + 1] += cg * w; d[k + 2] += cb * w; d[k + 3] = 255;
+      } }
+    }
+  });
+  if (bx1 < 0) { haloBox = null; return; }
+  haloBox = [bx0, by0, bx1, by1];
+  hc.putImageData(haloImg, 0, 0, bx0, by0, bx1 - bx0 + 1, by1 - by0 + 1);
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalCompositeOperation = 'lighter';
+  const sx = cv.width / hw, sy = cv.height / hh; ctx.drawImage(haloCv, bx0, by0, bx1 - bx0 + 1, by1 - by0 + 1, bx0 * sx, by0 * sy, (bx1 - bx0 + 1) * sx, (by1 - by0 + 1) * sy);
+  ctx.restore();
+}
+let beltRotFix = null, grainF = 0; // rotation des ceintures figée le temps d'une image (mise à jour des grains)
 function beltRockAt(px, py, pad = 0) {
   if (!B || !B.belts) return null;
-  const rot = performance.now() / 1000 * 0.02;
+  const rot = beltRotFix ?? performance.now() / 1000 * 0.02;
   for (const [bi, b] of B.belts.entries()) {
     const gone = beltGone[bi];
     if (beltDist(b, px, py) > b.w / 2 + 12 + pad) continue;
@@ -2111,8 +2146,8 @@ const restartBtn = () => ({ x: W - 118, y: safeTop + 10, w: 110, h: 36 });
 const helpBtn = () => ({ x: W - 166, y: safeTop + 6, w: 44, h: 44 });
 const validBtn = () => { const r = ctrl.r * 0.62; return { x: ctrl.x - r, y: ctrl.y - r, w: 2 * r, h: 2 * r }; }; // rond, au centre de la commande
 let validT = -1e9; // moment de la validation : on ignore la commande juste après (double appui malheureux)
-const modeBtn = () => ({ x: W - 48, y: ctrl.y + 6, w: 36, h: 36 }); // bascule boussole / fixe, à droite de la commande
-const gBtn = () => ({ x: W - 48, y: ctrl.y - 42, w: 36, h: 36 }); // réglage du centre de gravité, juste dessous
+const modeBtn = () => ({ x: handL() ? 12 : W - 48, y: ctrl.y + 6, w: 36, h: 36 }); // bascule boussole / fixe, à droite de la commande
+const gBtn = () => ({ x: handL() ? 12 : W - 48, y: ctrl.y - 42, w: 36, h: 36 }); // réglage du centre de gravité, juste dessous
 const statusIcons = () => [{ x: 12, y: ctrl.y - 42, w: 36, h: 36 }, { x: 12, y: ctrl.y + 6, w: 36, h: 36 }];
 const TIPS = [
   ['Trajectoire prévue', 'Ta route si tu ne touches à rien.'],
@@ -2172,8 +2207,9 @@ cv.addEventListener('pointerdown', e => {
     endPan = { id: e.pointerId, x: e.clientX, y: e.clientY, px: view.px, py: view.py, on: false }; // un doigt (même posé sur un astre) fait glisser la carte
     return;
   }
-  if (inBox(e, menuBtn())) { cancelJobs(); if (infMode) infQuit(); else if (testMode) backToEditor(); else if (playCtx) openPerso(); else screen = 'levels'; return; }
-  if (inBox(e, restartBtn())) { if (infMode) infStart(); else loadLevel(lvl, testMode || playCtx ? L : undefined); return; }
+  if (!infMode && inBox(e, menuBtn())) { cancelJobs(); if (infMode) infQuit(); else if (testMode) backToEditor(); else if (playCtx) openPerso(); else screen = 'levels'; return; }
+  if (infPauseHit(e)) { infPause(); return; } // « Vers l'infini » : pause (Recommencer est dedans)
+  if (!infMode && inBox(e, restartBtn())) { loadLevel(lvl, testMode || playCtx ? L : undefined); return; }
   if (state === 'play' && inBox(e, gBtn())) { touches.clear(); keys.clear(); if (infMode) infOpenCfg(); else openGModal(); return; }
   if (state === 'play' && inBox(e, modeBtn())) { fixedNorth = !fixedNorth; try { localStorage.setItem('orbite-commande', fixedNorth ? 'fixe' : 'boussole'); } catch (err) {} return; }
   // avant le lancement : un appui sur une icône de statut l'explique
@@ -2201,7 +2237,7 @@ cv.addEventListener('pointerdown', e => {
       const pi = planetAt(e.clientX, e.clientY); // un astre touché : sa gravité et son orbite (un seul à la fois)
       if (startLocked(pi)) return;
       if (pi >= 0) { selPlanet = selPlanet === pi ? -1 : pi; return; }
-      taps = [simPoint(e.clientX, e.clientY)]; runPlan(); // le vide touché : simulation vers ce point
+      if (!infMode) { taps = [simPoint(e.clientX, e.clientY)]; runPlan(); } // le vide touché : simulation vers ce point (pas en « Vers l'infini »)
       return;
     }
   } else if (inGame) { // en vol : les astres restent cliquables
@@ -2477,6 +2513,7 @@ function tick() {
     if (launched && L._dyn) stepDyn(DT);
     if (launched) wt += DT;
     B = snapshot(L, wt);
+    if (infMode) infEndTick(); // « Vers l'infini » : on allège ce qui continue après la fin
     return;
   }
   const B0 = snapshot(L, wt);
@@ -3850,7 +3887,7 @@ function ringReleaseStep() {
 function ringDustCell(i, p, b, f, rows, ri, sg, m, scat) {
   const row = rows[ri], da = Math.PI * 2 / RING_SEG, c = Math.cos(f.tilt), sn = Math.sin(f.tilt), r0 = (row.a + row.b) / 2 * p.r, v = m ? Math.sqrt(m / r0) : 0;
   const dim = 0.4 + 0.5 * (row.al ?? 1), rgb = shade(ringColor(p), row.k).slice(4, -1).split(',').map(x => Math.round(+x * dim)).join(',');
-  for (let n = 0; n < RING_PX; n++) {
+  for (let n = 0, N = ringPx(); n < N; n++) {
     const a = (sg + Math.random()) * da, rr = r0 + (Math.random() - 0.5) * RING_DR * p.r, lx = rr * Math.cos(a), ly = rr * Math.sin(a) * f.flat, vlx = -Math.sin(a) * v, vly = Math.cos(a) * v * f.flat, an = Math.random() * Math.PI * 2, j = Math.random() * scat;
     particles.push({ x: b.x + lx * c - ly * sn, y: b.y + lx * sn + ly * c, vx: b.vx + vlx * c - vly * sn + Math.cos(an) * j, vy: b.vy + vlx * sn + vly * c + Math.sin(an) * j, life: Infinity, max: 1, rgb, sz: RING_PX_SZ, grav: true, slide: true, ring: true });
   }
@@ -4486,7 +4523,7 @@ let banners = [];
 const BANNER_RGB = { warn: '255,179,64', stab: '255,69,58', ok: '48,209,88', info: '100,210,255', gamma: '135,206,250' };
 function banner(text, kind = 'info', alpha = 1) { if (!banners.some(b => b.text === text)) banners.push({ text, kind, alpha }); }
 function drawBanners(y0) {
-  if (infMode) { banners = infBanners(banners); y0 = safeTop + 104; } // « Vers l'infini » : un seul message à la fois, temporaire, en haut (plus devant le vaisseau)
+  if (infMode) { banners = infBanners(banners); y0 = safeTop + 104 + (infGhostTopOn ? 40 : 0); } // (repère du fantôme en haut : le message descend d'un cran) // « Vers l'infini » : un seul message à la fois, temporaire, en haut (plus devant le vaisseau)
   if (!banners.length) return;
   const h = 22, gap = 4;
   ctx.save(); ctx.font = `600 11.5px ui-monospace, Menlo, Consolas, monospace`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
@@ -4813,7 +4850,7 @@ function home3D(g, cw, ch, xc, uP, th) {
       R[y] = x0 < 0 ? 0 : Math.min(rev ? Infinity : cf.rb * uP, Math.max(xc - x0, x1 + 1 - xc));
     }
     const wing = side => { const cv2 = document.createElement('canvas'); cv2.width = cw; cv2.height = ch; const im = new ImageData(new Uint8ClampedArray(d), cw, ch), q = im.data;
-      for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { const dx = (x + 0.5 - xc) * side; if (dx <= R[y]) q[(y * cw + x) * 4 + 3] = 0; } cv2.getContext('2d').putImageData(im, 0, 0); return cv2; };
+      for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { const dx = (x + 0.5 - xc) * side; if (dx <= R[y] - 1.5) q[(y * cw + x) * 4 + 3] = 0; } /* (1,5 px de recouvrement avec le corps : pas de fente verticale à la jointure) */ cv2.getContext('2d').putImageData(im, 0, 0); return cv2; };
     const body = document.createElement('canvas'); body.width = cw; body.height = ch;
     const hasW = !cf.rev || cf.legs;
     M = home3DMemo = { key, d, R, wr: hasW ? wing(1) : null, wl: hasW ? wing(-1) : null, body, out: new ImageData(cw, ch), th: -1 };
@@ -4890,6 +4927,43 @@ function drawHomeGlobe(px, py, R, lt, frac, maxY = Infinity, pxu = 1) {
     ctx.save(); ctx.beginPath(); ctx.arc(px, py, R * 1.035, 0, Math.PI * 2); ctx.arc(px, py, R, 0, Math.PI * 2, true); ctx.clip(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = cg; ctx.fillRect(px - R * 1.1, py - R * 1.1, R * 2.2, R * 2.2); ctx.restore();
   }
 }
+// titre de l'accueil : « Orbite » (une orbite légère en pointillé autour du « e ») qui devient « Infinite » sur la page « Vers l'infini »
+// (« Inf » dans une autre écriture, trois boucliers en arcs vers la droite au bout du mot) ; fondu glissé selon le glissé entre les pages
+function drawHomeTitle(ty) {
+  const p = Math.max(0, Math.min(1, homeP)), now = performance.now(), sm = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+  const aO = 1 - sm((p - 0.08) / 0.42), aI = sm((p - 0.5) / 0.42); // l'un s'efface avant que l'autre n'apparaisse (pas de mot fantôme au moindre glissé)
+  ctx.save(); ctx.textBaseline = 'middle';
+  if (aO > 0) { // Orbite : le point du « i » s'est échappé et tourne en orbite (pointillé léger) autour du « e »
+    ctx.globalAlpha = aO; const dx = -(1 - aO) * 30;
+    ctx.font = `800 48px ${FONT}`; ctx.fillStyle = '#fff'; ctx.textAlign = 'left';
+    const word = 'Orb\u0131te', wAll = ctx.measureText(word).width, x0 = W / 2 - wAll / 2 + dx; // (ı : i sans point)
+    ctx.fillText(word, x0, ty);
+    const wOrb = ctx.measureText('Orb').width, wI = ctx.measureText('\u0131').width, wE = ctx.measureText('e').width;
+    const ix = x0 + wOrb + wI / 2, iy = ty - 17, ex = x0 + wAll - wE / 2, ey = ty + 2; // point du i (sa place d'origine), centre du e
+    const ddx = ix - ex, ddy = iy - ey, rx = Math.hypot(ddx, ddy), ry = rx * 0.3, tl = Math.atan2(ddy, ddx); // l'orbite passe par la place du point
+    ctx.save(); ctx.translate(ex, ey); ctx.rotate(tl);
+    ctx.setLineDash([2, 4]); ctx.lineWidth = 1.3; ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.beginPath(); ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+    const a = (now / 5200 % 1) * Math.PI * 2; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(Math.cos(a) * rx, Math.sin(a) * ry, 4.6, 0, Math.PI * 2); ctx.fill(); // le point du i
+    ctx.restore();
+  }
+  if (aI > 0) { // Infinite
+    ctx.globalAlpha = aI; const dx = (1 - aI) * 30, col = modeColors().inf;
+    const fInf = `italic 700 50px Georgia, 'Times New Roman', serif`, fRest = `800 46px ${FONT}`;
+    ctx.font = fInf; const w1 = ctx.measureText('Inf').width; ctx.font = fRest; const w2 = ctx.measureText('inite').width;
+    const sw = 36, x0 = W / 2 - (w1 + w2 + sw) / 2 + dx;
+    ctx.textAlign = 'left';
+    const g = ctx.createLinearGradient(x0, 0, x0 + w1, 0); g.addColorStop(0, '#fff'); g.addColorStop(1, col.col);
+    ctx.font = fInf; ctx.fillStyle = g; ctx.fillText('Inf', x0, ty + 1);
+    ctx.font = fRest; ctx.fillStyle = '#fff'; ctx.fillText('inite', x0 + w1 + 2, ty);
+    const sx = x0 + w1 + w2 + 6, pul = 0.75 + 0.25 * Math.sin(now / 260); // trois boucliers : chevrons très pointus, emboîtés, vers la droite
+    ctx.lineCap = 'round'; ctx.lineJoin = 'miter'; ctx.miterLimit = 10;
+    for (let k = 0; k < 3; k++) {
+      const h = 12 + k * 5, tip = sx + 8 + k * 9; ctx.lineWidth = 3 - k * 0.5; ctx.strokeStyle = `rgba(${INF_SHIELD_RGB[k][1]},${(0.98 - k * 0.12) * pul})`; // bleu, vert, rouge : les couleurs des boucliers du jeu
+      ctx.beginPath(); ctx.moveTo(tip - 10 - k * 2, ty - h); ctx.quadraticCurveTo(tip - 4, ty - h * 0.35, tip, ty); ctx.quadraticCurveTo(tip - 4, ty + h * 0.35, tip - 10 - k * 2, ty + h); ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
 function drawHome() {
   drawBackdrop();
   if (homeBg && L && homeFade > 0) { // le niveau de fond, un peu assombri ; il apparaît et disparaît en fondu (lumières comprises)
@@ -4916,8 +4990,7 @@ function drawHome() {
     uiKeep = ctx; ctx = homeUiCv.getContext('2d'); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
   // titre
-  ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.font = `800 48px ${FONT}`; ctx.fillText('Orbite', W / 2, hl.titleY);
+  drawHomeTitle(hl.titleY);
   const total = LV.reduce((a, _, i) => a + starsOf(i), 0), ib = typeof infBest !== 'undefined' ? infBest : { m: 0, s: 0 };
   const mc = modeColors();
   const vis = c => c.x + c.w > 0 && c.x < W;
@@ -5222,24 +5295,28 @@ function draw() {
 
   // pixels opaques (épave, poussière posée) regroupés par couleur : un seul remplissage par couleur au lieu d'un par pixel
   // grain de rayon r : petit, un carré (rapide) ; dès qu'il se voit (plus d'1 px d'écran), un disque — jamais de gros carrés
+  const seen = new Set(); let gid = 0; const dup = (x, y) => { const k = ((Math.round(x * scale + ox) + 200) * 4096 + Math.round(y * scale + oy) + 200) * 8192 + gid; if (seen.has(k)) return true; seen.add(k); return false; }; /* grain opaque recouvert par un autre de même teinte au même point de l'écran : inutile de le tracer */
+  const TAU = Math.PI * 2, dot1 = (x, y, r) => { if (r * scale > 0.9) { ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill(); } else ctx.fillRect(x - r, y - r, r * 2, r * 2); }; /* un grain tracé seul : bien plus rapide qu'un immense chemin de milliers de disques */
   const dot = (x, y, r) => { if (r * scale > 0.9) { ctx.moveTo(x + r, y); ctx.arc(x, y, r, 0, Math.PI * 2); } else ctx.rect(x - r, y - r, r * 2, r * 2); };
   const opaque = new Map(), put = (fs, x, y, w, sq) => { const key = sq ? fs + '|' : fs; let a = opaque.get(key); if (!a) opaque.set(key, a = []); a.push(x, y, w); }, blobs = [];
-  const tide = TIDE_RGB.map(() => []), jets = TIDE_RGB.map(() => []), own = new Map(), dust = [];
+  const tide = TIDE_RGB.map(() => []), jets = TIDE_RGB.map(() => []), own = new Map(), dust = [], fade = new Map();
+  const cvx0 = -ox / scale - 20, cvx1 = (W - ox) / scale + 20, cvy0 = -oy / scale - 20, cvy1 = (H - oy) / scale + 20; /* hors de l'écran : rien à tracer */
   for (const q of particles) {
+    if (q.x < cvx0 || q.x > cvx1 || q.y < cvy0 || q.y > cvy1) continue;
     if (q.tide !== undefined) { const k = Math.min(7, Math.max(0, q.tb | 0)); if (q.jet) jets[k].push(q.x, q.y, q.vx, q.vy); else if (q.c && k < 3) { let a = own.get(q.c); if (!a) own.set(q.c, a = []); a.push(q.x, q.y, (q.sz || 1) / scale); } else tide[k].push(q.x, q.y, (q.sz || 1) / scale); continue; } // grain encore froid : la couleur de sa surface
     const al = Math.max(0, Math.min(1, q.life / q.max)), qs = (q.sz || (q.rgb ? 2 : 1.2)) / scale; // poussière d'anneaux un peu plus grosse ; coups de redressement plus fins
     if (q.mdust !== undefined) { const key = Math.round(q.mdust * 10) * 5 + Math.max(0, Math.min(4, Math.ceil(al * 5) - 1)); (dust[key] || (dust[key] = [])).push(q.x, q.y, qs); continue; }
     if (q.magma !== undefined) { blobs.push(q); continue; }
     if (al >= 1) { if (q.fsr !== q.rgb || !q.fs) { q.fsr = q.rgb; q.fs = `rgb(${q.rgb || '255,255,255'})`; } put(q.fs, q.x - qs, q.y - qs, qs * 2); continue; }
-    ctx.fillStyle = rgbaFS(q.rgb || '255,255,255', al);
-    ctx.beginPath(); dot(q.x, q.y, qs); ctx.fill();
+    { const fs = rgbaFS(q.rgb || '255,255,255', Math.round(al * 24) / 24); let a = fade.get(fs); if (!a) fade.set(fs, a = []); a.push(q.x, q.y, qs); } /* grain qui s'estompe : regroupé par couleur et opacité */
   }
+  fade.forEach((a, fs) => { ctx.fillStyle = fs; for (let i = 0; i < a.length; i += 3) dot1(a[i], a[i + 1], a[i + 2]); });
   dust.forEach((a, key) => { if (!a) return; ctx.fillStyle = DUST_FS[key / 5 | 0][key % 5]; ctx.beginPath(); for (let i = 0; i < a.length; i += 3) ctx.rect(a[i] - a[i + 2], a[i + 1] - a[i + 2], a[i + 2] * 2, a[i + 2] * 2); ctx.fill(); });
   for (const w of wrecks) { // épave intacte qui tournoie
     const c = Math.cos(w.ang), s = Math.sin(w.ang), qs = w.sz / scale;
     for (const p of w.pix) { if (!p[3]) p[3] = `rgb(${p[2]})`; put(p[3], w.x + p[0] * c - p[1] * s - qs, w.y + p[0] * s + p[1] * c - qs, qs * 2, true); } // l'épave garde ses pixels (c'est l'image du vaisseau)
   }
-  for (const [key, a] of opaque) { const sq = key.endsWith('|'); ctx.fillStyle = sq ? key.slice(0, -1) : key; ctx.beginPath(); for (let i = 0; i < a.length; i += 3) { const r = a[i + 2] / 2; if (sq) ctx.rect(a[i], a[i + 1], a[i + 2], a[i + 2]); else dot(a[i] + r, a[i + 1] + r, r); } ctx.fill(); }
+  for (const [key, a] of opaque) { const sq = key.endsWith('|'); gid++; ctx.fillStyle = sq ? key.slice(0, -1) : key; for (let i = 0; i < a.length; i += 3) { const r = a[i + 2] / 2; if (sq) ctx.fillRect(a[i], a[i + 1], a[i + 2], a[i + 2]); else if (!dup(a[i] + r, a[i + 1] + r)) dot1(a[i] + r, a[i + 1] + r, r); } }
   if (tideCount > 0) { // flot de marée : un voile lumineux (halo large et léger) puis les grains, une seule passe par teinte
     ctx.globalCompositeOperation = 'lighter';
     tide.forEach((a, k) => {
@@ -5262,9 +5339,11 @@ function draw() {
   drawBigBlobs(); drawFlyRocks();
   if (blobs.length) { // bulles de magma : un halo tant qu'elles sont chaudes, puis une goutte sombre
     ctx.globalCompositeOperation = 'lighter';
-    for (const q of blobs) { const hot = 1 - q.magma; if (hot < 0.05) continue; const r = q.sz / scale * (q.seam ? 1.4 + hot * 0.6 : 2.2 + hot); ctx.fillStyle = haloFS(hot); ctx.beginPath(); ctx.arc(q.x, q.y, r, 0, Math.PI * 2); ctx.fill(); }
+    const halo = new Map(), core = new Map(); /* regroupées par teinte : un seul remplissage par teinte au lieu de deux par bulle */
+    for (const q of blobs) { const mq = Math.round(q.magma * 64) / 64, hot = 1 - mq; let c = core.get(mq); if (!c) core.set(mq, c = []); c.push(q); if (hot < 0.05) continue; let h = halo.get(mq); if (!h) halo.set(mq, h = []); h.push(q); }
+    if (halo.size) haloPaint(halo);
     ctx.globalCompositeOperation = 'source-over';
-    for (const q of blobs) { ctx.fillStyle = rgbFS(q.rgb); ctx.beginPath(); ctx.arc(q.x, q.y, q.sz / scale, 0, Math.PI * 2); ctx.fill(); }
+    core.forEach((a, mq) => { gid++; ctx.fillStyle = rgbFS(magmaRGB(mq)); if (a.length > 64) a.sort((u, v) => v.sz - u.sz); for (const q of a) if (!dup(q.x, q.y)) dot1(q.x, q.y, q.sz / scale); });
   }
   drawScars(); // par-dessus la poussière et les gouttes de magma retombées
   flashes = flashes.filter(f => performance.now() - f.t0 < (f.dur || 260));
@@ -5409,7 +5488,7 @@ function draw() {
 
   // bascule boussole / fixe : aiguille qui suit le vaisseau, ou vaisseau fixé avec un N
   {
-    const mx = W - 30, my = ctrl.y + 24;
+    const mx = handL() ? 30 : W - 30, my = ctrl.y + 24, lx = handL() ? mx + 23 : mx - 23; // (gaucher : à gauche, libellé à droite)
     ctx.strokeStyle = '#fff'; ctx.fillStyle = '#fff'; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(mx, my, 18, 0, Math.PI * 2); ctx.stroke();
     if (fixedNorth) {
@@ -5420,12 +5499,12 @@ function draw() {
       ctx.beginPath(); ctx.moveTo(mx + cx2 * 12, my + sy2 * 12); ctx.lineTo(mx - sy2 * 4, my + cx2 * 4); ctx.lineTo(mx + sy2 * 4, my - cx2 * 4); ctx.closePath(); ctx.fill();
       ctx.globalAlpha = 0.4; ctx.beginPath(); ctx.moveTo(mx - cx2 * 12, my - sy2 * 12); ctx.lineTo(mx - sy2 * 4, my + cx2 * 4); ctx.lineTo(mx + sy2 * 4, my - cx2 * 4); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
     }
-    ctx.font = `600 10px ${FONT}`; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-    ctx.fillText(fixedNorth ? 'Fixe' : 'Boussole', mx - 23, my);
+    ctx.font = `600 10px ${FONT}`; ctx.textAlign = handL() ? 'left' : 'right'; ctx.textBaseline = 'middle';
+    ctx.fillText(fixedNorth ? 'Fixe' : 'Boussole', lx, my);
   }
   // bouton des réglages du vaisseau : clé à molette (« Vers l'infini » : réglage du débit de gaz)
   {
-    const mx = W - 30, my = ctrl.y - 24;
+    const mx = handL() ? 30 : W - 30, my = ctrl.y - 24, lx = handL() ? mx + 23 : mx - 23;
     ctx.strokeStyle = '#fff'; ctx.fillStyle = '#fff'; ctx.lineWidth = 1.5;
     ctx.beginPath(); ctx.arc(mx, my, 18, 0, Math.PI * 2); ctx.stroke();
     ctx.save(); ctx.translate(mx + 1, my + 1); ctx.rotate(Math.PI / 4);
@@ -5434,8 +5513,8 @@ function draw() {
     ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(0, -5, 4.5, -Math.PI / 2 + 0.75, -Math.PI / 2 - 0.75); ctx.stroke(); // tête ouverte (mâchoire)
     ctx.lineCap = 'butt';
     ctx.restore();
-    ctx.fillStyle = '#fff'; ctx.font = `600 10px ${FONT}`; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
-    ctx.fillText('Réglages', mx - 23, my);
+    ctx.fillStyle = '#fff'; ctx.font = `600 10px ${FONT}`; ctx.textAlign = handL() ? 'left' : 'right'; ctx.textBaseline = 'middle';
+    ctx.fillText('Réglages', lx, my);
   }
 
   // jauge de gravité verticale (bas droite de la zone de jeu) : remplie et rouge = forte gravité, vide et verte = vide spatial
@@ -5557,9 +5636,11 @@ function draw() {
   const hy = safeTop + 28;
   ctx.fillStyle = '#fff'; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5;
   ctx.font = `600 15px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  ctx.font = `400 28px ${FONT}`; ctx.fillText('\u2039', 12, hy - 2); // retour à la liste des niveaux
-  ctx.font = `600 15px ${FONT}`;
-  ctx.fillText(levelTitle(), 34, hy, W - 210);
+  if (!infMode) { // (« Vers l'infini » : pas de retour ici — Accueil est dans la pause — et le titre est dans la ligne du score)
+    ctx.font = `400 28px ${FONT}`; ctx.fillText('\u2039', 12, hy - 2); // retour à la liste des niveaux
+    ctx.font = `600 15px ${FONT}`;
+    ctx.fillText(levelTitle(), 34, hy, W - 210);
+  }
   if (departed && !infMode) {
     const lw0 = Math.min(W - 210, ctx.measureText(levelTitle()).width) + 20;
     ctx.font = `400 14px ${FONT}`; ctx.fillStyle = elapsed > L.time ? 'rgba(255,255,255,0.5)' : '#fff';
@@ -5567,8 +5648,10 @@ function draw() {
     ctx.fillStyle = '#fff';
   }
   let b = restartBtn();
-  ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 18); ctx.stroke();
-  ctx.font = `600 14px ${FONT}`; ctx.textAlign = 'center'; ctx.fillText('Recommencer', b.x + b.w / 2, b.y + b.h / 2 + 1);
+  if (!infMode) { // (« Vers l'infini » : pas de Recommencer ici, il est dans la pause)
+    ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, 18); ctx.stroke();
+    ctx.font = `600 14px ${FONT}`; ctx.textAlign = 'center'; ctx.fillText('Recommencer', b.x + b.w / 2, b.y + b.h / 2 + 1);
+  } else infPauseDraw();
   if (!departed && state === 'play' && !infMode) {
     b = helpBtn(); const cx = b.x + b.w / 2, cy = b.y + b.h / 2, open = helpOpen();
     ctx.globalAlpha = open ? 1 : 0.35; // verrouillée : grisée tant qu'on n'a pas échoué 5 fois
@@ -5632,8 +5715,8 @@ function drawEndPanel() {
   const a = Math.min(1, (stateT - END_DELAY) / 0.5) * endVis, top = bandTop - 10;
   if (a < 0.01) return;
   ctx.save(); ctx.globalAlpha = a;
-  const g = ctx.createLinearGradient(0, top - 40, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.35, 'rgba(0,0,0,0.6)'); g.addColorStop(1, 'rgba(0,0,0,0.85)');
-  ctx.fillStyle = g; ctx.fillRect(0, top - 40, W, H - top + 40);
+  const top2 = infMode ? top - 160 : top, g = ctx.createLinearGradient(0, top2 - 40, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.35, 'rgba(0,0,0,0.6)'); g.addColorStop(1, 'rgba(0,0,0,0.85)');
+  ctx.fillStyle = g; ctx.fillRect(0, top2 - 40, W, H - top2 + 40);
   ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   const [b1, b2] = endBtns(), ty = b1.y - 92;
   if (state === 'won') {
@@ -5644,9 +5727,9 @@ function drawEndPanel() {
     ctx.font = `400 13px ${FONT}`; ctx.fillStyle = 'rgba(255,255,255,0.7)';
     ctx.fillText(`Gaz restant ${Math.round(result.fuelPct)} % · ${fmt(result.time)} s (objectif ${L.time} s)`, W / 2, ty + 60);
   } else {
-    ctx.font = `700 22px ${FONT}`; ctx.fillText(msg, W / 2, infMode ? ty - 18 : ty + 14, W - 30);
-    if (infMode) infEndLines(ty);
-    else if (sub) { ctx.font = `400 14px ${FONT}`; ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillText(sub, W / 2, ty + 44, W - 30); }
+    if (infMode) infEndPanel(b1.y); // « Vers l'infini » : tableau de score
+    else ctx.font = `700 22px ${FONT}`, ctx.fillText(msg, W / 2, ty + 14, W - 30);
+    if (!infMode && sub) { ctx.font = `400 14px ${FONT}`; ctx.fillStyle = 'rgba(255,255,255,0.7)'; ctx.fillText(sub, W / 2, ty + 44, W - 30); }
   }
   const next = infMode ? 'Accueil' : testMode ? 'Éditeur' : playCtx ? 'Mes niveaux' : state === 'won' ? (lvl + 1 < LV.length ? 'Suivant' : 'Niveaux') : 'Niveaux';
   button(b1, 'Rejouer', state !== 'won'); button(b2, next, state === 'won' && !testRuns);
@@ -5699,9 +5782,16 @@ function frame(now) {
   if (starsHere) for (const S of B) if (S.star && !S.gone) capOf.set(S, Math.max(S.r * 3, zoneOf(L, S.i, 'dz') * S.r));
   if (starsHere && screen === 'game') auraEmit(fdt);
   const holes = B ? B.filter(b => b.bh && !b.gone) : []; // rien ne reste visible dans un trou noir
+  if (hitList) for (const b of hitList) { let m = b.r; if (b.h) for (const v of b.h) if (v > m) m = v; b._rm = m; } /* rayon maximal de chaque obstacle : un grain loin de lui n'a pas à calculer sa surface */
+  beltRotFix = performance.now() / 1000 * 0.02; grainF++;
   for (const q of particles) {
-    if (q.nq === undefined) { q.nq = 1; const pa = q.ring ? 1 : infMode ? GFX.pa * infPaK() : GFX.pa; if (pa < 1 && q.wait === undefined) { if (Math.random() > pa) { q.life = 0; q.dead = true; continue; } q.fw = 1 / pa; } } // (« Vers l'infini » : bien moins de particules, encore moins à grande vitesse) // réglage « Particules » : une part des nouvelles est écartée dès leur naissance (l'épave du vaisseau est toujours complète)
+    if (q.nq === undefined) { q.nq = 1; const pa = q.ring ? 1 : infMode ? GFX.pa * infPaK() : GFX.pa; /* (les débris d’anneaux sont toujours complets, partout) */ if (pa < 1 && q.wait === undefined) { if (Math.random() > pa) { q.life = 0; q.dead = true; continue; } q.fw = 1 / pa; } } // (« Vers l'infini » : bien moins de particules, encore moins à grande vitesse) // réglage « Particules » : une part des nouvelles est écartée dès leur naissance (l'épave du vaisseau est toujours complète)
     if (holes.length && holes.some(h => (q.x - h.x) ** 2 + (q.y - h.y) ** 2 < h.r * h.r * 1.1)) { q.life = 0; q.dead = true; continue; }
+    if (q.sl !== undefined) { // grain endormi sur un astre : il le suit ; tout est recalculé une image sur 8 (cratère creusé dessous, astre qui bouge autrement…)
+      const b = B && B[q.sl];
+      if (b && !b.gone && ((grainF + (q.sid ?? (q.sid = Math.random() * 8 | 0))) & 7)) { q.vx = b.vx; q.vy = b.vy; q.x += b.vx * fdt; q.y += b.vy * fdt; if (q.magma !== undefined && q.magma < 1) { q.magma = Math.min(1, q.magma + fdt / 7); q.rgb = magmaRGB(q.magma); } continue; }
+      q.sl = undefined;
+    }
     if (q.wait > 0) { q.wait -= fdt; continue; } // pixel encore accroché à l'épave : il part quand l'onde de choc l'atteint
     if (!q.grav && !q.rgb && B && screen === 'game') { // gaz du réacteur : il s'écrase sur l'astre et file le long de sa surface (décollage, atterrissage)
       for (const b of B) {
@@ -5752,13 +5842,16 @@ function frame(now) {
       const rk = q.slide ? beltRockAt(q.x, q.y) : null; // les débris rebondissent et glissent aussi sur les cailloux des ceintures
       for (const b of rk ? [rk] : hitList) {
         if (q.free !== undefined && b.i === q.free) continue;
-        const dx = q.x - b.x, dy = q.y - b.y, d2 = dx * dx + dy * dy, br = b.h ? surfR(b, dx, dy) : b.r;
+        const dx = q.x - b.x, dy = q.y - b.y, d2 = dx * dx + dy * dy, rm = b._rm ?? b.r;
+        if (d2 >= rm * rm) continue;
+        const br = b.h ? surfR(b, dx, dy) : b.r;
         if (d2 >= br * br) continue;
         if (!q.slide || b.star) { q.life = 0; if (b.star) starFeed(b.i, 0.00003 * (q.fw || 1)); break; } // (fw : un grain gardé compte pour ceux écartés par le réglage « Particules »)
         // morceau du vaisseau : il se pose et glisse sur la surface (petit rebond, frottement)
         const d = Math.sqrt(d2) || 1, nx = dx / d, ny = dy / d, rvx = q.vx - b.vx, rvy = q.vy - b.vy, vn = rvx * nx + rvy * ny;
         q.x = b.x + nx * br; q.y = b.y + ny * br;
         if (vn < 0) { const tx = rvx - vn * nx, ty = rvy - vn * ny, f = Math.max(0, 1 - 1.1 * fdt); q.vx = b.vx + tx * f - vn * nx * 0.08; q.vy = b.vy + ty * f - vn * ny * 0.08; } // frottement léger : ça glisse loin
+        if (B[b.i] === b && q.mdust === undefined && q.tide === undefined && q.life === Infinity && (q.vx - b.vx) ** 2 + (q.vy - b.vy) ** 2 < 9) q.sl = b.i; /* posé, presque immobile sur l'astre : il dort (suit l'astre sans calcul) */
         break;
       }
     }
@@ -5769,12 +5862,13 @@ function frame(now) {
     if (q.grav) { const v2 = q.vx * q.vx + q.vy * q.vy; if (v2 > GRAIN_VMAX * GRAIN_VMAX) { const k = GRAIN_VMAX / Math.sqrt(v2); q.vx *= k; q.vy *= k; } } // garde-fou : jamais de grain lancé à des vitesses absurdes
     q.x += q.vx * fdt; q.y += q.vy * fdt; q.life -= fdt;
   }
+  beltRotFix = null;
   particles = particles.filter(q => q.life > 0 && (!q.slide || (q.x > -2000 && q.x < WORLD_W + 2000 && q.y > -2000 && q.y < worldH(L) + 2000))); // l'épave partie très loin est oubliée
   tideCount = 0; seamCount = 0; dustCount = 0; for (const q of particles) { if (q.tide !== undefined) tideCount++; if (q.seam) seamCount++; else if (q.mdust !== undefined) dustCount++; }
-  if (particles.length > 16000 + RING_DUST_MAX) { // plafond : les débris d'anneaux gardent jusqu'à RING_DUST_MAX places, les autres 16000 (les plus anciens partent)
+  if (particles.length > 16000) { // plafond : les débris d'anneaux gardent jusqu'à RING_DUST_MAX places, les autres 16000 (les plus anciens partent)
     let nr = 0; for (const q of particles) if (q.ring) nr++;
     const dropR = Math.max(0, nr - RING_DUST_MAX), dropO = Math.max(0, particles.length - nr - 16000); let r = 0, o = 0;
-    particles = particles.filter(q => q.ring ? r++ >= dropR : o++ >= dropO);
+    if (dropR || dropO) particles = particles.filter(q => q.ring ? r++ >= dropR : o++ >= dropO);
   }
   if (infMode) infDrawInterp(); else draw();
 }
