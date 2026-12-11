@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 339; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 344; // à garder égal au numéro de CACHE dans sw.js
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
@@ -377,6 +377,7 @@ function buildSky() {
   skyCv = c;
   const dl = Math.hypot(cx - w / 2, cy - h / 2) || 1; skyLight = { dx: (cx - w / 2) / dl, dy: (cy - h / 2) / dl, c: T.light, k: T.lk };
 }
+const texSeed = i => (L && L.planets[i] && L.planets[i].seed) || lvl * 97 + i * 13 + 7; // graine du dessin d'un astre (fixée : la planète de l'accueil, reprise au départ de « Vers l'infini »)
 function paintBody(p, R, seed, flat = false, lo = false) { // flat : carte sans découpe ronde ni ombrage (globe qui tourne) ; lo : lumières de nuit seules
   const type = p.type;
   const S = Math.max(8, Math.ceil(R * 2)), c = document.createElement('canvas');
@@ -654,7 +655,7 @@ let globeMaps = [];
 function drawGlobe(p, i, x, y, ang) {
   let mp = globeMaps[i];
   if (!mp || mp.r !== p.r) {
-    const c = wrapMap(p, p.r * scale * dpr, lvl * 97 + i * 13 + 7);
+    const c = wrapMap(p, p.r * scale * dpr, texSeed(i));
     mp = globeMaps[i] = { c, S: c.height, r: p.r };
   }
   const S = mp.S, W2 = mp.c.width, r = p.r, k = 2 * r / S; // la surface défile perpendiculairement à l'axe, sans déformer le dessin
@@ -670,8 +671,8 @@ function drawGlobe(p, i, x, y, ang) {
 }
 function buildTextures() {
   globeMaps = [];
-  textures = L.planets.map((p0, i) => { if (infMode && !infNear(i)) return null; const p = p0.star ? liveStarP(i) : visP(i); return paintBody(p, p.r * scale * dpr, lvl * 97 + i * 13 + 7); });
-  nightTex = L.planets.map((p0, i) => { if (infMode && !infNear(i)) return null; const p = visP(i), sk = !p.star && skinOf(p); return sk === 'cite' || sk === 'cendre' ? paintBody(p, p.r * scale * dpr, lvl * 97 + i * 13 + 7, false, true) : null; }); // lumières de la face de nuit
+  textures = L.planets.map((p0, i) => { if (infMode && !infNear(i)) return null; const p = p0.star ? liveStarP(i) : visP(i); return paintBody(p, p.r * scale * dpr, texSeed(i)); });
+  nightTex = L.planets.map((p0, i) => { if (infMode && !infNear(i)) return null; const p = visP(i), sk = !p.star && skinOf(p); return sk === 'cite' || sk === 'cendre' ? paintBody(p, p.r * scale * dpr, texSeed(i), false, true) : null; }); // lumières de la face de nuit
   bodyRGB = [];
 }
 // couleur moyenne d'un astre (poussière au sol, débris d'explosion)
@@ -924,6 +925,7 @@ function drawBlackHole(b) {
 function drawBody0(Bs, b) {
   const p = visP(b.i), x = b.x, y = b.y, D = L._dyn;
   if (D && D.gone[b.i]) return; // absorbé par un autre astre
+  if (infGlobeOk(b.i)) { if (!homeTrHide()) drawHomeGlobe(b.x, b.y, b.r, globeLight(b.x, b.y), globeFrac(), Infinity, scale); return; } // « Vers l'infini » : la planète de l'accueil
   let hp = D ? D.h[b.i] : null; // surface abîmée (une étoile aussi, quand un trou noir ou une étoile plus lourde l'arrache)
   const hd = D && D.heat && D.heat[b.i], cov = hd ? heatOf(b.i) : 0, tt = performance.now() / 1000;
   const lava = D && D.lava ? D.lava[b.i] || 0 : 0;
@@ -2029,8 +2031,8 @@ function openSaveModal() {
 }
 
 function homeTap(e) { // appui court sur l'accueil
-    { const hl = homeLayout(); if ([playBtn(), hl.tuto, hl.tutoInf, editorBtn(), hl.save, hl.gfx, hl.ship].some(bx => inBox(e, bx))) homeBg = false; } // un bouton : l'animation s'arrête (nouvelle au retour)
-    if (inBox(e, playBtn())) { if (homePage) infStart(); else screen = 'levels'; } // le mode de la page affichée
+    { const hl = homeLayout(); if ([playBtn(), hl.tuto, hl.tutoInf, editorBtn(), hl.save, hl.gfx, hl.ship].some(bx => inBox(e, bx)) && !(homePage && inBox(e, playBtn()))) homeBg = false; } // (Jouer « Vers l'infini » : la scène reste pendant le passage) // un bouton : l'animation s'arrête (nouvelle au retour)
+    if (inBox(e, playBtn())) { if (homePage) homeToInf(); else screen = 'levels'; } // le mode de la page affichée
     else if (inBox(e, homeLayout().tuto)) openTutorial();
     else if (inBox(e, homeLayout().tutoInf)) infTutorial();
     else if (inBox(e, editorBtn())) openEditorLogin();
@@ -2117,6 +2119,7 @@ cv.addEventListener('pointerdown', e => {
   e.preventDefault();
   if (screen === 'editor') { editorPointerDown(e); return; }
   if (screen === 'perso' || screen === 'tuto') return;
+  if (homeTr) return; // passage accueil → « Vers l'infini » en cours
   if (screen === 'home') { homeDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, p0: homeP, on: false, t: performance.now() }; return; } // tap ou glissé : décidé au relâcher
   if (screen === 'levels') {
     if (inBox(e, backBtn())) { screen = 'home'; return; }
@@ -4582,6 +4585,7 @@ function drawBackdrop() {
 // ===== Accueil : un vrai niveau qui se joue tout seul en fond (mêmes astres, même moteur) =====
 // deux astres détachables, lancés lentement l'un vers l'autre depuis des bords au hasard : frôlement ou collision, avec tous les
 // effets des niveaux ; quand tout est sorti de l'écran (ou au bout d'un moment), une nouvelle rencontre commence
+let homeNoFg = false, homeUiA = 1, homeShade = 1; const homeUiCv = document.createElement('canvas'); // passage vers « Vers l'infini » : fond seul / boutons qui s'effacent / reliefs du vaisseau
 let homeBg = false, homeBgT = 0, homeSeen = false, homeFade = 0, homeOut = null, homeWorldCv = null, homeShipCv = null;
 // gravité ressentie par un grain : sous la surface d'un astre (grain coincé pendant un choc, deux astres qui se chevauchent),
 // elle ne grandit plus (sans ça, tout près du centre elle devenait énorme et projetait le grain en ligne droite à des milliers de m/s)
@@ -4745,14 +4749,14 @@ function drawHomeShip(hl, lt) {
   // ombre portée au pied, sur l'astre
   const fw = (k.r - k.l) * u * 0.7, fy = cy + k.b * u, sg = ctx.createRadialGradient(cx, fy, 0, cx, fy, fw);
   sg.addColorStop(0, 'rgba(0,0,0,0.45)'); sg.addColorStop(1, 'rgba(0,0,0,0)');
-  ctx.save(); ctx.translate(cx, fy); ctx.scale(1, 0.25); ctx.translate(-cx, -fy); ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(cx, fy, fw, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  ctx.save(); ctx.globalAlpha = homeShade; ctx.translate(cx, fy); ctx.scale(1, 0.25); ctx.translate(-cx, -fy); ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(cx, fy, fw, 0, Math.PI * 2); ctx.fill(); ctx.restore();
   const c = homeShipCv || (homeShipCv = document.createElement('canvas'));
   if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
   const g = c.getContext('2d'), keep = ctx;
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, cw, ch); g.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx = g; try { drawShip(shipKind, ax, ay, -Math.PI / 2, u, false, false); } finally { ctx = keep; }
   if (homeP > 0.001) { home3D(g, cw, ch, ax * dpr, u * dpr, -Math.PI * Math.min(1, homeP)); g.setTransform(dpr, 0, 0, dpr, 0, 0); } // (même sens que l'astre) d'une page à l'autre : le vaisseau tourne sur lui-même, en 3D
-  g.globalCompositeOperation = 'source-atop';
+  g.globalCompositeOperation = 'source-atop'; g.globalAlpha = homeShade; // (reliefs : ils s'effacent avant le passage vers « Vers l'infini »)
   const x0 = pad * u, x1 = w - pad * u, y0 = pad * u, y1 = h - pad * u;
   const vg = g.createLinearGradient(x0, 0, x1, 0); // coque arrondie : bords dans l'ombre, reflet étroit
   vg.addColorStop(0, 'rgba(0,0,0,0.38)'); vg.addColorStop(0.28, 'rgba(255,255,255,0.06)'); vg.addColorStop(0.38, 'rgba(255,255,255,0.2)'); vg.addColorStop(0.47, 'rgba(255,255,255,0.03)');
@@ -4766,7 +4770,7 @@ function drawHomeShip(hl, lt) {
     lg.addColorStop(0, `rgba(${lt.c},${0.32 * lt.f})`); lg.addColorStop(0.45, `rgba(${lt.c},0)`); lg.addColorStop(0.55, 'rgba(0,0,0,0)'); lg.addColorStop(1, `rgba(0,0,0,${0.5 * lt.f})`);
     g.fillStyle = lg; g.fillRect(0, 0, w, h);
   }
-  g.globalCompositeOperation = 'source-over';
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
   ctx.drawImage(c, cx - ax, cy - ay, w, h);
 }
 // rotation 3D du vaisseau de l'accueil (demi-tour d'une page à l'autre, autour de son axe) : le corps est un cylindre (ou, pour les
@@ -4820,35 +4824,21 @@ function home3D(g, cw, ch, xc, uP, th) {
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cw, ch);
   for (const p of parts) { if (Math.abs(p.s) < 0.01) continue; g.setTransform(p.s, 0, 0, 1, xc * (1 - p.s), 0); g.drawImage(p.cv, 0, 0); }
 }
-function drawHome() {
-  drawBackdrop();
-  if (homeBg && L && homeFade > 0) { // le niveau de fond, un peu assombri ; il apparaît et disparaît en fondu (lumières comprises)
-    const wc = homeWorldCv || (homeWorldCv = document.createElement('canvas'));
-    if (wc.width !== cv.width || wc.height !== cv.height) { wc.width = cv.width; wc.height = cv.height; }
-    const keep = ctx; ctx = wc.getContext('2d'); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, wc.width, wc.height);
-    try { screen = 'game'; updateCam(); draw(); } finally { screen = 'home'; ctx = keep; }
-    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = homeFade; ctx.drawImage(wc, 0, 0); ctx.globalAlpha = 1;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = `rgba(0,0,0,${0.25 * homeFade})`; ctx.fillRect(0, 0, W, H);
-  }
-  { // glissé entre les deux pages : une fois lâché, la page rejoint sa place en douceur
-    const now = performance.now(), dt = Math.min(0.05, (now - (homeAnimT || now)) / 1000); homeAnimT = now;
-    if (!homeDrag || !homeDrag.on) { homeP += (homePage - homeP) * Math.min(1, dt * 9); if (Math.abs(homePage - homeP) < 0.001) homeP = homePage; }
-  }
-  const hl = homeLayout(), lt = homeLight(hl);
-  // l'astre en bas (tiré au démarrage), qui tourne sur son axe, le vaisseau choisi posé dessus ; éclairés par la scène de fond
-  const { R, py } = hl.ship, px = W / 2;
+// l'astre du bas de l'accueil (globe qui tourne, pôle nord en haut), éclairé par lt {dx, dy, c, f} ; frac : tour de rotation (0 → 1) ;
+// pxu : pixels d'écran par unité (1 à l'accueil, scale dans le monde) ; sert aussi à la planète de départ de « Vers l'infini »
+function drawHomeGlobe(px, py, R, lt, frac, maxY = Infinity, pxu = 1) {
   ctx.save(); ctx.beginPath(); ctx.arc(px, py, R, 0, Math.PI * 2); ctx.clip();
   { // rotation autour de l'axe de la fusée (le pôle nord est sous le vaisseau) : chaque bande de latitude tourne sur elle-même,
     // lentement près du pôle (le sol sous la fusée tourne sur place), plus vite vers l'équateur
-    const S = homeMap.height, W2 = homeMap.width, off = (((performance.now() / 1000 * HOME_BODY.roll / (2 * Math.PI) + homeP / 2) % 1) + 1) % 1 * W2, st = 2; // + un demi-tour d'une page à l'autre
-    for (let y = py - R, sy0; y < Math.min(H, py + R); y += sy0) {
-      sy0 = y < py - R * 0.8 ? 1 / dpr : st; // près du pôle, des bandes plus fines (sinon le dessin y paraît en escalier)
+    const S = homeMap.height, W2 = homeMap.width, off = ((frac % 1) + 1) % 1 * W2, st = 2 / pxu;
+    for (let y = py - R, sy0; y < Math.min(maxY, py + R); y += sy0) {
+      sy0 = y < py - R * 0.8 ? 1 / (dpr * pxu) : st; // près du pôle, des bandes plus fines (sinon le dessin y paraît en escalier)
       const v = Math.max(-1, Math.min(1, (py - (y + sy0 / 2)) / R)), phi = Math.asin(v), half = R * Math.cos(phi);
       if (half < 0.5) continue;
       const sy = Math.max(0, Math.min(S - 1, (0.5 - phi / Math.PI) * S)), sh = Math.max(1, Math.min(S - sy, sy0 / half / Math.PI * S));
       const a = Math.min(S, W2 - off); // la moitié visible du globe (180°), raccordée si elle passe le bout de la carte
-      ctx.drawImage(homeMap, off, sy, a, sh, px - half, y, 2 * half * a / S, sy0 + 0.6);
-      if (a < S) ctx.drawImage(homeMap, 0, sy, S - a, sh, px - half + 2 * half * a / S, y, 2 * half * (S - a) / S, sy0 + 0.6);
+      ctx.drawImage(homeMap, off, sy, a, sh, px - half, y, 2 * half * a / S, sy0 + 0.6 / pxu);
+      if (a < S) ctx.drawImage(homeMap, 0, sy, S - a, sh, px - half + 2 * half * a / S, y, 2 * half * (S - a) / S, sy0 + 0.6 / pxu);
     }
     // au pôle, tous les méridiens se rejoignent : le dessin y ferait des pointes ; on le fond dans la couleur du pôle
     const pg = ctx.createLinearGradient(0, py - R, 0, py - R * 0.82);
@@ -4882,7 +4872,32 @@ function drawHome() {
     const lx = px + lt.dx * R, ly = py + lt.dy * R, cg = ctx.createRadialGradient(lx, ly, 0, lx, ly, R * 0.9); cg.addColorStop(0, `rgba(${atm},0.2)`); cg.addColorStop(1, `rgba(${atm},0)`);
     ctx.save(); ctx.beginPath(); ctx.arc(px, py, R * 1.035, 0, Math.PI * 2); ctx.arc(px, py, R, 0, Math.PI * 2, true); ctx.clip(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = cg; ctx.fillRect(px - R * 1.1, py - R * 1.1, R * 2.2, R * 2.2); ctx.restore();
   }
-  drawHomeShip(hl, lt);
+}
+function drawHome() {
+  drawBackdrop();
+  if (homeBg && L && homeFade > 0) { // le niveau de fond, un peu assombri ; il apparaît et disparaît en fondu (lumières comprises)
+    const wc = homeWorldCv || (homeWorldCv = document.createElement('canvas'));
+    if (wc.width !== cv.width || wc.height !== cv.height) { wc.width = cv.width; wc.height = cv.height; }
+    const keep = ctx; ctx = wc.getContext('2d'); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, wc.width, wc.height);
+    try { screen = 'game'; updateCam(); draw(); } finally { screen = 'home'; ctx = keep; }
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = homeFade; ctx.drawImage(wc, 0, 0); ctx.globalAlpha = 1;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = `rgba(0,0,0,${0.25 * homeFade})`; ctx.fillRect(0, 0, W, H);
+  }
+  { // glissé entre les deux pages : une fois lâché, la page rejoint sa place en douceur
+    const now = performance.now(), dt = Math.min(0.05, (now - (homeAnimT || now)) / 1000); homeAnimT = now;
+    if (!homeDrag || !homeDrag.on) { homeP += (homePage - homeP) * Math.min(1, dt * 9); if (Math.abs(homePage - homeP) < 0.001) homeP = homePage; }
+  }
+  const hl = homeLayout(), lt = homeLight(hl);
+  // l'astre en bas (tiré au démarrage), qui tourne sur son axe, le vaisseau choisi posé dessus ; éclairés par la scène de fond
+  const { R, py } = hl.ship, px = W / 2;
+  if (!homeNoFg) drawHomeGlobe(px, py, R, lt, performance.now() / 1000 * HOME_BODY.roll / (2 * Math.PI) + homeP / 2, H); // + un demi-tour d'une page à l'autre
+  if (!homeNoFg) drawHomeShip(hl, lt);
+  if (homeNoFg || homeUiA <= 0) return; // (image de fond seule, pour le passage vers « Vers l'infini »)
+  let uiKeep = null;
+  if (homeUiA < 1) { // les boutons s'effacent (passage vers « Vers l'infini ») : dessinés à part, puis posés en transparence
+    if (homeUiCv.width !== cv.width || homeUiCv.height !== cv.height) { homeUiCv.width = cv.width; homeUiCv.height = cv.height; }
+    uiKeep = ctx; ctx = homeUiCv.getContext('2d'); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, cv.width, cv.height); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
   // titre
   ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = `800 48px ${FONT}`; ctx.fillText('Orbite', W / 2, hl.titleY);
@@ -4918,6 +4933,7 @@ function drawHome() {
     ctx.beginPath(); ctx.moveTo(cx - 10, cy - 10); ctx.lineTo(cx + 6, cy - 10); ctx.lineTo(cx + 10, cy - 6); ctx.lineTo(cx + 10, cy + 10); ctx.lineTo(cx - 10, cy + 10); ctx.closePath(); ctx.stroke();
     ctx.fillStyle = '#fff'; ctx.fillRect(cx - 6, cy - 10, 10, 6); ctx.strokeRect(cx - 6, cy + 2, 12, 8);
   }
+  if (uiKeep) { ctx = uiKeep; ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = homeUiA; ctx.drawImage(homeUiCv, 0, 0); ctx.restore(); }
 }
 
 function drawLevels() {
@@ -5004,6 +5020,80 @@ function pinchMove() {
   const lim = W * Math.max(1, z); view.px = Math.max(-lim, Math.min(lim, view.px)); view.py = Math.max(-H * Math.max(1, z), Math.min(H * Math.max(1, z), view.py));
 }
 
+// ===== Passage de l'accueil au mode « Vers l'infini » (bouton Jouer) : la planète du bas de l'accueil EST la planète de départ.
+// 1) sur l'accueil, les boutons, le titre et les cartes s'effacent (0,5 s) ; la planète, le vaisseau et la scène restent ;
+// 2) le jeu démarre : une seule et même planète (le globe de l'accueil, dessiné net à chaque image) glisse et rapetisse jusqu'à sa
+//    place de départ pendant que la caméra recule ; le ciel de l'accueil s'efface et laisse place à celui du jeu ;
+//    le vaisseau suit ; l'interface du jeu arrive en fondu à la fin. Ensuite, la planète de départ reste dessinée en globe.
+const HOME_TR_UI = 0.5, HOME_TR_T = 1.4;
+let homeTr = null;
+const homeTrCv = document.createElement('canvas'), homeTrTmp = document.createElement('canvas'), homeTrShipCv = document.createElement('canvas');
+function homeToInf() { homeTr = { ph: 'ui', t0: performance.now() }; }
+function homeTrStep() { // phase 1 (accueil) : les boutons s'effacent, puis on passe au jeu
+  const k = Math.min(1, (performance.now() - homeTr.t0) / 1000 / HOME_TR_UI), e = k * k * (3 - 2 * k);
+  homeUiA = 1 - e; // (le vaisseau garde son rendu de l'accueil : il passe au rendu du jeu plus tard, une fois petit)
+  if (k < 1) return;
+  const hl = homeLayout(), lt = homeLight(hl);
+  homeTrCv.width = cv.width; homeTrCv.height = cv.height; // le fond de l'accueil seul (sans planète, vaisseau ni boutons)
+  { const keep = ctx; ctx = homeTrCv.getContext('2d'); homeNoFg = true; try { ctx.setTransform(dpr, 0, 0, dpr, 0, 0); drawHome(); } finally { homeNoFg = false; ctx = keep; } }
+  const tr = { ph: 'zoom', hx: W / 2, hy: hl.ship.py, hR: hl.ship.R, lt, sx: hl.ship.cx, sy: hl.ship.cy, su: hl.ship.u };
+  { // le vaisseau tel qu'il est dessiné sur l'accueil (relief, lumière, 3D) : on le garde pour le début du recul
+    const km = measureShip(shipKind), u = hl.ship.u, pad = 4;
+    tr.hw = (km.r - km.l + 2 * pad) * u; tr.hh = (km.b - km.t + 2 * pad) * u; tr.hax = (-km.l + pad) * u; tr.hay = (-km.t + pad) * u;
+    homeTrShipCv.width = homeShipCv ? homeShipCv.width : 1; homeTrShipCv.height = homeShipCv ? homeShipCv.height : 1;
+    if (homeShipCv) homeTrShipCv.getContext('2d').drawImage(homeShipCv, 0, 0);
+  }
+  homeUiA = 1; homeShade = 1;
+  infStart();
+  homeTr = { ...tr, t0: performance.now() };
+}
+const homeTrK = () => homeTr && homeTr.ph === 'zoom' ? Math.min(1, (performance.now() - homeTr.t0) / 1000 / HOME_TR_T) : 0;
+const homeTrHud = () => { const k = homeTrK(); return Math.max(0, Math.min(1, (k - 0.75) / 0.25)); };
+const homeTrHide = () => !!homeTr && homeTr.ph === 'zoom' && homeTrK() < 1; // (dernière image : le jeu redessine lui-même planète et vaisseau, sans image manquante) pendant le recul : la planète de départ et le vaisseau sont dessinés par le passage
+const globeFrac = () => performance.now() / 1000 * HOME_BODY.roll / (2 * Math.PI) + 0.5; // même rotation que sur la page « Vers l'infini »
+// lumière des étoiles du jeu sur un point du monde (comme celle de la scène sur la planète de l'accueil)
+function globeLight(x, y) {
+  let sx = 0, sy = 0, ws = 0; const rgb = [0, 0, 0];
+  if (B) for (const b of B) { if (b.gone || !shines(b)) continue; const X = b.x - x, Y = b.y - y, d = Math.hypot(X, Y) || 1, w = starWeight(b) / Math.max(1, d * scale / 700); sx += X / d * w; sy += Y / d * w; ws += w; liveRGB(b.i).forEach((v, j) => rgb[j] += v * w); }
+  if (!ws) return { dx: -0.6, dy: -0.8, c: null, f: 0 };
+  const n = Math.hypot(sx, sy) || 1; return { dx: sx / n, dy: sy / n, c: rgb.map(v => Math.round(v / ws)).join(','), f: 1 };
+}
+// planète de départ de « Vers l'infini » dessinée en globe (tant qu'elle est intacte)
+function infGlobeOk(i) {
+  if (!infMode || i !== 0 || !L.planets[0] || L.planets[0].seed !== HOME_BODY.seed || !homeMap) return false;
+  const D = L._dyn; return !(D && ((D.h && D.h[0]) || (D.heat && D.heat[0]) || D.gone[0]));
+}
+function homeTrDraw() {
+  const k = homeTrK(), P = B && B[0];
+  if (k >= 1 || !P || !infMode) { homeTr = null; return; }
+  const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2; // départ et arrivée en douceur
+  const gx = ox + P.x * scale, gy = oy + P.y * scale, gR = P.r * scale, tr = homeTr;
+  const k0 = tr.hR / gR, ks = k0 + (1 - k0) * e, cx = tr.hx + (gx - tr.hx) * e, cy = tr.hy + (gy - tr.hy) * e, kh = ks * gR / tr.hR;
+  if (homeTrTmp.width !== cv.width || homeTrTmp.height !== cv.height) { homeTrTmp.width = cv.width; homeTrTmp.height = cv.height; }
+  const tg = homeTrTmp.getContext('2d'); tg.setTransform(1, 0, 0, 1, 0, 0); tg.clearRect(0, 0, cv.width, cv.height); tg.drawImage(cv, 0, 0);
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#000'; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.setTransform(dpr * ks, 0, 0, dpr * ks, dpr * (cx - gx * ks), dpr * (cy - gy * ks)); ctx.drawImage(homeTrTmp, 0, 0, W, H); // le ciel et les astres du jeu
+  const a = 1 - Math.min(1, e / 0.6); // le ciel de l'accueil s'efface sur place, laissant apparaître celui du jeu
+  if (a > 0) { ctx.globalAlpha = a * a * (3 - 2 * a); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(homeTrCv, 0, 0); ctx.globalAlpha = 1; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const lg = globeLight(P.x, P.y), lh = tr.lt, f = e; // la lumière de la scène de l'accueil devient celle des étoiles du jeu
+  let ldx = lh.dx * (1 - f) + lg.dx * f, ldy = lh.dy * (1 - f) + lg.dy * f; const ln = Math.hypot(ldx, ldy) || 1; ldx /= ln; ldy /= ln;
+  const lt = { dx: ldx, dy: ldy, c: f < 0.5 ? lh.c || lg.c : lg.c || lh.c, f: (lh.c ? lh.f : 0) * (1 - f) + lg.f * f };
+  drawHomeGlobe(cx, cy, gR * ks, lt, globeFrac(), H); // la planète : une seule, nette, qui glisse vers sa place
+  if (!ship.dead) { // le vaisseau reste posé sur la surface (les pieds au sol, droit sur la planète) pendant tout le recul
+    const km = measureShip(shipKind), Rd = gR * ks, dA = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+    const phiG = Math.atan2(ship.y - P.y, ship.x - P.x), phi = -Math.PI / 2 + dA(phiG, -Math.PI / 2) * e; // sa place sur le globe
+    const uW = Math.max(1, 1.15 / scale), uH = tr.su * kh, uG = uW * scale * ks, u = uH + (uG - uH) * e; // sa taille : celle de l'accueil → celle du jeu
+    const gapH = ((tr.hy - tr.hR) - (tr.sy + km.b * tr.su)) * kh, gapG = (Math.hypot(ship.x - P.x, ship.y - P.y) - (HULL_R - 8.6 * uW) - P.r - km.b * uW) * scale * ks; // écart pieds-sol (accueil, jeu : le vaisseau du jeu est dessiné décalé de HULL_R - 8,6 u vers ses pieds)
+    const d = Rd + gapH * (1 - e) + gapG * e + km.b * u;
+    const X = cx + Math.cos(phi) * d, Y = cy + Math.sin(phi) * d, ang = phi + dA(ship.ang, phiG) * e;
+    // rendu de l'accueil (net, en relief) tant que le vaisseau est grand ; il passe en fondu au rendu du jeu une fois petit, en fin de recul
+    const q = Math.max(0, Math.min(1, (e - 0.72) / 0.22)), mix = q * q * (3 - 2 * q);
+    if (mix > 0 || !tr.hw) drawShip(shipKind, X, Y, ang, u, 0, false); // dessous, opaque : pas de vaisseau transparent pendant le fondu
+    if (mix < 1 && tr.hw) { const f = u / tr.su; ctx.save(); ctx.globalAlpha = 1 - mix; ctx.translate(X, Y); ctx.rotate(ang + Math.PI / 2); ctx.drawImage(homeTrShipCv, -tr.hax * f, -tr.hay * f, tr.hw * f, tr.hh * f); ctx.restore(); }
+  }
+  ctx.restore();
+}
 function draw() {
   if (screen === 'game') updateCam();
   if (screen === 'editor') { editorDraw(); return; }
@@ -5188,12 +5278,13 @@ function draw() {
     ctx.restore();
   }
   if (infMode) infDrawDust();
-  if (!ship.dead) { const u = Math.max(1, 1.15 / scale) * (ship.suck && B[ship.suck.s] ? 0.25 + 0.75 * Math.max(0, Math.min(1, (ship.suck.rho - B[ship.suck.s].r) / Math.max(1, ship.suck.rho0 - B[ship.suck.s].r))) : 1); if (infMode) infDrawWorld(u); drawRocket(ship.x, ship.y, ship.ang, u, infMode ? 0 : shipDarkness(B, ship.x, ship.y)); if (ship.wear > 0) drawShipWear(ship.x, ship.y, ship.ang, u, ship.wear); }
+  if (!ship.dead && !homeTrHide()) { const u = Math.max(1, 1.15 / scale) * (ship.suck && B[ship.suck.s] ? 0.25 + 0.75 * Math.max(0, Math.min(1, (ship.suck.rho - B[ship.suck.s].r) / Math.max(1, ship.suck.rho0 - B[ship.suck.s].r))) : 1); if (infMode) infDrawWorld(u); drawRocket(ship.x, ship.y, ship.ang, u, infMode ? 0 : shipDarkness(B, ship.x, ship.y)); if (ship.wear > 0) drawShipWear(ship.x, ship.y, ship.ang, u, ship.wear); }
   ctx.restore();
   if (infMode) infWarpDraw(); // onde de choc du vaisseau (mode infini)
+  if (homeTr && homeTr.ph === 'zoom' && infMode) homeTrDraw(); // passage depuis l'accueil : la planète de l'accueil devient celle du départ
 
   // fin de partie : l'interface s'efface en fondu (le jeu continue de tourner), la question arrive au bout de 3 s
-  const hudA = state === 'play' ? 1 : Math.max(0, 1 - stateT / 0.6);
+  const hudA = (state === 'play' ? 1 : Math.max(0, 1 - stateT / 0.6)) * (homeTr && homeTr.ph === 'zoom' ? homeTrHud() : 1); // (l'interface arrive en fondu à la fin du passage depuis l'accueil)
   if (hudA <= 0) { drawEndPanel(); return; }
   let mainCtx = null;
   if (hudA < 1) {
@@ -5575,8 +5666,9 @@ function frame(now) {
   const fdt = Math.min(0.1, (now - last) / 1000); last = now;
   acc += fdt;
   let n = 0;
-  if (screen === 'home' && !homeBg && !document.querySelector('.modal')) startHomeBg(); // l'accueil relance un niveau de fond tout neuf
-  if (screen === 'home' && homeBg) homeBgStep(fdt);
+  if (screen === 'home' && homeTr) homeTrStep();
+  if (screen === 'home' && !homeBg && !homeTr && !document.querySelector('.modal')) startHomeBg(); // l'accueil relance un niveau de fond tout neuf
+  if (screen === 'home' && homeBg && homeTr) homeBgStep(fdt); else if (screen === 'home' && homeBg) homeBgStep(fdt);
   if (introPending && screen === 'game' && !homeBg && typeof openTutorial === 'function') { introPending = false; try { localStorage.setItem('orbite-tuto41', '1'); } catch (e) {} openTutorial(TUTO_NEW, true); } // niveau 41 : les nouveautés
   while (acc >= DT && n < 6) { if (inWorld() && !document.querySelector('.modal')) tick(); acc -= DT; n++; } // jeu en pause sous une fenêtre
   if (n === 6) acc = 0;

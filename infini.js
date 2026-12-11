@@ -41,11 +41,19 @@ let infBest = { m: 0, s: 0 }, infDust = [], infDustAng = {}, infSkyPrev = null, 
 const INF_SKY_FADE = 4000; // fondu d'un fond à l'autre (ms)
 try { const o = JSON.parse(localStorage.getItem('orbite-infini-record') || '{}'); infBest = { m: +o.m || 0, s: +o.s || 0 }; } catch (e) {}
 
+// planète de départ : celle du bas de l'accueil (type, aspect, couleurs, dessin), à la taille du départ et axe droit
+// (le vaisseau posé sur son pôle, comme sur l'accueil) ; sa masse ne dépend que de sa taille (gravité 1, comme avant)
+function infHomePlanet() {
+  const hb = HOME_BODY, p = { type: hb.type, x: WORLD_W / 2, y: INF_H - 300, r: 100, axis: 0, seed: hb.seed, ring: false };
+  if (hb.skin) { p.skin = hb.skin; p.pal = hb.pal; }
+  // (sa rotation est seulement dessinée, par le globe : sans « roll » physique, le vaisseau posé ne bouge pas tant qu'on ne pousse pas)
+  return p;
+}
 function infStart() {
   homeBg = false; touches.clear(); keys.clear(); cancelJobs();
   let Lx;
   for (let tries = 0; tries < 30; tries++) { // la planète de départ doit voir une étoile (lumière du décor)
-    Lx = { name: 'Vers l’infini', h: INF_H, simH: 4000, planets: [{ type: 'terre', x: WORLD_W / 2, y: INF_H - 300, r: 100, axis: Math.round(rndR(-40, 40)) }],
+    Lx = { name: 'Vers l’infini', h: INF_H, simH: 4000, planets: [infHomePlanet()],
       start: { p: 0, a: -Math.PI / 2 }, steps: [], fuel: INF_FUEL, time: 1e6, belts: [], sky: 'hasard' };
     infSys = [{ x: WORLD_W / 2, y: INF_H - 300, ext: 140 }]; infGenZ = 0; infZoneB = [INF_H];
     infGen(Lx, infGenZ++); infGen(Lx, infGenZ++);
@@ -616,8 +624,8 @@ function infSplitStarSimple(i) { // (secours, si la coupe en deux n'a pas pu se 
 const infNear = i => { const b = B && B[i], p = L.planets[i], y = b ? b.y : p.y; return !(b && b.gone) && Math.abs(y - (ship ? ship.y : p.y)) < 4500; };
 function infPaint(i) {
   const p0 = L.planets[i], p = p0.star ? liveStarP(i) : visP(i), sk = !p.star && skinOf(p);
-  textures[i] = paintBody(p, p.r * scale * dpr, lvl * 97 + i * 13 + 7);
-  nightTex[i] = sk === 'cite' || sk === 'cendre' ? paintBody(p, p.r * scale * dpr, lvl * 97 + i * 13 + 7, false, true) : null;
+  textures[i] = paintBody(p, p.r * scale * dpr, texSeed(i));
+  nightTex[i] = sk === 'cite' || sk === 'cendre' ? paintBody(p, p.r * scale * dpr, texSeed(i), false, true) : null;
 }
 function infAfterTick() {
   if (ship.dead) return;
