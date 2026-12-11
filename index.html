@@ -25,7 +25,11 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 344; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 346; // à garder égal au numéro de CACHE dans sw.js
+// tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
+// (même graine → même parcours : c'est ce qui permet de partager un défi)
+let rndSrc = Math.random;
+const mulberry32 = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
@@ -206,8 +210,19 @@ function checkModifiedLevels() {
 checkModifiedLevels();
 
 // ===== Mise en page =====
+// « Vers l'infini » : si les images arrivent trop lentement (moyenne au-dessus de 21 ms pendant plus d'une seconde), le jeu se dessine
+// avec moins de pixels (définition ×0,8 à chaque cran, jusqu'à 1 pixel par point) ; retour à la normale en quittant le mode
+let renderK = 1, slowAvg = 16, slowT = 0;
+function renderAdapt(fdt) {
+  if (!infMode || screen !== 'game' || state !== 'play' || homeTr || document.hidden) { slowT = 0; return; }
+  slowAvg += (fdt * 1000 - slowAvg) * 0.1;
+  slowT = slowAvg > 21 ? slowT + fdt : 0;
+  const full = Math.min(window.devicePixelRatio || 1, 2);
+  if (slowT > 1 && full * renderK > 1.01) { renderK = Math.max(1 / full, renderK * 0.8); slowT = 0; slowAvg = 16; resize(); buildTextures(); }
+}
 function resize() {
-  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (!infMode) renderK = 1;
+  dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2) * renderK);
   W = innerWidth; H = innerHeight;
   cv.width = W * dpr; cv.height = H * dpr;
   const cs = getComputedStyle(safeEl);
@@ -294,7 +309,7 @@ const shadeHex = (hex, k) => { const n = parseInt((hex || '#888888').slice(1), 1
 const SKINS = { dune: 'Dunes', rouille: 'Désert rouge', cite: 'Cité-monde', cendre: 'Volcanique', jungle: 'Jungle', cristal: 'Cristal', geante: 'Géante gazeuse', roc: 'Roche nue' };
 function hslHex(h, s, l) { h = ((h % 360) + 360) % 360; s = Math.max(0, Math.min(1, s)); l = Math.max(0, Math.min(1, l)); const k = n => (n + h / 30) % 12, a = s * Math.min(l, 1 - l), f = n => l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)); return '#' + [0, 8, 4].map(n => Math.round(f(n) * 255).toString(16).padStart(2, '0')).join(''); }
 function randPal(sk) { // une palette [fond, clair, sombre, accent] au hasard, dans l'esprit de l'aspect
-  const R = (a, b) => a + Math.random() * (b - a), wild = Math.random() < 0.35; // de temps en temps, une teinte inattendue
+  const R = (a, b) => a + rndSrc() * (b - a), wild = rndSrc() < 0.35; // de temps en temps, une teinte inattendue
   const B = { dune: [R(18, 45), R(0.45, 0.7), R(0.45, 0.6)], rouille: [R(2, 25), R(0.4, 0.65), R(0.32, 0.45)], cite: [R(0, 360), R(0.05, 0.2), R(0.16, 0.26)], cendre: [R(0, 360), R(0.05, 0.2), R(0.1, 0.16)],
     glace: [R(170, 230), R(0.25, 0.6), R(0.75, 0.88)], ocean: [R(180, 235), R(0.5, 0.75), R(0.25, 0.38)], jungle: [R(85, 160), R(0.4, 0.65), R(0.25, 0.36)], cristal: [R(0, 360), R(0.25, 0.5), R(0.6, 0.75)],
     geante: [R(0, 360), R(0.3, 0.6), R(0.45, 0.6)], roc: [R(0, 360), R(0.04, 0.2), R(0.4, 0.58)] }[sk] || [R(0, 360), R(0.3, 0.6), R(0.4, 0.6)];
@@ -1945,8 +1960,8 @@ function homeLayout() {
   // deux pages qui glissent à l'horizontale : 0 = niveaux, 1 = vers l'infini (homeP : position, de 0 à 1, pendant le glissé)
   const titleY = safeTop + Math.max(42, H * 0.07), cy = titleY + 36, cw = Math.min(300, W - 48), tL = !tutoRead('orbite-tuto-lu'), tI = !tutoRead('orbite-tutoinf-lu');
   const oL = -homeP * W, oI = (1 - homeP) * W, cx0 = W / 2 - cw / 2;
-  const cardL = { x: cx0 + oL, y: cy, w: cw, h: tL ? 166 : 126 }, cardI = { x: cx0 + oI, y: cy, w: cw, h: tI ? 126 : 84 }, bw = Math.min(cw - 20, 230), bx = W / 2 - bw / 2;
-  const editor = { x: bx + oL, y: cy + (tL ? 122 : 82), w: bw, h: 32 }; // « Créer / partager » : dans la carte des niveaux, comme le tutoriel // « Créer / partager » : sur la page des niveaux seulement
+  const cardL = { x: cx0 + oL, y: cy, w: cw, h: tL ? 166 : 126 }, cardI = { x: cx0 + oI, y: cy, w: cw, h: tI ? 166 : 126 }, bw = Math.min(cw - 20, 230), bx = W / 2 - bw / 2;
+  const editor = { x: bx + oL, y: cy + (tL ? 122 : 82), w: bw, h: 32 }, defi = { x: bx + oI, y: cy + (tI ? 122 : 82), w: bw, h: 32 }; // « Défis » : même place, sur la carte « Vers l'infini » // « Créer / partager » : dans la carte des niveaux, comme le tutoriel // « Créer / partager » : sur la page des niveaux seulement
   // la Terre en bas : le bouton Jouer/Continuer est posé dessus, le vaisseau au sommet (touchable : ouvre le choix du vaisseau)
   const R = Math.min(W * 0.75, 340), py = H + R * 0.5, cap = R * 0.5, topY = cy + 206; // sous les cartes (taille du vaisseau stable, tutoriels lus ou non)
   const base = H - Math.max(safeBot, 10) - 8, pw = Math.min(230, W - 136); // les trois boutons du bas, alignés au plus bas de l'écran
@@ -1956,7 +1971,7 @@ function homeLayout() {
   return { titleY, ship, play, cardL, cardI,
     tuto: tL ? { x: bx + oL, y: cy + 82, w: bw, h: 32 } : { x: 0, y: 0, w: 0, h: 0 }, tutoInf: tI ? { x: bx + oI, y: cy + 82, w: bw, h: 32 } : { x: 0, y: 0, w: 0, h: 0 },
     dots: { x: W / 2, y: (py - R + base - 48) / 2 + 4 },
-    editor,
+    editor, defi,
     save: { x: W - 56, y: base - 46, w: 44, h: 44 }, gfx: { x: 12, y: base - 46, w: 44, h: 44 } }; // disquette : sauvegarder / récupérer ; engrenage : réglages graphiques
 }
 const tutoLu = {}, tutoRead = k => tutoLu[k] ?? (tutoLu[k] = (() => { try { return localStorage.getItem(k) === '1'; } catch (e) { return false; } })());
@@ -2031,11 +2046,12 @@ function openSaveModal() {
 }
 
 function homeTap(e) { // appui court sur l'accueil
-    { const hl = homeLayout(); if ([playBtn(), hl.tuto, hl.tutoInf, editorBtn(), hl.save, hl.gfx, hl.ship].some(bx => inBox(e, bx)) && !(homePage && inBox(e, playBtn()))) homeBg = false; } // (Jouer « Vers l'infini » : la scène reste pendant le passage) // un bouton : l'animation s'arrête (nouvelle au retour)
+    { const hl = homeLayout(); if ([playBtn(), hl.tuto, hl.tutoInf, editorBtn(), hl.defi, hl.save, hl.gfx, hl.ship].some(bx => inBox(e, bx)) && !(homePage && inBox(e, playBtn()))) homeBg = false; } // (Jouer « Vers l'infini » : la scène reste pendant le passage) // un bouton : l'animation s'arrête (nouvelle au retour)
     if (inBox(e, playBtn())) { if (homePage) homeToInf(); else screen = 'levels'; } // le mode de la page affichée
     else if (inBox(e, homeLayout().tuto)) openTutorial();
     else if (inBox(e, homeLayout().tutoInf)) infTutorial();
     else if (inBox(e, editorBtn())) openEditorLogin();
+    else if (inBox(e, homeLayout().defi)) infDefiModal();
     else {
       const hl = homeLayout();
       if (inBox(e, hl.save)) openSaveModal();
@@ -2550,6 +2566,7 @@ function tick() {
     q.lo = Math.min(q.lo ?? q.rho, q.rho); // point le plus bas atteint depuis la stabilisation
   }
   gammaTick();
+  if (infMode) infGhostTick(); // fantôme : enregistrement de la partie (et lecture, en défi)
   if (infMode) infRecTick(); // recyclage en cours : la jauge Gamma descend, celle du gaz monte
   for (let k = 0; k < SUB && !hold && !gammaOn && (launched || !sp0.spin || sp0.star); k++) {
     if (th) fuel = Math.max(0, fuel - h * (th.fuel ?? th.p));
@@ -4601,7 +4618,7 @@ function grainGravity(B, x, y) {
 }
 const inWorld = () => screen === 'game' || (homeBg && screen === 'home');
 // astres au hasard (fond de l'accueil, mode « Vers l'infini ») : tout au hasard, comme dans l'éditeur
-const rndR = (a, b) => a + Math.random() * (b - a), rndPick = a => a[Math.floor(Math.random() * a.length)], rndChance = q => Math.random() < q;
+const rndR = (a, b) => a + rndSrc() * (b - a), rndPick = a => a[Math.floor(rndSrc() * a.length)], rndChance = q => rndSrc() < q;
 const rndHex = (lo, hi) => '#' + [0, 0, 0].map(() => Math.floor(rndR(lo, hi + 1)).toString(16).padStart(2, '0')).join('');
 const randBody = () => { // tout au hasard, comme dans l'éditeur : type, couleurs, aspect, gravité, axe, structure, anneaux, rotations — toujours détachable
   const t = rndPick(['terre', 'lune', 'mars', 'mercure', 'venus', 'jupiter', 'saturne', 'uranus', 'neptune', 'perso']), small = t === 'lune' || t === 'mercure' || (t === 'perso' && rndChance(0.4));
@@ -4614,12 +4631,12 @@ const randBody = () => { // tout au hasard, comme dans l'éditeur : type, couleu
   if (p.core === 'magma') p.flow = +rndR(0.3, 3).toFixed(1); // liquidité du magma, au hasard
   if (t === 'saturne' ? rndChance(0.85) : rndChance(0.3)) { p.ring = rndChance(0.7) ? rndPick(RING_COLORS) : rndHex(60, 240); p.ringForm = rndPick(Object.keys(RING_FORMS)); p.ringTilt = Math.round(rndR(-90, 90)); }
   else if (t === 'saturne') p.ring = false;
-  const mode = Math.random(); // tourne sur son axe (la surface défile), ou comme une roue, ou les deux, ou pas du tout
+  const mode = rndSrc(); // tourne sur son axe (la surface défile), ou comme une roue, ou les deux, ou pas du tout
   if (mode < 0.55) p.roll = +(rndR(0.05, 0.3) * (rndChance(0.5) ? -1 : 1)).toFixed(3); // rotation selon l'axe de l'astre
   if (mode > 0.35 && mode < 0.9) p.spin = +(rndR(0.04, 0.3) * (rndChance(0.5) ? -1 : 1)).toFixed(3); // rotation comme une roue (rad/s)
   return p;
 };
-const randStar = () => { const dz = +rndR(1.8, 4).toFixed(1); return { type: 'soleil', star: true, x: 0, y: 0, r: Math.round(rndR(25, 110)), g: +rndR(0.3, 1).toFixed(2), temp: +Math.random().toFixed(2), lum: +rndR(0.5, 1.5).toFixed(2), spin: +(rndR(0.08, 0.3) * (rndChance(0.5) ? -1 : 1)).toFixed(2), dz, az: +rndR(1.1, Math.min(1.8, dz - 0.3)).toFixed(1) }; }; // zones de décomposition et d'aspiration au hasard
+const randStar = () => { const dz = +rndR(1.8, 4).toFixed(1); return { type: 'soleil', star: true, x: 0, y: 0, r: Math.round(rndR(25, 110)), g: +rndR(0.3, 1).toFixed(2), temp: +rndSrc().toFixed(2), lum: +rndR(0.5, 1.5).toFixed(2), spin: +(rndR(0.08, 0.3) * (rndChance(0.5) ? -1 : 1)).toFixed(2), dz, az: +rndR(1.1, Math.min(1.8, dz - 0.3)).toFixed(1) }; }; // zones de décomposition et d'aspiration au hasard
 
 function homeLevel() {
   const R = rndR, pickOf = rndPick, chance = rndChance, body = randBody;
@@ -4907,7 +4924,7 @@ function drawHome() {
   if (vis(hl.cardL)) homeCard(hl.cardL, mc.lv.col, mc.lv.rgb, 'NIVEAUX', `★ ${total} / ${LV.length * 3}`, `${LV.length} niveaux`, false);
   if (vis(hl.cardI)) homeCard(hl.cardI, mc.inf.col, mc.inf.rgb, 'VERS L’INFINI', ib.m ? `${Math.round(ib.m).toLocaleString('fr-FR')} m` : '—', ib.m ? `Record · ${Math.round(ib.s).toLocaleString('fr-FR')} pts` : 'Pas encore de record', false);
   if (vis(hl.cardL)) { if (hl.tuto.w) homeBtn(hl.tuto, 'Tutoriel', mc.lv.rgb, false); homeBtn(hl.editor, 'Créer / partager', mc.lv.rgb, false); }
-  if (vis(hl.cardI)) { if (hl.tutoInf.w) homeBtn(hl.tutoInf, 'Tutoriel', mc.inf.rgb, false); }
+  if (vis(hl.cardI)) { if (hl.tutoInf.w) homeBtn(hl.tutoInf, 'Tutoriel', mc.inf.rgb, false); homeBtn(hl.defi, 'Défis · partager / relever', mc.inf.rgb, false); }
   for (let k = 0; k < 2; k++) { // les deux pages : deux points sous le vaisseau, celui de la page affichée plus gros
     const f = Math.max(0, 1 - Math.abs(homeP - k)), x = hl.dots.x + (k ? 9 : -9), r = 2.6 + 2 * f;
     ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.arc(x, hl.dots.y, r + 1.2, 0, Math.PI * 2); ctx.fill();
@@ -5013,11 +5030,11 @@ function pinchStart() {
 }
 function pinchMove() {
   const [a, b] = [...gamePtrs.values()], mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-  const z = Math.max(state !== 'play' ? 0.55 : 1, Math.min(4, pinch.z * (Math.hypot(a.x - b.x, a.y - b.y) || 1) / pinch.d)); // fin de partie : on peut dézoomer un peu plus que la vue de base
+  const z = Math.max(state !== 'play' && !infMode ? 0.55 : 1, Math.min(4, pinch.z * (Math.hypot(a.x - b.x, a.y - b.y) || 1) / pinch.d)); // fin de partie : on peut dézoomer un peu plus que la vue de base
   view.z = z; // le point du monde pris entre les doigts reste sous les doigts
   view.px = mx - baseOx * z - pinch.wx * baseScale * z;
   view.py = my - (baseOy - camY * baseScale) * z - pinch.wy * baseScale * z;
-  const lim = W * Math.max(1, z); view.px = Math.max(-lim, Math.min(lim, view.px)); view.py = Math.max(-H * Math.max(1, z), Math.min(H * Math.max(1, z), view.py));
+  const lk = infMode ? 0.35 : 1, lim = W * Math.max(1, z) * lk; view.px = Math.max(-lim, Math.min(lim, view.px)); view.py = Math.max(-H * Math.max(1, z) * lk, Math.min(H * Math.max(1, z) * lk, view.py)); // (« Vers l'infini » : la vue ne s'éloigne pas, pour rester fluide)
 }
 
 // ===== Passage de l'accueil au mode « Vers l'infini » (bouton Jouer) : la planète du bas de l'accueil EST la planète de départ.
@@ -5606,6 +5623,7 @@ const hudCv = document.createElement('canvas'), END_DELAY = 3;
 const endBtns = () => {
   const y = H - Math.max(safeBot, 10) - 58;
   if (testMode && state === 'won' && testRuns) { const w = Math.min(112, (W - 48) / 3); return [-1, 0, 1].map(k => ({ x: W / 2 - w / 2 + k * (w + 8), y, w, h: 46 })); } // éditeur : Rejouer · Éditeur · Analyser
+  if (infMode && state === 'lost') { const w = Math.min(112, (W - 48) / 3); return [-1, 0, 1].map(k => ({ x: W / 2 - w / 2 + k * (w + 8), y, w, h: 46 })); } // « Vers l'infini » : Rejouer · Accueil · Défier
   const w = Math.min(150, (W - 44) / 2); return [{ x: W / 2 - w - 6, y, w, h: 46 }, { x: W / 2 + 6, y, w, h: 46 }];
 };
 function drawEndPanel() {
@@ -5632,11 +5650,11 @@ function drawEndPanel() {
   }
   const next = infMode ? 'Accueil' : testMode ? 'Éditeur' : playCtx ? 'Mes niveaux' : state === 'won' ? (lvl + 1 < LV.length ? 'Suivant' : 'Niveaux') : 'Niveaux';
   button(b1, 'Rejouer', state !== 'won'); button(b2, next, state === 'won' && !testRuns);
-  const b3 = endBtns()[2]; if (b3) button(b3, 'Analyser', true);
+  const b3 = endBtns()[2]; if (b3) button(b3, infMode ? 'Défier' : 'Analyser', true);
   ctx.restore();
 }
 function endAction(which) { // 0 : rejouer ; 1 : suite ; 2 : analyser le vol réussi (éditeur)
-  if (infMode) { if (which === 0) infStart(); else infQuit(); return; }
+  if (infMode) { if (which === 0) infStart(infDefi); else if (which === 2) infShare(); else infQuit(); return; } // (défi : Rejouer refait le même défi)
   if (which === 0) { loadLevel(lvl, testMode || playCtx ? L : undefined); return; }
   if (which === 2 && testRuns) { const r = testRuns; testRuns = null; recordDone(r); return; }
   cancelJobs();
@@ -5665,6 +5683,7 @@ function loop(now) { // une erreur dans une image ne doit jamais figer le jeu : 
 function frame(now) {
   const fdt = Math.min(0.1, (now - last) / 1000); last = now;
   acc += fdt;
+  renderAdapt(fdt);
   let n = 0;
   if (screen === 'home' && homeTr) homeTrStep();
   if (screen === 'home' && !homeBg && !homeTr && !document.querySelector('.modal')) startHomeBg(); // l'accueil relance un niveau de fond tout neuf

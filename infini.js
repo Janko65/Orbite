@@ -44,15 +44,18 @@ try { const o = JSON.parse(localStorage.getItem('orbite-infini-record') || '{}')
 // planète de départ : celle du bas de l'accueil (type, aspect, couleurs, dessin), à la taille du départ et axe droit
 // (le vaisseau posé sur son pôle, comme sur l'accueil) ; sa masse ne dépend que de sa taille (gravité 1, comme avant)
 function infHomePlanet() {
-  const hb = HOME_BODY, p = { type: hb.type, x: WORLD_W / 2, y: INF_H - 300, r: 100, axis: 0, seed: hb.seed, ring: false };
+  const hb = infDefi && infDefi.sp ? infDefi.sp : HOME_BODY, p = { type: hb.type, x: WORLD_W / 2, y: INF_H - 300, r: 100, axis: 0, seed: hb.seed, ring: false };
   if (hb.skin) { p.skin = hb.skin; p.pal = hb.pal; }
   // (sa rotation est seulement dessinée, par le globe : sans « roll » physique, le vaisseau posé ne bouge pas tant qu'on ne pousse pas)
   return p;
 }
-function infStart() {
+function infStart(defi = null) {
   homeBg = false; touches.clear(); keys.clear(); cancelJobs();
+  infDefi = defi; infShareCode = null; infLens = {};
+  const seed0 = defi ? defi.seed : 1 + Math.floor(Math.random() * 2e9); infSeedBase = seed0;
   let Lx;
   for (let tries = 0; tries < 30; tries++) { // la planète de départ doit voir une étoile (lumière du décor)
+    infSeed = (seed0 + tries * 7919) | 0; infLens = {};
     Lx = { name: 'Vers l’infini', h: INF_H, simH: 4000, planets: [infHomePlanet()],
       start: { p: 0, a: -Math.PI / 2 }, steps: [], fuel: INF_FUEL, time: 1e6, belts: [], sky: 'hasard' };
     infSys = [{ x: WORLD_W / 2, y: INF_H - 300, ext: 140 }]; infGenZ = 0; infZoneB = [INF_H];
@@ -68,10 +71,11 @@ function infStart() {
   for (const k in infStarSeen) delete infStarSeen[k];
   infDust = []; infDustAng = {}; infSkyPrev = null; infSkyT = -1e9; infSkyK = skyLight ? skyLight.k : 0;
   infSide = { l: { t0: null, cd: -1e9 }, r: { t0: null, cd: -1e9 } }; infRecAnim = null; infRockAcc = {}; infScore = 0; infShieldBelt = null; infOver = false; infRage = null; infShield = 0; infShieldC = 0; infShieldT = -1e9; infGraceT = -1e9; infStarGraceT = -1e9; infStarFrags = new Set(); infRecD = infRecS = false;
+  infGhost = { t0: null, s: [], k: shipKind }; infGhostOwnT0 = null;
   infGraze = new Map(); infNoGraze = new Set(); infGrazeT = -1e9; infTrail = []; infAspire = -1; infChargeDone = false; infWarp = null; infFlameK = 0; infThNow = null;
   screen = 'game';
 }
-function infQuit() { SHIP_GK = 1; SHIP_GK_SKIP = -1; SHIP_GK_STAR = 0; SHIP_GK_BODY = null; touches.clear(); keys.clear(); cancelJobs(); infMode = false; screen = 'home'; }
+function infQuit() { infDefi = null; infShareCode = null; if (renderK !== 1) { renderK = 1; infMode = false; resize(); } SHIP_GK = 1; SHIP_GK_SKIP = -1; SHIP_GK_STAR = 0; SHIP_GK_BODY = null; touches.clear(); keys.clear(); cancelJobs(); infMode = false; screen = 'home'; }
 const infDist = () => Math.max(0, Math.round(infStartY - infTopY));
 const infFmt = n => Math.round(n).toLocaleString('fr-FR');
 const infMult = () => Math.min(10, 1 + Math.floor(hyp(ship.vx, ship.vy) / 100));
@@ -89,7 +93,7 @@ function infNamePick(star) {
     infNamePool = { s: [...s], p: [...p] };
   }
   const a = star && infNamePool.s.length ? infNamePool.s : infNamePool.p;
-  return a.length ? a[Math.floor(Math.random() * a.length)] : undefined;
+  return a.length ? a[Math.floor(rndSrc() * a.length)] : undefined;
 }
 
 // réglage du débit de gaz (bouton « Réglages ») : plus de débit, vaisseau plus vif, mais plus de gaz consommé
@@ -155,12 +159,17 @@ function infOpenCfg() {
 // longueur d'une zone : vitesse du vaisseau à l'approche de la zone × INF_ZONE_T (même temps de traversée, à peu près), bornée ;
 // la zone est tirée environ 5 000 m avant qu'on y entre, donc avec la vitesse qu'on aura en y entrant
 function infZoneLen(z) {
+  if (infDefi && infDefi.z && infDefi.z[z]) return infDefi.z[z]; // défi : les zones ont la longueur qu'elles avaient pour celui qui l'a lancé
   if (z < 2 || typeof ship === 'undefined' || !ship || !infMode) return INF_ZONE;
   return Math.round(Math.max(INF_ZONE, Math.min(INF_ZONE_MAX, hyp(ship.vx, ship.vy) * INF_ZONE_T)));
 }
-function infGen(Lx, z) {
+function infGen(Lx, z) { // chaque zone est tirée avec sa propre graine (graine de la partie + numéro de zone)
+  const keep = rndSrc; rndSrc = mulberry32((infSeed * 1000003 + z * 7919 + 13) | 0);
+  try { infGenZone(Lx, z); } finally { rndSrc = keep; }
+}
+function infGenZone(Lx, z) {
   const P = Lx.planets, d = Math.min(1, z / 10), len = infZoneLen(z), y0 = infZoneB[z];
-  infZoneB[z + 1] = y0 - len; // haut de cette zone = bas de la suivante
+  infZoneB[z + 1] = y0 - len; infLens[z] = len; // haut de cette zone = bas de la suivante
   const yBot = y0 - (z ? INF_GAP : 900), yTop = y0 - len + INF_GAP;
   const nSys = Math.round(Math.min(16, 7 + Math.round(z * 0.8)) * len / INF_ZONE), nStar = Math.max(1, Math.round((1 + (rndChance(0.25 + 0.5 * d) ? 1 : 0)) * len / INF_ZONE)), gap = 140 - 50 * d; // même densité (astres et étoiles), quelle que soit la longueur
   infSys = infSys.filter(s => s.y - s.ext < yBot + 2000);
@@ -689,12 +698,17 @@ function infAfterTick() {
   // textures des astres qui approchent ; ceux laissés loin derrière (ou partis sur les côtés) disparaissent
   const D = launched ? (L._dyn || (L._dyn = newDyn())) : null;
   // tout ce qui est sorti de l'écran par le bas n'existe plus (astres, particules)
-  const yGone = ship.y + (H - (bandTop - 25)) / baseScale + 80;
-  for (const q of particles) if (q.y > yGone) { q.life = 0; q.dead = true; }
+  // bas de la vue réelle (zoom et déplacement compris) : on n'efface que ce qui est nettement en dessous, jamais un astre encore visible
+  const yVis = (H - oy) / scale, yGone = Math.max(yVis, ship.y + (H - (bandTop - 25)) / baseScale) + 900;
+  { // hors de la vue (avec une marge), les particules sont effacées : moins de calculs, surtout à grande vitesse
+    const m = 300, xl = -ox / scale - m, xr = (W - ox) / scale + m, yt = -oy / scale - 1500, yb = yVis + m;
+    for (const q of particles) if (q.x < xl || q.x > xr || q.y < yt || q.y > yb) { q.life = 0; q.dead = true; }
+    flyRocks = flyRocks.filter(q => q.x > xl - 600 && q.x < xr + 600 && q.y > yt && q.y < yb + 600); // rochers projetés partis loin de la vue
+  }
   for (let k = 0, n = particles.length - 2500; k < n; k++) { particles[k].life = 0; particles[k].dead = true; } // plafond : les plus anciennes partent
   B.forEach((b, i) => {
     if (b.gone) return;
-    if (D && (b.y - infExt(b) > yGone || b.x < -3000 || b.x > WORLD_W + 3000)) { D.gone[i] = true; delete D.st[i]; textures[i] = null; nightTex[i] = null; globeMaps[i] = null; return; }
+    if (D && (b.y - infExt(b) - (b.star ? b.r * 4 : 0) > yGone || b.x < -3000 || b.x > WORLD_W + 3000)) { D.gone[i] = true; /* (une étoile : son halo compte) */ delete D.st[i]; textures[i] = null; nightTex[i] = null; globeMaps[i] = null; return; }
     if (!textures[i] && infNear(i)) infPaint(i);
   });
 }
@@ -704,6 +718,8 @@ function infLost() {
   if (infRecD) infBest.m = dist;
   if (infRecS) infBest.s = sc;
   if (infRecD || infRecS) try { localStorage.setItem('orbite-infini-record', JSON.stringify(infBest)); } catch (e) {}
+  infShareCode = null; const dd = infDist(), ss = Math.round(infScore);
+  infDefiPack().then(c => { infShareCode = c; try { localStorage.setItem('orbite-defi-derniere', JSON.stringify({ c, d: dd, sc: ss })); } catch (e) {} }).catch(() => {}); // (gardé : « Défis » sur l'accueil) // le lien du défi est prêt avant qu'on touche « Défier »
 }
 
 // quelques grains fins arrachés autour de chaque étoile, à deux endroits opposés (qui tournent lentement) : ils glissent en spirale dans la
@@ -825,6 +841,7 @@ function infDrawDust() { // grains autour des étoiles
 }
 function infDrawWorld(u) { // flamme de la propulsion Gamma et bouclier en V, dans le repère du monde
   const nx = Math.cos(ship.ang), ny = Math.sin(ship.ang), now = performance.now();
+  if (infDefi) infGhostDraw(u);
   infTrailDraw();
   const flame = (len, wd, pal) => {
     const ex = -nx, ey = -ny, o = jetOrigin(ex, ey);
@@ -868,6 +885,11 @@ function infHud() {
   ctx.fillText(`${infFmt(infDist())} m · ${infFmt(infScore)} pts`, 14, safeTop + 54, W - 140);
   const w0 = Math.min(W - 140, ctx.measureText(`${infFmt(infDist())} m · ${infFmt(infScore)} pts`).width);
   ctx.fillStyle = m > 1 ? '#ffd60a' : 'rgba(255,255,255,0.5)'; ctx.fillText(` ×${m}`, 14 + w0, safeTop + 54);
+  if (infDefi) { // défi : où en est le fantôme
+    const gd = infGhostDist(), dd = infDist() - gd, fin = infGhostDone();
+    ctx.font = `600 12px ${FONT}`; ctx.fillStyle = 'rgba(190,225,255,0.9)';
+    ctx.fillText(`Fantôme ${infFmt(gd)} m${fin ? ' (arrêté)' : ''} · ${dd >= 0 ? '+' : '−'}${infFmt(Math.abs(dd))} m`, 14, safeTop + 74, W - 140);
+  }
   ctx.restore();
   if (state !== 'play') return;
   if (t < 1800) banner('Zone passée · plein de gaz', 'ok', t < 1300 ? 1 : 1 - (t - 1300) / 500);
@@ -888,7 +910,120 @@ function infEndLines(ty) {
   ctx.font = `600 13px ${FONT}`; ctx.fillStyle = '#ffd60a';
   const rd = infRecD ? 'Nouveau record de distance' : `Record ${infFmt(infBest.m)} m`, rs = infRecS ? 'nouveau record de score !' : `${infFmt(infBest.s)} pts`;
   ctx.fillText(`${rd} · ${rs}`, W / 2, ty + 58, W - 30);
+  if (infDefi) { const dd = infDist() - infDefi.d; ctx.font = `700 15px ${FONT}`; ctx.fillStyle = dd > 0 ? '#30d158' : '#ff6b5a'; ctx.fillText(dd > 0 ? `Défi gagné : +${infFmt(dd)} m sur le fantôme !` : `Défi perdu : il te manque ${infFmt(-dd)} m`, W / 2, ty - 50, W - 30); }
 }
+
+// ===== Défi : partager sa partie (même parcours) et son fantôme =====
+// Chaque partie a une graine ; chaque zone est tirée avec (graine, numéro de zone) et garde sa longueur : avec la graine, la planète
+// de départ et les longueurs des zones, celui qui reçoit le défi retrouve exactement le même parcours. Le fantôme : la position du vaisseau
+// toutes les 0,15 s depuis son décollage. Le lien : #defi=… (données compressées) ; à l'ouverture, on propose de relever le défi.
+const GH_DT = 0.15, GH_MAX = 8000;
+let infSeed = 1, infSeedBase = 1, infLens = {}, infDefi = null, infShareCode = null, infGhost = null, infGhostOwnT0 = null;
+function infGhostTick() {
+  if (!departed) return;
+  if (infGhostOwnT0 === null) infGhostOwnT0 = wt;
+  const g = infGhost; if (!g || ship.dead || state !== 'play') return;
+  if (g.t0 === null) g.t0 = wt;
+  const n = Math.floor((wt - g.t0) / GH_DT + 1e-6);
+  while (g.s.length <= n && g.s.length < GH_MAX) g.s.push([Math.round(ship.x), Math.round(ship.y), Math.round(ship.ang * 100) / 100]);
+}
+function infGhostAt() { // position du fantôme au même temps de vol que nous (il attend au départ tant qu'on n'a pas décollé)
+  const S = infDefi && infDefi.g; if (!S || !S.length) return null;
+  const t = infGhostOwnT0 === null ? 0 : wt - infGhostOwnT0, f = t / GH_DT, i = Math.floor(f);
+  if (i >= S.length - 1) { const q = S[S.length - 1]; return { x: q[0], y: q[1], a: q[2], end: t - (S.length - 1) * GH_DT }; }
+  const a = S[i], b = S[i + 1], k = f - i, da = Math.atan2(Math.sin(b[2] - a[2]), Math.cos(b[2] - a[2]));
+  return { x: a[0] + (b[0] - a[0]) * k, y: a[1] + (b[1] - a[1]) * k, a: a[2] + da * k, end: -1 };
+}
+const infGhostDone = () => { const q = infGhostAt(); return !!q && q.end >= 0; };
+function infGhostDist() { // hauteur atteinte par le fantôme à ce moment de son vol
+  const S = infDefi && infDefi.g; if (!S || !S.length) return 0;
+  const t = infGhostOwnT0 === null ? 0 : wt - infGhostOwnT0, n = Math.min(S.length - 1, Math.floor(t / GH_DT));
+  let top = S[0][1]; for (let i = 0; i <= n; i++) if (S[i][1] < top) top = S[i][1];
+  return Math.max(0, Math.round(S[0][1] - top));
+}
+function infGhostDraw(u) { // le fantôme : son vaisseau, translucide, dans un halo bleuté
+  const q = infGhostAt(); if (!q) return;
+  const al = q.end < 0 ? 1 : Math.max(0, 1 - q.end / 1.2); if (al <= 0) return; // à la fin de son vol, il s'efface
+  ctx.save(); ctx.globalAlpha = 0.5 * al; ctx.globalCompositeOperation = 'lighter';
+  const g = ctx.createRadialGradient(q.x, q.y, 0, q.x, q.y, 28 * u); g.addColorStop(0, 'rgba(120,190,255,0.5)'); g.addColorStop(1, 'rgba(120,190,255,0)');
+  ctx.fillStyle = g; ctx.beginPath(); ctx.arc(q.x, q.y, 28 * u, 0, Math.PI * 2); ctx.fill(); ctx.restore();
+  drawShip(infDefi.k || shipKind, q.x, q.y, q.a, u, 2 * (1 - 0.45 * al)); // (drawShip : transparence 1 - dim / 2)
+}
+const b64u = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const unb64u = str => { const s = atob(str.replace(/-/g, '+').replace(/_/g, '/')); const b = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) b[i] = s.charCodeAt(i); return b; };
+async function streamBytes(bytes, T) { const st = new Blob([bytes]).stream().pipeThrough(T); return new Uint8Array(await new Response(st).arrayBuffer()); }
+async function infDefiPack() {
+  const S = infGhost.s, sp = L.planets[0], g = [];
+  let px = 0, py = 0, pa = 0; for (const [x, y, a] of S) { const ai = Math.round(a * 100); g.push(x - px, y - py, ai - pa); px = x; py = y; pa = ai; } // écarts successifs (petits nombres)
+  const z = {}; for (let k = 2; k < infGenZ; k++) if (infLens[k]) z[k] = infLens[k];
+  // graine de départ (celui qui reçoit refait les mêmes essais de planète éclairée), planète de départ, vaisseau, résultat, zones, fantôme
+  const data = { v: 1, seed: infSeedBase, sp: { type: sp.type, skin: sp.skin, pal: sp.pal, seed: sp.seed }, k: infGhost.k, d: infDist(), sc: Math.round(infScore), z, g };
+  const raw = new TextEncoder().encode(JSON.stringify(data));
+  if (typeof CompressionStream === 'function') { try { return 'z' + b64u(await streamBytes(raw, new CompressionStream('deflate-raw'))); } catch (e) {} }
+  return 'j' + b64u(raw);
+}
+async function infDefiUnpack(code) {
+  let raw = unb64u(code.slice(1));
+  if (code[0] === 'z') raw = await streamBytes(raw, new DecompressionStream('deflate-raw'));
+  const d = JSON.parse(new TextDecoder().decode(raw)); if (!d || d.v !== 1 || !Array.isArray(d.g)) throw new Error('défi illisible');
+  const S = []; let x = 0, y = 0, a = 0; for (let i = 0; i + 2 < d.g.length; i += 3) { x += d.g[i]; y += d.g[i + 1]; a += d.g[i + 2]; S.push([x, y, a / 100]); }
+  d.g = S; return d;
+}
+function infToast(text) {
+  const t = document.createElement('div'); t.textContent = text;
+  t.style.cssText = 'position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 120px);transform:translateX(-50%);background:rgba(20,22,30,.95);color:#fff;padding:10px 16px;border-radius:12px;font:600 14px ' + FONT + ';z-index:60;border:1px solid rgba(255,255,255,.15);pointer-events:none';
+  document.body.append(t); setTimeout(() => t.remove(), 2200);
+}
+function infShare() {
+  if (!infShareCode) { infToast('Le défi se prépare…'); infDefiPack().then(c => { infShareCode = c; }); return; }
+  const url = infDefiUrl(infShareCode), text = `Défi Orbite : bats mes ${infFmt(infDist())} m dans « Vers l'infini » !`;
+  const manual = () => modal((box, close) => { // si le partage et la copie sont refusés : le lien, à copier à la main
+    box.style.width = 'min(100%,340px)';
+    const ta = el('textarea', { style: 'width:100%;height:90px;font-size:12px;background:#111;color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:8px' }); ta.value = url; ta.readOnly = true;
+    box.append(el('h3', {}, 'Lien du défi'), ta, el('button', { class: 'pri', onclick: close }, 'OK')); setTimeout(() => { ta.focus(); ta.select(); }, 50);
+  });
+  const copy = () => { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(infDefiMsg(infShareCode, infDist())).then(() => infToast('Message du défi copié'), manual); else manual(); };
+  if (navigator.share) { navigator.share({ title: 'Orbite — défi', text, url }).catch(err => { if (err && err.name !== 'AbortError') copy(); }); return; }
+  copy();
+}
+const infDefiUrl = c => location.origin + location.pathname + '#defi=' + c;
+const infDefiMsg = (c, d) => `Défi Orbite : bats mes ${infFmt(d)} m dans « Vers l'infini » ! Ouvre le lien, ou colle ce message dans Orbite (accueil › Vers l'infini › Défis) :\n${infDefiUrl(c)}`;
+const infDefiFind = txt => { const m = String(txt || '').match(/defi=([zj][A-Za-z0-9_-]{8,})/) || String(txt || '').match(/(?:^|[^A-Za-z0-9_-])([zj][A-Za-z0-9_-]{30,})(?![A-Za-z0-9_-])/); return m ? m[1] : null; }; // le code, dans un lien ou un message collé
+// accueil › « Vers l'infini » › Défis : partager sa dernière partie (copier le message, ou le partage du téléphone) ; relever un défi collé
+function infDefiModal() {
+  let last = null; try { last = JSON.parse(localStorage.getItem('orbite-defi-derniere') || 'null'); } catch (e) {}
+  modal((box, close) => {
+    box.style.width = 'min(100%,340px)';
+    const card = (...k) => el('div', { style: 'background:#1c1c20;border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px' }, ...k);
+    const t = (x, st = '') => el('div', { style: 'font-size:13px;line-height:1.4;' + st }, x);
+    const share = last ? card(t('Ma dernière partie', 'font-weight:700'), t(`${infFmt(last.d)} m · ${infFmt(last.sc)} pts`, 'color:rgba(255,255,255,.7)'),
+      el('div', { class: 'row' },
+        el('button', { onclick: () => { const msg = infDefiMsg(last.c, last.d); if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(msg).then(() => infToast('Message du défi copié'), () => showCode(msg)); else showCode(msg); } }, 'Copier'),
+        el('button', { class: 'pri', onclick: () => { const url = infDefiUrl(last.c); if (navigator.share) navigator.share({ title: 'Orbite — défi', text: `Défi Orbite : bats mes ${infFmt(last.d)} m dans « Vers l'infini » !`, url }).catch(() => {}); else showCode(infDefiMsg(last.c, last.d)); } }, 'Partager')))
+      : card(t('Ma dernière partie', 'font-weight:700'), t('Joue une partie de « Vers l’infini » : tu pourras ensuite la partager en défi.', 'color:rgba(255,255,255,.6)'));
+    const ta = el('textarea', { placeholder: 'Colle ici le message ou le lien du défi', style: 'width:100%;height:76px;font-size:14px;background:#111;color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:8px;resize:none' });
+    const go = el('button', { class: 'pri', onclick: async () => {
+      const c = infDefiFind(ta.value); if (!c) { infToast('Aucun code de défi trouvé'); return; }
+      try { const d = await infDefiUnpack(c); close(); infStart(d); } catch (e) { infToast('Ce code de défi est illisible'); }
+    } }, 'Relever le défi');
+    const showCode = msg => { ta.value = msg; ta.focus(); ta.select(); infToast('Copie impossible : sélectionne le texte'); };
+    box.append(el('h3', {}, 'Défis'), share, card(t('Relever un défi', 'font-weight:700'), ta, go), el('button', { onclick: close }, 'Fermer'));
+  });
+}
+async function infDefiOpen() { // ouverture d'un lien de défi
+  const m = location.hash.match(/^#defi=([zj][A-Za-z0-9_-]+)$/); if (!m) return;
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+  let d; try { d = await infDefiUnpack(m[1]); } catch (e) { infToast('Ce lien de défi est illisible'); return; }
+  modal((box, close) => {
+    box.style.width = 'min(100%,320px)';
+    box.append(el('h3', {}, 'Défi reçu !'),
+      el('p', { style: 'margin:0;font-size:15px;line-height:1.45' }, `Vers l'infini : ${infFmt(d.d)} m · ${infFmt(d.sc)} pts.`),
+      el('p', { style: 'margin:0;font-size:13px;line-height:1.45;color:rgba(255,255,255,.65)' }, 'Même parcours, et son fantôme pour faire la course.'),
+      el('div', { class: 'row' }, el('button', { onclick: close }, 'Plus tard'), el('button', { class: 'pri', onclick: () => { close(); infStart(d); } }, 'Relever le défi')));
+  });
+}
+setTimeout(infDefiOpen, 600);
+window.addEventListener('hashchange', infDefiOpen); // (lien ouvert alors que l'appli est déjà lancée)
 
 // ===== Tutoriel du mode « Vers l'infini » (bouton Tutoriel de sa carte, sur l'accueil) =====
 // pages illustrées par des captures du mode (tuto-i1.jpg à tuto-i5.jpg, à côté des autres fichiers) ; une ou deux phrases courtes par page
