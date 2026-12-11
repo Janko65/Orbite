@@ -1203,9 +1203,9 @@ function infDefiModal() {
     const card = (...k) => el('div', { style: 'background:#1c1c20;border:1px solid rgba(255,255,255,.12);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px' }, ...k);
     const t = (x, st = '') => el('div', { style: 'font-size:13px;line-height:1.4;' + st }, x);
     const share = last ? card(t('Ma dernière partie', 'font-weight:700'), t(`${last.zn ? `Zone ${last.zn} · ` : ''}${infFmt(last.d)} m · ${infFmt(last.sc)} pts`, 'color:rgba(255,255,255,.7)'),
-      el('div', { class: 'row' },
-        el('button', { onclick: () => { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(last.c).then(() => infToast('Message extraterrestre copié'), () => showCode(last.c)); else showCode(last.c); } }, 'Copier le message'),
-        el('button', { class: 'pri', onclick: () => { if (navigator.share) navigator.share({ text: last.c }).catch(() => {}); else showCode(last.c); } }, 'Partager')))
+      el('div', { style: 'display:flex;flex-direction:column;gap:8px' }, /* (l'un sous l'autre : les intitulés tiennent sur une ligne) */
+        el('button', { class: 'pri', onclick: () => { if (navigator.share) navigator.share({ text: last.c }).catch(() => {}); else if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(last.c).then(() => infToast('Message extraterrestre copié'), () => showCode(last.c)); else showCode(last.c); } }, 'Défier un ami'),
+        el('button', { onclick: async () => { try { const d = await infDefiDecode(last.c); close(); infStart(d); } catch (e) { infToast('Ce défi est illisible'); } } }, 'Se défier soi-même')))
       : card(t('Ma dernière partie', 'font-weight:700'), t('Joue une partie de « Vers l’infini » : tu pourras ensuite la partager en défi.', 'color:rgba(255,255,255,.6)'));
     const ta = el('textarea', { placeholder: 'Colle ici le message extraterrestre du défi…', style: 'width:100%;height:76px;font-size:16px;touch-action:manipulation;background:#111;color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:8px;resize:none' });
     const go = el('button', { class: 'pri', onclick: async () => {
