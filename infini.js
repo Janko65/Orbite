@@ -664,9 +664,18 @@ function infPaint(i) {
 // laisser des dizaines de milliers de grains à calculer et faire tomber l'image)
 let infEndN = 0;
 // plafonds des particules : 2500 pour la matière, 10000 à part pour les débris d'anneaux (les plus anciennes partent)
+const INF_RING_CAP = 25000; // poussière d'anneau en infini (un grand anneau entier en donne environ 20 000)
 function infCap() {
   let n = 0, r = 0; for (const q of particles) if (!q.dead) { if (q.ring) r++; else n++; }
-  for (let k = 0; k < particles.length && (n > 2500 || r > 10000); k++) { const q = particles[k]; if (q.dead) continue; if (q.ring) { if (r > 10000) { q.life = 0; q.dead = true; r--; } } else if (n > 2500) { q.life = 0; q.dead = true; n--; } }
+  for (let k = 0; k < particles.length && n > 2500; k++) { const q = particles[k]; if (q.dead || q.ring) continue; q.life = 0; q.dead = true; n--; }
+  if (r <= INF_RING_CAP) return;
+  // trop de poussière d'anneau : on retire d'abord celle hors de la vue, puis celle déjà posée, et seulement en dernier la plus ancienne
+  // (avant, la plus ancienne partait d'abord : une partie de l'anneau qui se défaisait sous nos yeux s'effaçait d'un coup)
+  const m = 60, xl = -ox / scale - m, xr = (W - ox) / scale + m, yt = -oy / scale - m, yb = (H - oy) / scale + m;
+  const pass = f => { for (let k = 0; k < particles.length && r > INF_RING_CAP; k++) { const q = particles[k]; if (q.dead || !q.ring || !f(q)) continue; q.life = 0; q.dead = true; r--; } };
+  pass(q => q.x < xl || q.x > xr || q.y < yt || q.y > yb);
+  pass(q => q.sl !== undefined || q.life < Infinity);
+  pass(() => true);
 }
 function infEndTick() {
   if (++infEndN % 3) return;
