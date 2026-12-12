@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 374; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 375; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -224,11 +224,15 @@ function renderAdapt(fdt) {
 }
 function resize() {
   dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2) * renderK);
-  W = innerWidth; H = innerHeight;
+  { const r = cv.getBoundingClientRect(); W = Math.round(r.width) || innerWidth; H = Math.round(r.height) || innerHeight; } // taille réellement affichée (iOS 27 : innerHeight n'y correspond plus toujours en app web)
   cv.width = W * dpr; cv.height = H * dpr;
   const cs = getComputedStyle(safeEl);
   safeTop = parseFloat(cs.paddingTop) || 0;
   safeBot = parseFloat(cs.paddingBottom) || 0;
+  { // app web sur iPhone à encoche ou îlot : si iOS ne donne pas (ou pas encore) la marge du haut, on la suppose, pour que rien ne passe sous l'heure et la batterie
+    const app = (matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone, ios = /iPhone|iPod/.test(navigator.userAgent), tall = Math.max(window.screen.width, window.screen.height) >= 812; // (window.screen : « screen » est l'écran du jeu)
+    if (app && ios && tall && H > W) { if (safeTop < 20) safeTop = Math.max(safeTop, H >= 852 ? 59 : 47); if (safeBot < 10) safeBot = Math.max(safeBot, 21); }
+  }
   // le jeu occupe tout l'écran, bords compris ; les commandes se superposent en bas, collées au bord
   ctrl.r = Math.max(54, Math.min(72, W * 0.19));
   ctrl.x = W / 2; ctrl.y = H - Math.max(safeBot, 6) - ctrl.r - 4;
@@ -5894,6 +5898,11 @@ function frame(now) {
 }
 
 addEventListener('resize', resize);
+// iOS 27 : la vraie taille de l'écran et ses marges arrivent parfois un peu après l'ouverture de l'app web ; on remesure alors
+addEventListener('orientationchange', () => setTimeout(resize, 250));
+addEventListener('pageshow', () => setTimeout(resize, 50));
+if (window.visualViewport) visualViewport.addEventListener('resize', () => { clearTimeout(resize.t); resize.t = setTimeout(resize, 60); });
+for (const ms of [120, 600, 1500]) setTimeout(() => { const r = cv.getBoundingClientRect(), t = parseFloat(getComputedStyle(safeEl).paddingTop) || 0; if (Math.round(r.height) !== H || Math.round(r.width) !== W || (t > safeTop)) resize(); }, ms);
 resize(); { const m = lastMode; loadLevel(lvl); setLastMode(m); } // démarrage : niveau chargé en coulisse, le dernier mode joué reste en mémoire
 requestAnimationFrame(loop);
 
