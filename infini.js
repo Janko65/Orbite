@@ -900,12 +900,13 @@ function infDrawWorld(u) { // flamme de la propulsion Gamma et bouclier en V, da
   if (infRage) flame(u * HULL_R * 15 * (0.88 + 0.2 * Math.random()), u * HULL_R * 2, [[1, '255,40,30', 0.6], [0.72, '255,110,80', 0.8], [0.42, '255,235,225', 0.95]]);
   else if (infBoosting()) flame(u * HULL_R * 7 * (0.88 + 0.2 * Math.random()), u * HULL_R * 1.1, [[1, '47,125,255', 0.55], [0.72, '90,200,255', 0.75], [0.42, '230,247,255', 0.95]]);
   if (infShield > 0) { // boucliers : des coques de lumière qui épousent l'avant du vaisseau (quel qu'il soit) ; chaque bouclier de plus
-    // ajoute une coque juste devant les autres, parallèle, sans la croiser ; le dernier formé s'étend depuis le nez vers les flancs
+    // ajoute une coque juste devant les autres, parallèle, sans la croiser, et plus courte (pointe) ; le dernier formé s'étend depuis le nez vers les flancs
     const fr = infShipShape().front, N = fr.length - 1, mid = fr.reduce((m, q, i) => q[1] < fr[m][1] ? i : m, 0), pulse = 0.75 + 0.25 * Math.sin(now / 120);
     ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     for (let n = 0; n < infShield; n++) {
       const grow = n === infShield - 1 ? Math.min(1, (now - infShieldT) / 400) : 1, f = 1 - n * 0.26;
-      const i0 = Math.round(mid - mid * grow), i1 = Math.round(mid + (N - mid) * grow), P = [];
+      const span = grow * (1 - n * 0.32); // chaque bouclier de plus, devant les autres, est plus court : ensemble ils forment une pointe
+      const i0 = Math.round(mid - mid * span), i1 = Math.round(mid + (N - mid) * span), P = [];
       for (let i = i0; i <= i1; i++) P.push(infShieldPt(fr[i], INF_SHIELD_OFF[n]));
       if (P.length < 2) continue;
       const sc = INF_SHIELD_RGB[infShield - 1];
@@ -1231,16 +1232,15 @@ setTimeout(infDefiOpen, 600);
 window.addEventListener('hashchange', infDefiOpen); // (lien ouvert alors que l'appli est déjà lancée)
 
 // ===== Tutoriel du mode « Vers l'infini » (bouton Tutoriel de sa carte, sur l'accueil) =====
-// pages illustrées par des captures du mode (tuto-i1.jpg à tuto-i5.jpg, à côté des autres fichiers) ; une ou deux phrases courtes par page
+// 4 pages, pour un joueur qui découvre : une image simple du jeu (tuto-f*.jpg) et deux phrases courtes
 const INF_TUTO = [
-  { t: 'Vers l’infini', img: 1, p: ['Monte le plus loin possible.', 'Chaque zone passée remplit ton réservoir.'] },
-  { t: 'Sans se poser', img: 2, p: ['Mêmes commandes, mais toucher un astre, c’est s’écraser.', '<b>Réglages</b> : débit de gaz, inversion gauche / droite.'] },
-  { t: 'Gamma', img: 3, p: ['Près d’une étoile, la jauge <b>Gamma</b> se remplit. Grains rouges : elle aspire.', 'Le bouton <b>Gamma</b> te propulse, sans gaz.'] },
-  { t: 'Boucliers', img: 4, p: ['Jauge pleine près d’une étoile : un <b>bouclier</b>, jusqu’à trois.', 'Il coupe en deux l’astre percuté. À trois, une étoile éclate.'] },
-  { t: 'Score', img: 5, p: ['Points = distance × vitesse. Frôler un astre rapporte un bonus.', 'Records : <b>distance</b> et <b>score</b>.'] },
+  { t: 'Monte !', img: 1, p: ['Monte le plus haut possible.', 'Chaque zone passée remplit ton gaz.'] },
+  { t: 'Ne touche rien', img: 2, p: ['Toucher un astre, c’est perdu.', 'Le frôler rapporte des points.'] },
+  { t: 'Gamma', img: 3, p: ['Près d’une étoile, la jauge <b>Gamma</b> se remplit.', 'Le bouton <b>Gamma</b> te propulse, sans gaz.'] },
+  { t: 'Boucliers', img: 4, p: ['Jauge Gamma pleine : un <b>bouclier</b>, trois au plus.', 'Il te sauve d’un choc.'] },
 ];
 function infTutorial(page = 0) {
   const mc = modeColors().inf;
-  tutoDeck({ pages: INF_TUTO, start: page, img: T => `tuto-i${T.img}.jpg`, col: mc.col, border: `rgba(${mc.rgb},.45)`, head: 'Vers l’infini',
+  tutoDeck({ pages: INF_TUTO, start: page, img: T => `tuto-f${T.img}.jpg`, col: mc.col, border: `rgba(${mc.rgb},.45)`, head: 'Vers l’infini',
     back: '‹ Accueil', onClose: () => { screen = 'home'; }, onLast: () => tutoMark('orbite-tutoinf-lu'), onEnd: () => infStart() }); // lu jusqu'au bout
 }

@@ -1,18 +1,17 @@
 // Orbite — niveaux perso et éditeur
-// Les joueurs créent leurs propres niveaux (vierges ou à partir d'un niveau officiel), les partagent par un code
-// à copier-coller (sans la solution), puis peuvent envoyer la solution plus tard. Les 20 niveaux officiels ne se
-// modifient qu'en mode développeur (mot de passe), qui permet aussi d'exporter niveaux.js.
-// Carte déplaçable et zoomable au doigt, placement des astres par glisser (y compris hors de l'écran de jeu),
-// taille, gravité, couleurs, anneaux, étoiles, lunes en orbite, ceintures d'astéroïdes, départ, objectifs,
-// solveur intégré (gaz, chrono, solution conseillée), test, publication sur l'appareil et export de niveaux.js.
+// Les joueurs créent leurs propres niveaux (vierges, au hasard ou à partir d'un niveau officiel), les partagent par un
+// message extraterrestre à copier-coller (sans la solution), puis peuvent envoyer la solution plus tard.
+// Éditeur pensé pour le doigt : carte déplaçable et zoomable, astres glissés, poignées de taille, appui long = menu
+// de l'astre (ou « ajouter ici » dans le vide), double appui = cadrer, panneau du bas qu'on tire vers le haut ou le bas,
+// annuler / rétablir, solveur intégré (gaz, chrono, solution conseillée) et test.
 
 const BODY_TYPES = ['terre', 'lune', 'mars', 'mercure', 'venus', 'jupiter', 'saturne', 'uranus', 'neptune', 'perso', 'soleil'];
-const TYPE_LABEL = { terre: 'Terre', lune: 'Lune', mars: 'Mars', mercure: 'Mercure', venus: 'Vénus', jupiter: 'Jupiter', saturne: 'Saturne', uranus: 'Uranus', neptune: 'Neptune', perso: 'Personnalisée', soleil: 'Soleil (étoile)' };
+const TYPE_LABEL = { terre: 'Terre', lune: 'Lune', mars: 'Mars', mercure: 'Mercure', venus: 'Vénus', jupiter: 'Jupiter', saturne: 'Saturne', uranus: 'Uranus', neptune: 'Neptune', perso: 'Personnalisée', soleil: 'Étoile' };
+const TYPE_COL = { terre: '#3d7bd9', lune: '#a5a5a5', mars: '#c1502e', mercure: '#8d8478', venus: '#d9b26a', jupiter: '#c99a6b', saturne: '#d8c08a', uranus: '#8fd3d9', neptune: '#3f6fd8', perso: '#8a7fd0', soleil: '#ffcc55' }; // aperçus
 const STYLES = { roche: 'Rocheuse', gaz: 'Gazeuse', ocean: 'Océan', glace: 'Glace', dune: 'Dunes', rouille: 'Désert rouge', cite: 'Cité-monde', cendre: 'Volcanique', jungle: 'Jungle', cristal: 'Cristal', geante: 'Géante gazeuse' };
 
-const DEV_PASSWORD = 'admin'; // mode développeur : modifier les niveaux officiels et exporter niveaux.js
-const ED = { mode: 'perso', levels: [], cur: 0, sel: null, tab: 'astre', drag: null, solve: null, showHint: true, hintCache: null, top: 0,
-  mapBottom: 0, view: null, fold: false, ptrs: new Map(), pinch: null };
+const ED = { levels: [], cur: 0, sel: null, tab: 'astre', drag: null, solve: null, showHint: true, hintCache: null, top: 0,
+  mapBottom: 0, view: null, sheet: 'mid', sheetH: 0, ptrs: new Map(), pinch: null, open: new Set(['look', 'size']), hist: null, lastTap: null };
 
 // ===== Styles et éléments =====
 (function injectStyle() {
@@ -21,54 +20,106 @@ const ED = { mode: 'perso', levels: [], cur: 0, sel: null, tab: 'astre', drag: n
   .ed{position:fixed;left:0;right:0;z-index:10;color:#fff;font:14px/1.35 system-ui,-apple-system,sans-serif;-webkit-user-select:none;user-select:none;touch-action:manipulation}
   .ed *{box-sizing:border-box}
   .tutoTrack::-webkit-scrollbar{display:none}
-  #edTop{top:0;padding:calc(env(safe-area-inset-top) + 6px) 8px 6px;display:flex;gap:6px;align-items:center;background:rgba(0,0,0,.88);border-bottom:1px solid rgba(255,255,255,.15)}
-  #edPanel{bottom:0;background:#0c0c0e;border-top:1px solid rgba(255,255,255,.18);display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom)}
-  .ed button,.ed select,.ed input{font:inherit;color:#fff;background:#1c1c20;border:1px solid rgba(255,255,255,.25);border-radius:10px;min-height:44px;padding:0 12px}
-  .ed input[type=color]{width:56px;flex:none;padding:4px}
-  .ed input[type=checkbox]{width:24px;height:24px;min-height:0;accent-color:#fff}
+  #edTop{top:0;padding:calc(env(safe-area-inset-top) + 6px) 8px 6px;display:flex;gap:6px;align-items:center;background:rgba(0,0,0,.88);border-bottom:1px solid rgba(255,255,255,.12)}
+  #edTop .ic{width:44px;flex:none;padding:0;font-size:20px}
+  #edTop .ttl{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:6px;background:none;border-color:transparent;font-size:16px}
+  #edTop .ttl span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #edTop .ttl i{font-style:normal;opacity:.6;font-size:12px}
+  #edTop button:disabled{opacity:.3}
+  #edPanel{bottom:0;background:#0f0f12;border-top:1px solid rgba(255,255,255,.16);border-radius:18px 18px 0 0;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom);box-shadow:0 -8px 24px rgba(0,0,0,.5);transition:height .24s cubic-bezier(.2,.8,.2,1)}
+  #edPanel.drag{transition:none}
+  .edHead{touch-action:none;flex:none}
+  .edGrip{height:20px;display:flex;align-items:center;justify-content:center;cursor:grab}
+  .edGrip i{width:42px;height:5px;border-radius:3px;background:rgba(255,255,255,.35)}
+  .ed button,.ed select,.ed input{font:inherit;color:#fff;background:#1c1c20;border:1px solid rgba(255,255,255,.22);border-radius:10px;min-height:44px;padding:0 12px}
+  .ed input[type=color]{width:52px;flex:none;padding:4px}
+  .ed input[type=checkbox]{width:24px;height:24px;min-height:0;accent-color:#fff;flex:none}
   .ed button{cursor:pointer;font-weight:600}
   .ed button.pri{background:#fff;color:#000;border-color:#fff}
-  .ed button.dan{color:#ff6b61;border-color:rgba(255,107,97,.5)}
+  .ed button:disabled{opacity:.35}
+  .ed button.dan{color:#ff6b61;border-color:rgba(255,107,97,.45)}
   .ed select{flex:1;min-width:0}
-  .ed input[type=range]{flex:1;min-width:0;padding:0;accent-color:#fff;background:none;border:0;height:40px;-webkit-appearance:none;appearance:none}
-  .ed input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:rgba(255,255,255,.25)}
+  .ed input[type=range]{flex:1;min-width:0;padding:0;accent-color:#fff;background:none;border:0;height:40px;-webkit-appearance:none;appearance:none;touch-action:none}
+  .ed input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:rgba(255,255,255,.22)}
   .ed input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-11px;border-radius:14px;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.6)}
   .ed input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:14px;background:#fff;border:0}
-  .ed input[type=text]{flex:1;min-width:0}
-  .edTabs{display:flex;border-bottom:1px solid rgba(255,255,255,.15)}
-  .edTabs button{flex:1;border:0;border-radius:0;background:none;color:rgba(255,255,255,.55);min-height:46px;padding:0 4px}
-  .edTabs button.fold{flex:none;width:48px;color:#fff;font-size:18px}
-  .row.wrap{flex-wrap:wrap}.row.wrap>button{flex:1 1 auto}
-  .mapBtn{position:fixed;z-index:9;left:auto!important;right:10px;width:auto;min-height:40px!important;font-size:13px!important;background:rgba(20,20,24,.85)!important}
-  #edCenter{position:fixed;z-index:9;right:10px;left:auto;display:flex;flex-direction:column;gap:8px;background:none;border:0}
-  #edCenter button{width:56px;min-height:56px;padding:0;border-radius:28px;background:rgba(20,20,24,.88);font-size:11px;line-height:1.1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px}
-  #edCenter button b{font-size:20px;font-weight:600}
-  #edCenter button.pri{background:#fff;color:#000}
-  #edCenter .edStab{width:56px;padding:6px 2px;border-radius:14px;font-size:10px;font-weight:700;text-align:center;line-height:1.15;cursor:pointer;border:1px solid rgba(255,255,255,.25)}
-  #edCenter .edStab.ok{background:rgba(40,120,70,.9);color:#fff}
-  #edCenter .edStab.ko{background:rgba(190,90,20,.92);color:#fff}
-  #edStabTip{position:fixed;z-index:12;right:74px;max-width:60vw;padding:8px 10px;border-radius:10px;background:rgba(20,20,24,.95);color:#fff;font-size:13px;border:1px solid rgba(255,255,255,.2)}
-  .edTabs button.on{color:#fff;box-shadow:inset 0 -2px 0 #fff}
-  .edBody{flex:1;overflow-y:auto;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
+  .ed input[type=text],.ed input[type=number]{flex:1;min-width:0}
+  .edTabs{display:flex;padding:0 6px}
+  .edTabs button{flex:1;border:0;border-radius:10px;background:none;color:rgba(255,255,255,.5);min-height:42px;padding:0 4px;font-size:14px}
+  .edTabs button.on{color:#000;background:#fff}
+  .edBody{flex:1;overflow-y:auto;padding:10px 12px 16px;display:flex;flex-direction:column;gap:8px;overscroll-behavior:contain}
   .row{display:flex;gap:8px;align-items:center}
-  .row>label{width:78px;flex:none;color:rgba(255,255,255,.75);font-size:13px}
-  .val{width:62px;flex:none;text-align:right;font-variant-numeric:tabular-nums;font-size:13px}
-  .hint{color:rgba(255,255,255,.55);font-size:12.5px}
-  .step{display:flex;gap:6px;align-items:center;padding:6px 8px;border:1px solid rgba(255,255,255,.15);border-radius:10px}
-  .step b{width:18px;flex:none}
+  .row.wrap{flex-wrap:wrap}.row.wrap>button{flex:1 1 auto}
+  .row>label{width:86px;flex:none;color:rgba(255,255,255,.72);font-size:13px}
+  .val{width:66px;flex:none;text-align:right;font-variant-numeric:tabular-nums;font-size:13px}
+  .hint{color:rgba(255,255,255,.55);font-size:12.5px;line-height:1.4}
+  .edSec{border:1px solid rgba(255,255,255,.12);border-radius:12px;background:rgba(255,255,255,.03)}
+  .edSec>summary{list-style:none;display:flex;align-items:center;gap:8px;min-height:46px;padding:0 12px;font-weight:700;cursor:pointer}
+  .edSec>summary::-webkit-details-marker{display:none}
+  .edSec>summary::after{content:'›';margin-left:auto;font-size:20px;opacity:.5;transition:transform .2s}
+  .edSec[open]>summary::after{transform:rotate(90deg)}
+  .edSec>summary small{font-weight:400;color:rgba(255,255,255,.5);font-size:12px}
+  .edSec>.in{padding:2px 12px 12px;display:flex;flex-direction:column;gap:8px}
+  .selHead{display:flex;align-items:center;gap:10px;padding:2px 2px 4px}
+  .selHead .dot{width:30px;height:30px;border-radius:15px;flex:none;border:1px solid rgba(255,255,255,.3)}
+  .selHead b{font-size:17px}
+  .selHead span{color:rgba(255,255,255,.5);font-size:12.5px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+  .tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:72px!important;padding:6px!important;font-size:13px}
+  .tile b{font-size:24px;line-height:1}
+  .blist{display:flex;flex-direction:column;gap:6px}
+  .bitem{display:flex;align-items:center;gap:10px;text-align:left;justify-content:flex-start}
+  .bitem .dot{width:18px;height:18px;border-radius:9px;flex:none}
+  .bitem small{margin-left:auto;color:rgba(255,255,255,.45);font-weight:400}
+  .step{display:flex;gap:6px;align-items:center;padding:6px 8px;border:1px solid rgba(255,255,255,.14);border-radius:12px}
+  .step.on{border-color:#ffd60a}
+  .step b{width:20px;flex:none;text-align:center}
   .step .t{flex:1;min-width:0}
   .step button{min-height:40px;padding:0 10px}
+  .card{border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;background:rgba(255,255,255,.03)}
   .bar{height:8px;border-radius:4px;background:#2a2a2e;overflow:hidden}.bar i{display:block;height:100%;background:#fff;width:0}
   .ok{color:#30d158}.ko{color:#ff6b61}
+  #edCenter{position:fixed;z-index:9;right:10px;left:auto;display:flex;flex-direction:column;gap:8px;align-items:flex-end;background:none;border:0;transition:opacity .15s}
+  #edCenter button{width:50px;min-height:50px;padding:0;border-radius:25px;background:rgba(20,20,24,.9);font-size:22px;display:flex;align-items:center;justify-content:center}
+  #edCenter .edStab{padding:5px 10px;border-radius:14px;font-size:11px;font-weight:700;text-align:center;cursor:pointer;border:1px solid rgba(255,255,255,.25)}
+  #edCenter .edStab.ok{background:rgba(40,120,70,.92);color:#fff}
+  #edCenter .edStab.ko{background:rgba(190,90,20,.94);color:#fff}
+  #edToast{position:fixed;z-index:30;left:50%;transform:translateX(-50%);max-width:86vw;padding:9px 14px;border-radius:12px;background:rgba(20,20,24,.96);color:#fff;font:13px/1.35 system-ui,-apple-system,sans-serif;border:1px solid rgba(255,255,255,.2);pointer-events:none;text-align:center}
+  .pop{position:fixed;inset:0;z-index:25}
+  .pop .menu{position:fixed;min-width:210px;max-width:min(300px,92vw);background:#1c1c21;border:1px solid rgba(255,255,255,.18);border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.6);padding:6px;display:flex;flex-direction:column;gap:2px;max-height:70vh;overflow-y:auto;font:15px system-ui,-apple-system,sans-serif;color:#fff;animation:popIn .14s ease-out}
+  @keyframes popIn{from{opacity:0;transform:scale(.94)}to{opacity:1;transform:none}}
+  .pop .menu .mt{padding:8px 10px 6px;color:rgba(255,255,255,.5);font-size:12.5px;font-weight:600}
+  .pop .menu button{display:flex;align-items:center;gap:12px;text-align:left;background:none;border:0;border-radius:10px;min-height:46px;padding:0 10px;color:#fff;font:inherit;font-weight:500}
+  .pop .menu button:active{background:rgba(255,255,255,.1)}
+  .pop .menu button i{font-style:normal;width:24px;text-align:center;font-size:18px}
+  .pop .menu button.dan{color:#ff6b61}
+  .pop .menu hr{border:0;border-top:1px solid rgba(255,255,255,.1);margin:4px 6px}
   .modal,.modal *{touch-action:manipulation} /* pas de zoom au double appui dans les fenêtres (coller un défi, une sauvegarde…) */
   .modal{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:calc(env(safe-area-inset-top) + 20px) 20px calc(env(safe-area-inset-bottom) + 20px)}
-  .modal .box{background:#141417;border:1px solid rgba(255,255,255,.2);border-radius:16px;padding:18px;width:min(100%,360px);display:flex;flex-direction:column;gap:12px;color:#fff;font:15px system-ui,-apple-system,sans-serif;box-sizing:border-box;max-height:100%;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch}
+  .modal .box{background:#141417;border:1px solid rgba(255,255,255,.2);border-radius:18px;padding:18px;width:min(100%,360px);display:flex;flex-direction:column;gap:12px;color:#fff;font:15px system-ui,-apple-system,sans-serif;box-sizing:border-box;max-height:100%;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;-webkit-overflow-scrolling:touch}
   .modal .box > *{flex-shrink:0}
-  .modal h3{margin:0;font-size:18px}
-  .modal input,.modal button,.modal textarea{font:inherit;color:#fff;background:#1c1c20;border:1px solid rgba(255,255,255,.25);border-radius:10px;min-height:44px;padding:0 12px}
-  .modal textarea{min-height:160px;padding:8px;font:16px ui-monospace,monospace} /* 16 px : sinon l'iPhone zoome en touchant le champ */
-  .modal button.pri{background:#fff;color:#000}
+  .modal h3{margin:0;font-size:19px}
+  .modal .sub{margin:-6px 0 0;color:rgba(255,255,255,.6);font-size:13.5px;line-height:1.4}
+  .modal input,.modal button,.modal textarea{font:inherit;color:#fff;background:#1c1c20;border:1px solid rgba(255,255,255,.25);border-radius:12px;min-height:46px;padding:0 12px}
+  .modal button{font-weight:600}
+  .modal textarea{min-height:140px;padding:10px;font:16px ui-monospace,monospace} /* 16 px : sinon l'iPhone zoome en touchant le champ */
+  .modal input{font-size:16px}
+  .modal button.pri{background:#fff;color:#000;border-color:#fff}
+  .modal button.dan{color:#ff6b61;border-color:rgba(255,107,97,.45)}
+  .modal .opt{display:flex;align-items:center;gap:12px;text-align:left;min-height:62px;padding:8px 12px}
+  .modal .opt b{display:block;font-size:15px}
+  .modal .opt small{display:block;color:rgba(255,255,255,.55);font-weight:400;font-size:12.5px;margin-top:2px}
+  .modal .opt i{font-style:normal;font-size:24px;width:30px;text-align:center;flex:none}
+  .modal .opt.pri small{color:rgba(0,0,0,.6)}
   .menu{display:flex;flex-direction:column;gap:8px}
+  #persoScr .lv{display:flex;gap:12px;align-items:center;padding:10px;border:1px solid rgba(255,255,255,.13);border-radius:16px;background:rgba(20,20,24,.75)}
+  #persoScr .lv canvas{position:static;inset:auto;touch-action:auto;width:64px;height:96px;border-radius:10px;flex:none;background:#050507;border:1px solid rgba(255,255,255,.1)}
+  #persoScr .lv .tx{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+  #persoScr .lv .tx b{font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #persoScr .lv .tx small{color:rgba(255,255,255,.55);font-size:12.5px}
+  #persoScr .lv .bt{display:flex;flex-direction:column;gap:6px;flex:none}
+  #persoScr .lv .bt button{min-height:40px;padding:0 14px}
+  #persoScr h4{margin:14px 2px 0;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:rgba(255,255,255,.55)}
   `;
   document.head.appendChild(st);
 })();
@@ -81,7 +132,7 @@ const el = (tag, props = {}, ...kids) => {
     else if (k === 'html') n.innerHTML = v;
     else n[k] = v;
   }
-  for (const c of kids.flat()) if (c != null) n.append(c.nodeType ? c : document.createTextNode(c));
+  for (const c of kids.flat()) if (c != null && c !== false) n.append(c.nodeType ? c : document.createTextNode(c));
   return n;
 };
 
@@ -118,37 +169,48 @@ function modal(build) {
   document.body.append(m);
   return close;
 }
-
-// ===== Accès =====
-// depuis l'accueil : l'écran des niveaux perso
-function openEditorLogin() { openPerso(); }
-
-// mode développeur (niveaux officiels) : protégé par mot de passe
-function openDevLogin() {
+// fenêtre de choix : options [icône, titre, sous-titre, action, classe]
+function choiceBox(title, sub, opts, cancel = 'Annuler') {
   modal((box, close) => {
-    const inp = el('input', { type: 'password', placeholder: 'Mot de passe', autocomplete: 'off' });
-    const err = el('div', { class: 'hint' }, 'Modifier les niveaux officiels et exporter niveaux.js.');
-    const go = () => { if (inp.value === DEV_PASSWORD) { close(); closePerso(); openEditor('dev'); } else { err.textContent = 'Mot de passe incorrect.'; err.className = 'ko'; } };
-    inp.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
-    box.append(el('h3', {}, 'Mode développeur'), inp, err,
-      el('div', { class: 'row' }, el('button', { onclick: close, style: 'flex:1' }, 'Annuler'), el('button', { class: 'pri', onclick: go, style: 'flex:1' }, 'Entrer')));
-    setTimeout(() => inp.focus(), 50);
+    box.append(...[el('h3', {}, title), sub ? el('p', { class: 'sub' }, sub) : null].filter(Boolean),
+      ...opts.filter(Boolean).map(([ic, t, s, fn, cls]) => el('button', { class: 'opt ' + (cls || ''), onclick: () => { close(); fn(); } }, el('i', {}, ic), el('span', {}, el('b', {}, t), s ? el('small', {}, s) : null))),
+      el('button', { onclick: close }, cancel));
   });
 }
-
-// mode 'perso' : les créations du joueur ; mode 'dev' : brouillon des niveaux officiels
-function openEditor(mode = 'perso', idx) {
-  ED.mode = mode;
-  if (mode === 'dev') {
-    let draft = null;
-    try { draft = JSON.parse(localStorage.getItem('orbite-brouillon') || 'null'); } catch (e) {}
-    ED.levels = Array.isArray(draft) && draft.length ? draft : JSON.parse(JSON.stringify(LV));
-  } else {
-    ED.levels = persoList('mine');
-    if (!ED.levels.length) { chooseTemplate(); return; }
+// petit menu près du doigt : items [icône, libellé, action, classe] ; '-' = séparateur
+function popMenu(x, y, title, items) {
+  document.querySelector('.pop')?.remove();
+  const ov = el('div', { class: 'pop' }), menu = el('div', { class: 'menu' });
+  const close = () => ov.remove();
+  if (title) menu.append(el('div', { class: 'mt' }, title));
+  for (const it of items) {
+    if (!it) continue;
+    if (it === '-') { menu.append(el('hr')); continue; }
+    const [ic, t, fn, cls] = it;
+    menu.append(el('button', { class: cls || '', onclick: () => { close(); fn(); } }, el('i', {}, ic), t));
   }
+  ov.append(menu); document.body.append(ov);
+  ov.addEventListener('pointerdown', e => { if (e.target === ov) { e.preventDefault(); close(); } });
+  const mw = menu.offsetWidth, mh = menu.offsetHeight, m = 10; // (offset* : sans l'effet d'apparition)
+  menu.style.left = Math.max(m, Math.min(innerWidth - mw - m, x - mw / 2)) + 'px';
+  menu.style.top = Math.max(safeTop + m, Math.min(innerHeight - mh - m - safeBot, y + 14)) + 'px';
+  try { navigator.vibrate && navigator.vibrate(12); } catch (e) {}
+  return close;
+}
+function edToast(t, ms = 2200) {
+  document.getElementById('edToast')?.remove();
+  const n = el('div', { id: 'edToast' }, t); n.style.top = (ED.top + 10) + 'px'; document.body.append(n);
+  clearTimeout(edToast.t); edToast.t = setTimeout(() => n.remove(), ms);
+}
+
+// ===== Accès =====
+function openEditorLogin() { openPerso(); } // (bouton de l'accueil)
+
+function openEditor(idx) {
+  ED.levels = persoList('mine');
+  if (!ED.levels.length) { chooseTemplate(); return; }
   ED.cur = Math.max(0, Math.min(idx ?? ED.cur, ED.levels.length - 1));
-  ED.sel = null; ED.tab = 'astre'; ED.view = null;
+  ED.sel = null; ED.tab = 'astre'; ED.view = null; ED.sheet = 'mid';
   testMode = false; playCtx = null; cancelJobs();
   screen = 'editor';
   buildUI();
@@ -156,13 +218,12 @@ function openEditor(mode = 'perso', idx) {
 }
 
 function closeEditor() {
-  stopSolve();
-  document.getElementById('edTop')?.remove();
-  document.getElementById('edPanel')?.remove();
-  document.getElementById('edCenter')?.remove();
+  stopSolve(); histCommit();
+  for (const id of ['edTop', 'edPanel', 'edCenter', 'edToast']) document.getElementById(id)?.remove();
+  document.querySelector('.pop')?.remove();
   testMode = false;
   screen = 'home'; resize(); // retour à la mise en page du jeu
-  if (ED.mode === 'perso') openPerso();
+  openPerso();
 }
 
 // retour depuis un test
@@ -171,63 +232,93 @@ function backToEditor() {
   stripFrags(L); // morceaux de planète nés pendant l'essai
   screen = 'editor';
   for (const id of ['edTop', 'edPanel', 'edCenter']) document.getElementById(id).style.display = '';
-  selectLevel(ED.cur);
+  selectLevel(ED.cur, true);
 }
 
 const EL = () => ED.levels[ED.cur];
-const saveDraft = () => {
-  if (ED.mode === 'perso') persoSave('mine', ED.levels);
-  else try { localStorage.setItem('orbite-brouillon', JSON.stringify(ED.levels, (k, v) => k === '_B' ? undefined : v)); } catch (e) {}
-};
+const saveDraft = () => persoSave('mine', ED.levels);
+const ser = Lv => JSON.stringify(Lv, (k, v) => k[0] === '_' ? undefined : v); // (sans les caches du moteur)
+
+// ===== Annuler / rétablir =====
+// chaque série de retouches (un curseur, un glissé…) forme un seul pas ; 80 pas au plus, par niveau ouvert
+function histReset() { ED.hist = { u: [], r: [], last: ser(EL()), pend: false }; syncUndo(); }
+function histRecord() {
+  const h = ED.hist; if (!h) return;
+  if (!h.pend) { h.u.push(h.last); if (h.u.length > 80) h.u.shift(); h.r = []; h.pend = true; }
+  clearTimeout(histRecord.t); histRecord.t = setTimeout(histCommit, 450);
+  syncUndo();
+}
+addEventListener('pointerdown', () => { if (screen === 'editor') histCommit(); }, true); // chaque nouveau geste (doigt posé) commence un nouveau pas d'annulation
+function histCommit() { const h = ED.hist; if (!h || !h.pend) return; clearTimeout(histRecord.t); h.pend = false; h.last = ser(EL()); syncUndo(); }
+function histGo(dir) {
+  histCommit();
+  const h = ED.hist, from = dir < 0 ? h.u : h.r, to = dir < 0 ? h.r : h.u;
+  if (!from.length) return;
+  to.push(ser(EL()));
+  const o = JSON.parse(from.pop());
+  ED.levels[ED.cur] = o; h.last = ser(o);
+  if (ED.sel && !selValid(o, ED.sel)) ED.sel = null;
+  stopSolve(); L = o; invalidate(o); ED.hintCache = null;
+  saveDraft(); buildTextures(); refreshTitle(); renderPanel(); updStab(); syncUndo();
+  edToast(dir < 0 ? 'Annulé' : 'Rétabli', 900);
+}
+function syncUndo() {
+  const u = document.getElementById('edUndo'), r = document.getElementById('edRedo'), h = ED.hist;
+  if (u) u.disabled = !h || !h.u.length; if (r) r.disabled = !h || !h.r.length;
+}
+const selValid = (Lv, s) => s.kind === 'body' ? !!Lv.planets[s.i] : s.kind === 'zone' ? !!(Lv.steps[s.i] && Lv.steps[s.i].type === 'zone') : s.kind === 'belt' ? !!(Lv.belts && Lv.belts[s.i]) : true;
 
 // toute modification : la solution conseillée n'est plus valable, le niveau est à recalibrer
 function changed(retexture) {
   const Lv = EL();
+  histRecord();
   invalidate(Lv);
   delete Lv.hint; delete Lv.stars; Lv.dirty = true; if (ED.rec && ED.rec.level === Lv) ED.rec = null; // un vol enregistré ne vaut plus après une modification
   ED.hintCache = null;
   if (retexture) { clearTimeout(changed.t); changed.t = setTimeout(buildTextures, 120); }
   saveDraft();
-  refreshLevelSelect();
+  refreshTitle();
   clearTimeout(changed.s); changed.s = setTimeout(updStab, 250);
 }
+// retouche sans effet sur le jeu (nom, ciel) : seulement mémorisée
+function edited() { histRecord(); saveDraft(); refreshTitle(); }
+
 // stabilité du niveau : sans le vaisseau, rien ne doit se défaire tout seul (aucun astre détachable ne touche une étoile
 // ni n'entre dans ses zones de décomposition ou d'aspiration)
 let stabRes = { ok: true };
 function updStab() {
   const b = document.getElementById('edStab'); if (!b || !ED.levels || !ED.levels[ED.cur]) return;
-  const Lv = EL(); stabRes = stabilityOf(Lv, i => { const p = Lv.planets[i]; return p.name || (p.star ? 'l’étoile' : p.type); });
+  const Lv = EL(); stabRes = stabilityOf(Lv, i => { const p = Lv.planets[i]; return p.name || (p.star ? 'l’étoile' : TYPE_LABEL[p.type] || p.type); });
   b.className = 'edStab ' + (stabRes.ok ? 'ok' : 'ko'); b.textContent = stabRes.ok ? '✓ Stable' : '⚠ Instable';
-  editorLayout();
 }
 function showStabTip() {
-  document.getElementById('edStabTip')?.remove();
-  const b = document.getElementById('edStab'), r = b.getBoundingClientRect();
-  const t = el('div', { id: 'edStabTip' }, stabRes.ok ? 'Niveau stable : sans le vaisseau, rien ne se défait tout seul.' : `Niveau instable : ${stabRes.text} (vers ${Math.round(stabRes.t)} s).`);
-  t.style.top = r.top + 'px'; document.body.append(t); setTimeout(() => t.remove(), 4000);
+  edToast(stabRes.ok ? 'Stable : sans le vaisseau, rien ne se défait tout seul.' : `Instable : ${stabRes.text} (vers ${Math.round(stabRes.t)} s).`, 4000);
 }
 
-function selectLevel(i) {
-  stopSolve();
+function selectLevel(i, keepHist) {
+  stopSolve(); histCommit();
   ED.cur = i; ED.sel = null; ED.hintCache = null;
   L = EL(); lvl = i; invalidate(L);
+  if (!keepHist || !ED.hist) histReset();
   editorLayout(); buildTextures();
-  refreshLevelSelect(); renderPanel(); updStab();
+  refreshTitle(); renderPanel(); updStab(); syncUndo();
 }
 
-// ===== Mise en page : carte entre la barre du haut et le panneau (repliable) =====
-// ED.view : cadrage choisi au doigt (déplacement, zoom) ; null = tout le monde visible
+// ===== Mise en page : carte entre la barre du haut et le panneau du bas (qu'on tire au doigt) =====
+// ED.view : cadrage choisi au doigt (déplacement, zoom) ; null = tout le niveau visible
+const sheetHeights = () => { const min = 66 + safeBot; return { min, mid: Math.max(min + 120, Math.round(H * 0.42)), max: Math.max(min + 200, Math.round(H - ED.top - 110)) }; };
 function editorLayout() {
   const top = document.getElementById('edTop');
   ED.top = top ? top.getBoundingClientRect().bottom : safeTop + 50;
-  const panelH = ED.fold ? 48 + safeBot : Math.round(Math.max(H - bandTop, H * 0.4));
-  ED.mapBottom = H - panelH;
+  const hs = sheetHeights();
+  if (!ED.sheetDrag) ED.sheetH = hs[ED.sheet] || hs.mid;
+  ED.mapBottom = H - ED.sheetH;
   const p = document.getElementById('edPanel');
-  if (p) p.style.height = panelH + 'px';
+  if (p) p.style.height = ED.sheetH + 'px';
   const c = document.getElementById('edCenter');
-  if (c) c.style.top = Math.max(ED.top + 8, ED.mapBottom - c.offsetHeight - 10) + 'px'; // colonne d'outils en bas à droite de la carte, toute visible
+  if (c) { c.style.top = Math.max(ED.top + 8, ED.mapBottom - c.offsetHeight - 34) + 'px'; c.style.opacity = ED.mapBottom - ED.top < c.offsetHeight + 52 ? 0 : 1; c.style.pointerEvents = c.style.opacity === '0' ? 'none' : ''; }
   if (ED.view) { ({ scale, ox, oy } = ED.view); return; }
-  const area = ED.mapBottom - ED.top - 8, hh = ED.levels && ED.levels[ED.cur] ? worldH(EL()) : WORLD_H;
+  const area = Math.max(80, ED.mapBottom - ED.top - 8), hh = ED.levels && ED.levels[ED.cur] ? worldH(EL()) : WORLD_H;
   scale = Math.min(W / WORLD_W, area / hh);
   ox = (W - WORLD_W * scale) / 2;
   oy = ED.top + 4 + (area - hh * scale) / 2;
@@ -236,60 +327,82 @@ const setView = (sc, x, y) => {
   ED.view = { scale: sc, ox: x, oy: y }; editorLayout();
   clearTimeout(setView.t); setView.t = setTimeout(buildTextures, 250); // textures nettes après un zoom
 };
+const fitView = () => { ED.view = null; editorLayout(); buildTextures(); };
+function setSheet(k) { ED.sheet = k; editorLayout(); renderPanel(); }
 
 // ===== Interface =====
 function buildUI() {
-  document.getElementById('edTop')?.remove();
-  document.getElementById('edPanel')?.remove();
+  for (const id of ['edTop', 'edPanel', 'edCenter']) document.getElementById(id)?.remove();
   const top = el('div', { id: 'edTop', class: 'ed' },
-    el('button', { onclick: closeEditor }, ED.mode === 'dev' ? '‹ Quitter' : '‹ Mes niveaux'),
-    el('select', { id: 'edLevel', onchange: e => selectLevel(+e.target.value) }),
-    el('button', { onclick: openMenu }, 'Menu'));
-  const panel = el('div', { id: 'edPanel', class: 'ed' },
-    el('div', { class: 'edTabs', id: 'edTabs' }),
-    el('div', { class: 'edBody', id: 'edBody' }));
-  // outils toujours à portée de pouce, à droite de la carte
-  const tool = (ic, t, f, cls = '') => el('button', { class: cls, onclick: f }, el('b', {}, ic), t);
+    el('button', { class: 'ic', title: 'Mes niveaux', onclick: closeEditor }, '‹'),
+    el('button', { class: 'ttl', id: 'edTitle', onclick: levelMenu }, el('span', {}), el('i', {}, '▼')),
+    el('button', { class: 'ic', id: 'edUndo', title: 'Annuler', onclick: () => histGo(-1) }, '↶'),
+    el('button', { class: 'ic', id: 'edRedo', title: 'Rétablir', onclick: () => histGo(1) }, '↷'),
+    el('button', { class: 'pri', style: 'padding:0 14px', onclick: () => testLevel() }, '▶ Tester'));
+  const head = el('div', { class: 'edHead' }, el('div', { class: 'edGrip' }, el('i')), el('div', { class: 'edTabs', id: 'edTabs' }));
+  const panel = el('div', { id: 'edPanel', class: 'ed' }, head, el('div', { class: 'edBody', id: 'edBody' }));
+  sheetGestures(panel, head);
   const center = el('div', { id: 'edCenter', class: 'ed' },
-    el('div', { class: 'edStab', id: 'edStab', onclick: showStabTip }), // niveau stable ou non (sans le vaisseau)
-    tool('⤢', 'Cadrer', () => { ED.view = null; editorLayout(); buildTextures(); }),
-    tool('☄', 'Tout détacher', toggleAllLoose, 'edLoose'),
-    tool('🎲', 'Hasard', rerollLevel),
-    tool('▶', 'Tester', () => testLevel(), 'pri'));
+    el('div', { class: 'edStab', id: 'edStab', onclick: showStabTip }),
+    el('button', { title: 'Cadrer', onclick: fitView }, '⤢'),
+    el('button', { title: 'Ajouter', onclick: () => addMenu(W / 2, (ED.top + ED.mapBottom) / 2) }, '＋'));
   document.body.append(top, panel, center);
-  editorLayout(); syncLooseBtn(); updStab();
+  editorLayout(); updStab(); syncUndo();
 }
-// tout le niveau détachable (ou tout fixe à nouveau) : chaque astre sauf les étoiles
-const allLoose = Lv => Lv.planets.some(p => !p.star) && Lv.planets.every(p => p.star || p.loose);
-function syncLooseBtn() {
-  const b = document.querySelector('#edCenter .edLoose'); if (!b) return;
-  b.lastChild.textContent = allLoose(EL()) ? 'Tout fixer' : 'Tout détacher';
-}
-function toggleAllLoose() {
-  const Lv = EL(), on = !allLoose(Lv);
-  Lv.planets.forEach(p => { if (p.star) return; if (on) p.loose = true; else delete p.loose; });
-  Lv.dirty = true; saveDraft(); renderPanel();
+// le panneau se tire au doigt par sa poignée ou ses onglets : replié, à moitié ou grand ; un appui sur la poignée l'ouvre ou le replie
+function sheetGestures(panel, head) {
+  let st = null;
+  head.addEventListener('click', ev => { if (performance.now() - (ED.noClick || 0) < 80) { ev.stopPropagation(); ev.preventDefault(); } }, true);
+  head.addEventListener('pointerdown', e => { st = { y: e.clientY, h: ED.sheetH, t: performance.now(), moved: false, id: e.pointerId, onGrip: !!e.target.closest('.edGrip'), vy: 0, ly: e.clientY, lt: performance.now() }; });
+  addEventListener('pointermove', e => { // (sur toute la fenêtre : le doigt quitte vite la poignée)
+    if (!st || e.pointerId !== st.id) return;
+    const dy = e.clientY - st.y;
+    if (!st.moved && Math.abs(dy) < 7) return;
+    if (!st.moved) { st.moved = true; panel.classList.add('drag'); ED.sheetDrag = true; }
+    const hs = sheetHeights(), now = performance.now();
+    st.vy = (e.clientY - st.ly) / Math.max(1, now - st.lt); st.ly = e.clientY; st.lt = now;
+    ED.sheetH = Math.max(hs.min, Math.min(hs.max, st.h - dy));
+    editorLayout();
+  });
+  const end = e => {
+    if (!st || (e && e.pointerId !== st.id)) return;
+    const s = st; st = null;
+    if (!s.moved) { if (s.onGrip) setSheet(ED.sheet === 'mid' ? 'min' : 'mid'); return; }
+    panel.classList.remove('drag'); ED.sheetDrag = false;
+    const hs = sheetHeights(), proj = ED.sheetH - s.vy * 180; // un geste vif va plus loin
+    const k = ['min', 'mid', 'max'].reduce((a, b) => Math.abs(hs[b] - proj) < Math.abs(hs[a] - proj) ? b : a);
+    ED.noClick = performance.now(); // (pas d'onglet choisi à la fin d'un glissé)
+    setSheet(k);
+  };
+  addEventListener('pointerup', end); addEventListener('pointercancel', end);
 }
 
-function refreshLevelSelect() {
-  const s = document.getElementById('edLevel');
-  if (!s) return;
-  s.innerHTML = '';
-  ED.levels.forEach((l, i) => s.append(el('option', { value: i, selected: i === ED.cur }, `${i + 1}. ${l.name || 'Sans nom'}${l.dirty || !l.hint ? ' •' : ''}`)));
+function refreshTitle() {
+  const t = document.querySelector('#edTitle span'); if (!t) return;
+  const Lv = EL(); t.textContent = (Lv.name || 'Sans nom') + (Lv.dirty || !Lv.hint ? ' •' : '');
 }
 
+// ===== Panneau =====
 function renderPanel() {
-  syncLooseBtn();
   const tabs = document.getElementById('edTabs'), body = document.getElementById('edBody');
   if (!tabs) return;
+  const Lv = EL(), sel = ED.sel;
   tabs.innerHTML = '';
-  [['astre', 'Astres'], ['obj', 'Objectifs'], ['niveau', 'Niveau'], ['solveur', 'Solveur']].forEach(([k, t]) =>
-    tabs.append(el('button', { class: ED.tab === k && !ED.fold ? 'on' : '', onclick: () => { ED.tab = k; if (ED.fold) { ED.fold = false; editorLayout(); } renderPanel(); } }, t)));
-  // replier / déplier le panneau pour agrandir la carte
-  tabs.append(el('button', { class: 'fold', title: ED.fold ? 'Déplier' : 'Replier', onclick: () => { ED.fold = !ED.fold; editorLayout(); renderPanel(); } }, ED.fold ? '▴' : '▾'));
-  body.style.display = ED.fold ? 'none' : '';
+  const astreT = sel && sel.kind === 'body' && Lv.planets[sel.i] ? (Lv.planets[sel.i].star ? 'Étoile' : 'Astre') : sel && sel.kind === 'belt' ? 'Ceinture' : 'Astres';
+  [['astre', astreT], ['obj', 'Objectifs'], ['niveau', 'Niveau'], ['solveur', 'Vérifier']].forEach(([k, t]) =>
+    tabs.append(el('button', { class: ED.tab === k && ED.sheet !== 'min' ? 'on' : '', onclick: () => { ED.tab = k; if (ED.sheet === 'min') ED.sheet = 'mid'; editorLayout(); renderPanel(); } }, t)));
+  body.style.display = ED.sheet === 'min' ? 'none' : '';
+  const keep = body.dataset.k === ED.tab + '|' + JSON.stringify(sel) ? body.scrollTop : 0; // même contenu : on garde la place dans la liste
   body.innerHTML = '';
   ({ astre: panelBody, obj: panelSteps, niveau: panelLevel, solveur: panelSolver })[ED.tab](body);
+  body.dataset.k = ED.tab + '|' + JSON.stringify(sel); body.scrollTop = keep;
+}
+// sélection depuis la carte (ou une liste) : le panneau s'ouvre sur ses réglages
+function selectThing(s) {
+  ED.sel = s;
+  if (s) ED.tab = s.kind === 'zone' ? 'obj' : 'astre';
+  if (s && ED.sheet === 'min') ED.sheet = 'mid';
+  editorLayout(); renderPanel();
 }
 
 const slider = (label, min, max, step, value, fmtv, oninput) => {
@@ -297,140 +410,221 @@ const slider = (label, min, max, step, value, fmtv, oninput) => {
   const r = el('input', { type: 'range', min, max, step, value, oninput: e => { const x = +e.target.value; v.textContent = fmtv(x); oninput(x); } });
   return el('div', { class: 'row' }, el('label', {}, label), r, v);
 };
-const bodyLabel = (Lv, i) => `${TYPE_LABEL[Lv.planets[i].type] || Lv.planets[i].type} (${i + 1})`;
+const toggle = (label, on, hint, f) => el('div', { class: 'row' }, el('label', {}, label), el('input', { type: 'checkbox', checked: !!on, onchange: e => f(e.target.checked) }), hint ? el('span', { class: 'hint' }, hint) : null);
+// section repliable (on retient lesquelles sont ouvertes)
+const sec = (key, title, note, ...kids) => {
+  const d = el('details', { class: 'edSec', open: ED.open.has(key) }, el('summary', {}, title, note ? el('small', {}, note) : null), el('div', { class: 'in' }, ...kids));
+  d.addEventListener('toggle', () => { if (d.open) ED.open.add(key); else ED.open.delete(key); });
+  return d;
+};
+const bodyLabel = (Lv, i) => { const p = Lv.planets[i]; return `${p.name || TYPE_LABEL[p.type] || p.type} (${i + 1})`; };
 const bodyOptions = (Lv, cur, filter = () => true) => Lv.planets.map((p, i) => filter(p, i) ? el('option', { value: i, selected: i === cur }, bodyLabel(Lv, i)) : null);
+const bodyCol = p => p.star ? starRGBhex(p) : p.type === 'perso' ? (p.color || TYPE_COL.perso) : p.tint || TYPE_COL[p.type] || '#888';
+const starRGBhex = p => { const t = p.temp ?? 0.5, c = t < 0.5 ? [255, Math.round(120 + 200 * t), Math.round(60 + 140 * t)] : [Math.round(255 - 60 * (t - 0.5)), Math.round(220 + 30 * (t - 0.5)), Math.round(130 + 250 * (t - 0.5))]; return '#' + c.map(v => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join(''); };
+const trm = v => v ? `${(Math.abs(v) * 60 / (2 * Math.PI)).toFixed(1)} tr/min ${v > 0 ? '↻' : '↺'}` : 'aucune';
 
 // --- Astres ---
 function panelBody(body) {
-  const Lv = EL(), sel = ED.sel && ED.sel.kind === 'body' ? ED.sel.i : -1;
-  body.append(el('div', { class: 'row wrap' },
-    el('button', { onclick: () => addBody('planet') }, '+ Planète'),
-    el('button', { onclick: () => addBody('moon') }, '+ Lune'),
-    el('button', { onclick: () => addBody('star') }, '+ Étoile')));
-  if (sel < 0) { body.append(el('div', { class: 'hint' }, 'Toucher un astre : le régler. Le faire glisser : le déplacer. Appui long dans le vide : nouvelle planète. Glisser la fusée : changer le départ. Un doigt déplace la carte, deux doigts zooment.')); return; }
-  const p = Lv.planets[sel];
-  body.append(el('div', { class: 'row' }, el('label', {}, 'Type'),
+  const Lv = EL(), s = ED.sel;
+  if (s && s.kind === 'belt' && Lv.belts && Lv.belts[s.i]) return panelBelt(body, s.i);
+  if (s && s.kind === 'start') { body.append(el('div', { class: 'hint' }, 'La fusée de départ : fais-la glisser autour de sa planète, ou sur une autre planète fixe.')); }
+  const sel = s && s.kind === 'body' && Lv.planets[s.i] ? s.i : -1;
+  if (sel < 0) { // rien de choisi : ajouter, et la liste de tous les astres (même hors de l'écran)
+    body.append(el('div', { class: 'grid' },
+      el('button', { class: 'tile', onclick: () => addBody('planet') }, el('b', {}, '🪐'), 'Planète'),
+      el('button', { class: 'tile', onclick: () => addBody('moon') }, el('b', {}, '🌙'), 'Lune'),
+      el('button', { class: 'tile', onclick: () => addBody('star') }, el('b', {}, '☀️'), 'Étoile')));
+    body.append(el('div', { class: 'hint' }, 'Toucher : choisir · Glisser : déplacer · Appui long : menu (ou « ajouter ici » dans le vide) · Deux doigts : zoom · Double appui : tout voir.'));
+    body.append(el('div', { class: 'blist' }, Lv.planets.map((p, i) => el('button', { class: 'bitem', onclick: () => { selectThing({ kind: 'body', i }); focusOn(i); } },
+      el('span', { class: 'dot', style: `background:${bodyCol(p)}` }), `${i + 1}. ${p.name || TYPE_LABEL[p.type]}`,
+      el('small', {}, [p.star ? 'étoile' : '', p.orbit ? `en orbite de ${p.orbit.p + 1}` : '', i === Lv.start.p ? 'départ' : ''].filter(Boolean).join(' · '))))));
+    return;
+  }
+  const p = Lv.planets[sel], belts = (Lv.belts || []).map((b, k) => [b, k]).filter(([b]) => b.p === sel);
+  body.append(el('div', { class: 'selHead' }, el('span', { class: 'dot', style: `background:${bodyCol(p)}` }),
+    el('div', {}, el('b', {}, `${p.name || TYPE_LABEL[p.type]}`), el('br'), el('span', {}, `n° ${sel + 1}${p.orbit ? ` · en orbite de ${bodyLabel(Lv, p.orbit.p)}` : ''}${sel === Lv.start.p ? ' · départ' : ''}`)),
+    el('button', { style: 'margin-left:auto;min-height:40px;padding:0 12px', onclick: e => { const r = e.target.getBoundingClientRect(); bodyMenu(sel, r.left + r.width / 2, r.bottom - 10); } }, '⋯')));
+
+  // apparence
+  const look = [];
+  look.push(el('div', { class: 'row' }, el('label', {}, 'Type'),
     el('select', { onchange: e => { p.type = e.target.value; if (p.type === 'soleil') p.star = true; else delete p.star; fixStart(Lv); changed(true); renderPanel(); } },
       BODY_TYPES.map(t => el('option', { value: t, selected: t === p.type }, TYPE_LABEL[t])))));
-  body.append(el('div', { class: 'row' }, el('label', {}, 'Nom'), el('input', { type: 'text', value: p.name || '', placeholder: bodyName({ type: p.type }), oninput: e => { if (e.target.value.trim()) p.name = e.target.value.trim(); else delete p.name; saveDraft(); } })));
-  body.append(slider('Taille', 20, 240, 1, p.r, v => `${v} m`, v => { p.r = v; if (p.orbit) placeMoon(Lv, sel); placeTree(Lv, sel); changed(true); }));
-  const gv = el('span');
-  body.append(slider('Gravité', 0.2, 3, 0.05, p.g || 1, v => `× ${v.toFixed(2)}`, v => { p.g = +v.toFixed(2); if (p.g === 1) delete p.g; gv.textContent = gText(p); changed(false); }));
-  gv.textContent = gText(p);
-  body.append(el('div', { class: 'hint' }, gv));
+  look.push(el('div', { class: 'row' }, el('label', {}, 'Nom'), el('input', { type: 'text', value: p.name || '', placeholder: bodyName({ type: p.type }), onchange: e => { if (e.target.value.trim()) p.name = e.target.value.trim().slice(0, 30); else delete p.name; edited(); renderPanel(); } })));
   if (p.star) {
-    // étoile : couleur (température) et intensité de la lumière émise
-    body.append(slider('Couleur', 0, 1, 0.05, p.temp ?? 0.5, v => starName({ temp: v }), v => { p.temp = +v.toFixed(2); changed(true); }));
-    body.append(slider('Rotation', -0.4, 0.4, 0.01, starSpin(p, sel), v => v ? `${(Math.abs(v) * 60 / (2 * Math.PI)).toFixed(1)} tr/min ${v > 0 ? '↻' : '↺'}` : 'aucune', v => { p.spin = +v.toFixed(2); changed(false); })); // sens de la spirale de matière aspirée
-    // zones de l'étoile (en rayons d'étoile) : décomposition (la surface des astres s'effrite, 10 % au plus) et aspiration (plus près : ils s'y défont)
-    const zr = v => v ? `${v.toFixed(1)} × rayon` : 'aucune';
-    body.append(slider('Zone de décomposition', 0, 8, 0.1, +p.dz || 0, zr, v => { if (v >= 1.05) p.dz = +v.toFixed(1); else delete p.dz; if (p.az && p.dz && p.az > p.dz) p.az = p.dz; changed(false); }));
-    body.append(slider('Zone esthétique', 0, 12, 0.1, +p.ez || 0, zr, v => { if (v >= 1.05) p.ez = +v.toFixed(1); else delete p.ez; changed(false); })); // pur décor : des pixels arrachés, sans effet
-    body.append(slider("Zone d'aspiration", 0, 8, 0.1, +p.az || 0, zr, v => { if (v >= 1.05) p.az = +Math.min(v, p.dz || v).toFixed(1); else delete p.az; changed(false); }));
-    body.append(slider('Intensité', 0.3, 2, 0.05, p.lum ?? 1, v => `× ${v.toFixed(2)}`, v => { p.lum = +v.toFixed(2); if (p.lum === 1) delete p.lum; changed(false); }));
-    body.append(el('div', { class: 'hint' }, 'De la géante rouge à la naine blanche. Plus une étoile est grosse et intense, plus ses ombres sont marquées ; les ombres prennent la couleur des autres étoiles.'));
+    look.push(slider('Couleur', 0, 1, 0.05, p.temp ?? 0.5, v => starName({ temp: v }), v => { p.temp = +v.toFixed(2); changed(true); }));
+    look.push(slider('Intensité', 0.3, 2, 0.05, p.lum ?? 1, v => `× ${v.toFixed(2)}`, v => { p.lum = +v.toFixed(2); if (p.lum === 1) delete p.lum; changed(false); }));
+    look.push(el('div', { class: 'hint' }, 'De la géante rouge à la naine blanche. Plus une étoile est grosse et intense, plus ses ombres sont marquées.'));
+  } else if (p.type === 'perso') {
+    look.push(el('div', { class: 'row' }, el('label', {}, 'Couleur'),
+      el('input', { type: 'color', value: p.color || '#8a7fd0', oninput: e => { p.color = e.target.value; changed(true); } }),
+      el('select', { onchange: e => { p.style = e.target.value; changed(true); } }, Object.entries(STYLES).map(([k, t]) => el('option', { value: k, selected: k === (p.style || 'roche') }, t)))));
+  } else {
+    look.push(el('div', { class: 'row' }, el('label', {}, 'Teinte'),
+      el('input', { type: 'checkbox', checked: !!p.tint, onchange: e => { if (e.target.checked) p.tint = p.tint || '#ff6a3d'; else { delete p.tint; delete p.shade; } changed(true); renderPanel(); } }),
+      p.tint ? el('input', { type: 'color', value: p.tint, oninput: e => { p.tint = e.target.value; changed(true); } }) : el('span', { class: 'hint' }, 'couleurs d’origine')));
+    if (p.tint) look.push(slider('Nuance', 0.1, 1, 0.05, p.shade ?? 0.6, v => `${Math.round(v * 100)} %`, v => { p.shade = +v.toFixed(2); changed(true); }));
   }
-  if (!p.star) {
-    // apparence
-    if (p.type === 'perso') {
-      body.append(el('div', { class: 'row' }, el('label', {}, 'Couleur'),
-        el('input', { type: 'color', value: p.color || '#8a7fd0', oninput: e => { p.color = e.target.value; changed(true); } }),
-        el('select', { onchange: e => { p.style = e.target.value; changed(true); } }, Object.entries(STYLES).map(([k, t]) => el('option', { value: k, selected: k === (p.style || 'roche') }, t)))));
-    } else {
-      body.append(el('div', { class: 'row' }, el('label', {}, 'Teinte'),
-        el('input', { type: 'checkbox', checked: !!p.tint, onchange: e => { if (e.target.checked) p.tint = p.tint || '#ff6a3d'; else { delete p.tint; delete p.shade; } changed(true); renderPanel(); } }),
-        p.tint ? el('input', { type: 'color', value: p.tint, oninput: e => { p.tint = e.target.value; changed(true); } }) : el('span', { class: 'hint' }, 'couleurs d’origine')));
-      if (p.tint) body.append(slider('Nuance', 0.1, 1, 0.05, p.shade ?? 0.6, v => `${Math.round(v * 100)} %`, v => { p.shade = +v.toFixed(2); changed(true); }));
-    }
-    body.append(slider('Axe', -90, 90, 1, p.axis || 0, v => `${v}°`, v => { p.axis = v; if (!v) delete p.axis; changed(false); }));
-    // rotations (aspect) : sur son axe, la surface défile ; en roue, tout l'astre tourne (cratères et lave compris)
-    const trm = v => v ? `${(Math.abs(v) * 60 / (2 * Math.PI)).toFixed(1)} tr/min ${v > 0 ? '↻' : '↺'}` : 'aucune';
-    body.append(slider('Rotation sur son axe', -0.4, 0.4, 0.01, p.roll || 0, trm, v => { if (v) p.roll = +v.toFixed(2); else delete p.roll; changed(false); }));
-    body.append(slider('Rotation en roue', -0.4, 0.4, 0.01, p.spin || 0, trm, v => { if (v) p.spin = +v.toFixed(2); else delete p.spin; changed(false); }));
-  }
-  { // anneaux décoratifs (étoiles comprises)
-    body.append(el('div', { class: 'row' }, el('label', {}, 'Anneaux'),
-      el('input', { type: 'checkbox', checked: hasRings(p), onchange: e => { if (e.target.checked) p.ring = p.type === 'saturne' && !p.ring ? true : (typeof p.ring === 'string' ? p.ring : '#d6c496'); else p.ring = false; if (p.ring === true) delete p.ring; changed(false); renderPanel(); } }),
-      el('span', { class: 'hint' }, 'décoratifs : le vaisseau les traverse et les brise')));
-    if (hasRings(p)) body.append(el('div', { class: 'row' }, el('label', {}, 'Forme'),
-      el('select', { onchange: e => { if (e.target.value === 'classique') delete p.ringForm; else p.ringForm = e.target.value; changed(false); } }, Object.entries(RING_FORMS).map(([k, f]) => el('option', { value: k, selected: k === (p.ringForm || 'classique') }, f.label)))));
-    if (hasRings(p)) body.append(el('div', { class: 'row' }, el('label', {}, 'Couleur'),
-      ...RING_COLORS.map(col => el('button', { title: col, style: `width:26px;height:26px;min-height:0;padding:0;border-radius:13px;background:${col};border:${ringColor(p) === col ? '2px solid #fff' : '1px solid rgba(255,255,255,.25)'}`, onclick: () => { p.ring = col; changed(false); renderPanel(); } })),
-      el('input', { type: 'color', value: ringColor(p), oninput: e => { p.ring = e.target.value; changed(false); } })));
-    if (hasRings(p)) body.append(slider('Rotation', -90, 90, 1, p.ringTilt ?? Math.round(ringForm({ ringForm: p.ringForm }).tilt * 180 / Math.PI), v => `${v}°`, v => { p.ringTilt = v; changed(false); }));
-  }
-  if (!p.orbit) {
-    // ceinture d'astéroïdes infranchissable autour de cet astre
-    Lv.belts = Lv.belts || [];
-    const belt = Lv.belts.find(b => b.p === sel);
-    body.append(el('div', { class: 'row' }, el('label', {}, 'Ceinture'),
-      el('input', { type: 'checkbox', checked: !!belt, onchange: e => { if (e.target.checked) Lv.belts.push({ p: sel, r: Math.round(p.r * 2.4 + 40), w: 36 }); else Lv.belts = Lv.belts.filter(b => b.p !== sel); if (!Lv.belts.length) delete Lv.belts; changed(false); renderPanel(); } }),
-      el('span', { class: 'hint' }, 'astéroïdes infranchissables en orbite')));
-    if (belt) {
-      body.append(slider('Rayon', Math.round(p.r + 30), 1200, 1, belt.r, v => `${v} m`, v => { belt.r = v; changed(false); }));
-      body.append(slider('Épaisseur', 6, 300, 1, belt.w, v => `${v} m`, v => { belt.w = v; changed(false); }));
-      body.append(slider('Ovale', 0.3, 1, 0.01, belt.e ?? 1, v => v >= 1 ? 'rond' : `${Math.round(v * 100)} %`, v => { if (v >= 1) delete belt.e; else belt.e = +v.toFixed(2); changed(false); }));
-      body.append(slider('Inclinaison', -90, 90, 1, belt.tilt ?? 0, v => `${v}°`, v => { if (v) belt.tilt = v; else delete belt.tilt; changed(false); }));
-      body.append(slider('Couleurs variées', 0, 1, 0.05, belt.vc ?? 0, v => v ? `${Math.round(v * 100)} %` : 'aucune', v => { if (v) belt.vc = +v.toFixed(2); else delete belt.vc; changed(false); }));
-      body.append(slider('Taille des rochers', 0.5, 2.5, 0.05, belt.rs ?? 1, v => `× ${v.toFixed(2)}`, v => { if (Math.abs(v - 1) < 0.03) delete belt.rs; else belt.rs = +v.toFixed(2); changed(false); }));
-    }
-  }
-  // astre détachable : les impacts du vaisseau le poussent hors de son orbite et l'abîment ; il peut percuter d'autres astres
-  if (!p.star) body.append(el('div', { class: 'row' }, el('label', {}, 'Détachable'),
-    el('input', { type: 'checkbox', checked: !!p.loose, onchange: e => { if (e.target.checked) p.loose = true; else delete p.loose; changed(false); renderPanel(); } }),
-    el('span', { class: 'hint' }, 'les impacts le déplacent et l’arrachent en éclats')));
-  // structure interne, utilisée lors des impacts : par défaut selon le type (lune : rocheuse ; planète : en fusion possible)
-  if (!p.star) body.append(el('div', { class: 'row' }, el('label', {}, 'Structure'),
-    el('select', { onchange: e => { if (e.target.value) p.core = e.target.value; else delete p.core; changed(false); renderPanel(); } },
-      [['', 'Selon le type'], ['roc', 'Rocheuse : croûte et gros noyau dur, sans magma'], ['magma', 'Magmatique : croûte fine, magma épais, petit noyau']]
-        .map(([v, t]) => el('option', { value: v, selected: (p.core || '') === v }, t)))));
-  if (!p.star) { // taille du noyau (tous) et épaisseur de la croûte (magmatiques) : une croûte épaisse résiste mieux aux chocs avant la fusion complète
-    const rocky = p.core ? p.core === 'roc' : (p.type === 'lune' || (!!p.orbit && !(Lv.planets[p.orbit.p] || {}).star));
-    body.append(slider('Taille du noyau', 0.05, 0.8, 0.01, p.coreR ?? (rocky ? 0.55 : 0.1), v => `${Math.round(v * 100)} % du rayon`, v => { p.coreR = +v.toFixed(2); changed(false); }));
-    if (!rocky) body.append(slider('Épaisseur de la croûte', 0.03, 0.6, 0.01, p.crust ?? 0.1, v => `${Math.round(v * 100)} % du rayon`, v => { p.crust = +v.toFixed(2); changed(false); }));
-  }
-  if (!p.star) body.append(slider('Fluidité du magma', 0.3, 3, 0.1, p.flow ?? 1, v => `× ${v.toFixed(1)}`, v => { if (Math.abs(v - 1) < 0.05) delete p.flow; else p.flow = +v.toFixed(1); changed(false); }));
-  // n'importe quel astre peut tourner autour de n'importe quel autre (étoiles comprises), sauf le départ et sans boucle
-  const parents = Lv.planets.map((q, i) => i).filter(i => i !== sel && !isUnder(Lv, i, sel));
-  if (sel !== Lv.start.p && parents.length) body.append(el('div', { class: 'row' }, el('label', {}, 'En orbite'),
-    el('input', { type: 'checkbox', checked: !!p.orbit, onchange: e => {
-      if (e.target.checked) {
-        const par = parents.reduce((a, b) => hyp(Lv.planets[b].x - p.x, Lv.planets[b].y - p.y) < hyp(Lv.planets[a].x - p.x, Lv.planets[a].y - p.y) ? b : a), q = Lv.planets[par];
-        p.orbit = { p: par, d: Math.round(hyp(p.x - q.x, p.y - q.y)), a0: +Math.atan2(p.y - q.y, p.x - q.x).toFixed(4), dir: 1 };
-        if (Lv.belts) { Lv.belts = Lv.belts.filter(b => b.p !== sel); if (!Lv.belts.length) delete Lv.belts; }
-        placeMoon(Lv, sel); placeTree(Lv, sel);
-      } else delete p.orbit;
-      changed(false); renderPanel();
-    } }), el('span', { class: 'hint' }, 'tourne autour d’un autre astre')));
-  if (p.orbit) {
-    body.append(el('div', { class: 'row' }, el('label', {}, 'Tourne autour'),
-      el('select', { onchange: e => { p.orbit.p = +e.target.value; placeMoon(Lv, sel); placeTree(Lv, sel); changed(false); } }, bodyOptions(Lv, p.orbit.p, (q, i) => parents.includes(i)))));
-    body.append(slider('Distance', Lv.planets[p.orbit.p].r + p.r + 15, 700, 1, Math.round(p.orbit.d), v => `${v} m`, v => { p.orbit.d = v; placeMoon(Lv, sel); placeTree(Lv, sel); changed(false); }));
-    body.append(el('div', { class: 'row' }, el('label', {}, 'Sens'),
-      el('select', { onchange: e => { p.orbit.dir = +e.target.value; changed(false); } },
-        el('option', { value: 1, selected: (p.orbit.dir || 1) === 1 }, 'Horaire'), el('option', { value: -1, selected: p.orbit.dir === -1 }, 'Anti-horaire'))));
-    const q = Lv.planets[p.orbit.p], per = 2 * Math.PI * Math.sqrt(p.orbit.d ** 3 / bodyMass(q));
-    body.append(el('div', { class: 'hint' }, `Un tour en ${Math.round(per)} s (vitesse réelle d’orbite). Faites glisser l’astre pour changer sa position de départ.`));
-  }
-  body.append(el('div', { class: 'row' }, el('button', { class: 'dan', onclick: () => removeBody(sel) }, 'Supprimer cet astre')));
-}
-const gText = p => `Gravité de surface : ${surfaceGravity(p).toFixed(0)} m/s²${p.star ? ' · étoile : éclaire et brûle au contact' : ''}`;
+  if (!p.star) look.push(slider('Axe', -90, 90, 1, p.axis || 0, v => `${v}°`, v => { p.axis = v; if (!v) delete p.axis; changed(false); }));
+  body.append(sec('look', 'Apparence', p.star ? starName(p) : TYPE_LABEL[p.type], ...look));
 
-function addBody(kind) {
-  const Lv = EL();
-  let p;
-  if (kind === 'star') p = { type: 'soleil', star: true, x: -60, y: -60, r: 160 };
-  else if (kind === 'planet') p = { type: 'mars', x: 500, y: 750, r: 90 };
+  // taille et gravité
+  const gv = el('div', { class: 'hint' }, gText(p));
+  body.append(sec('size', 'Taille et gravité', `${p.r} m · × ${(p.g || 1).toFixed(2)}`,
+    slider('Taille', 15, 300, 1, p.r, v => `${v} m`, v => { p.r = v; if (p.orbit) placeMoon(Lv, sel); placeTree(Lv, sel); changed(true); }),
+    slider('Gravité', 0.2, 3, 0.05, p.g || 1, v => `× ${v.toFixed(2)}`, v => { p.g = +v.toFixed(2); if (p.g === 1) delete p.g; gv.textContent = gText(p); changed(false); }),
+    gv, el('div', { class: 'hint' }, 'Astuce : la poignée ↔ sur la carte change aussi la taille.')));
+
+  // mouvement : orbite et rotations
+  const mv = [];
+  const parents = Lv.planets.map((q, i) => i).filter(i => i !== sel && !isUnder(Lv, i, sel));
+  if (sel !== Lv.start.p && parents.length) mv.push(toggle('En orbite', p.orbit, 'tourne autour d’un autre astre', on => {
+    if (on) {
+      const par = parents.reduce((a, b) => hyp(Lv.planets[b].x - p.x, Lv.planets[b].y - p.y) < hyp(Lv.planets[a].x - p.x, Lv.planets[a].y - p.y) ? b : a), q = Lv.planets[par];
+      p.orbit = { p: par, d: Math.round(hyp(p.x - q.x, p.y - q.y)), a0: +Math.atan2(p.y - q.y, p.x - q.x).toFixed(4), dir: 1 };
+      placeMoon(Lv, sel); placeTree(Lv, sel);
+    } else delete p.orbit;
+    changed(false); renderPanel();
+  }));
+  else if (sel === Lv.start.p) mv.push(el('div', { class: 'hint' }, 'Planète de départ : elle reste fixe.'));
+  if (p.orbit) {
+    mv.push(el('div', { class: 'row' }, el('label', {}, 'Autour de'),
+      el('select', { onchange: e => { p.orbit.p = +e.target.value; placeMoon(Lv, sel); placeTree(Lv, sel); changed(false); renderPanel(); } }, bodyOptions(Lv, p.orbit.p, (q, i) => parents.includes(i)))));
+    mv.push(slider('Distance', Lv.planets[p.orbit.p].r + p.r + 15, 1200, 1, Math.round(p.orbit.d), v => `${v} m`, v => { p.orbit.d = v; placeMoon(Lv, sel); placeTree(Lv, sel); changed(false); }));
+    mv.push(el('div', { class: 'row' }, el('label', {}, 'Sens'),
+      el('button', { class: (p.orbit.dir || 1) === 1 ? 'pri' : '', style: 'flex:1', onclick: () => { p.orbit.dir = 1; changed(false); renderPanel(); } }, '↻ Horaire'),
+      el('button', { class: p.orbit.dir === -1 ? 'pri' : '', style: 'flex:1', onclick: () => { p.orbit.dir = -1; changed(false); renderPanel(); } }, '↺ Inverse')));
+    const q = Lv.planets[p.orbit.p], per = 2 * Math.PI * Math.sqrt(p.orbit.d ** 3 / bodyMass(q));
+    mv.push(el('div', { class: 'hint' }, `Un tour en ${Math.round(per)} s. Fais glisser l’astre pour changer sa place sur l’orbite.`));
+  }
+  if (p.star) mv.push(slider('Rotation', -0.4, 0.4, 0.01, starSpin(p, sel), trm, v => { p.spin = +v.toFixed(2); changed(false); }));
   else {
-    const par = ED.sel && ED.sel.kind === 'body' ? ED.sel.i : Lv.planets.findIndex(q => !q.orbit && !q.star);
+    mv.push(slider('Sur son axe', -0.4, 0.4, 0.01, p.roll || 0, trm, v => { if (v) p.roll = +v.toFixed(2); else delete p.roll; changed(false); }));
+    mv.push(slider('En roue', -0.4, 0.4, 0.01, p.spin || 0, trm, v => { if (v) p.spin = +v.toFixed(2); else delete p.spin; changed(false); }));
+  }
+  body.append(sec('move', 'Mouvement', p.orbit ? `orbite ${Math.round(p.orbit.d)} m` : 'fixe', ...mv));
+
+  if (p.star) { // zones de l'étoile (en rayons d'étoile)
+    const zr = v => v ? `${v.toFixed(1)} × rayon` : 'aucune';
+    body.append(sec('zones', 'Zones de l’étoile', [p.dz && 'décompose', p.az && 'aspire'].filter(Boolean).join(' · ') || 'aucune',
+      slider('Décompose', 0, 8, 0.1, +p.dz || 0, zr, v => { if (v >= 1.05) p.dz = +v.toFixed(1); else delete p.dz; if (p.az && p.dz && p.az > p.dz) p.az = p.dz; changed(false); }),
+      slider('Aspire', 0, 8, 0.1, +p.az || 0, zr, v => { if (v >= 1.05) p.az = +Math.min(v, p.dz || v).toFixed(1); else delete p.az; changed(false); }),
+      slider('Décor', 0, 12, 0.1, +p.ez || 0, zr, v => { if (v >= 1.05) p.ez = +v.toFixed(1); else delete p.ez; changed(false); }),
+      el('div', { class: 'hint' }, 'Décompose : la surface des astres s’effrite. Aspire : plus près, ils s’y défont. Décor : des grains arrachés, sans effet.')));
+  }
+
+  // anneaux décoratifs
+  const rg = [toggle('Anneaux', hasRings(p), 'le vaisseau les traverse et les brise', on => { if (on) p.ring = p.type === 'saturne' && !p.ring ? true : (typeof p.ring === 'string' ? p.ring : '#d6c496'); else p.ring = false; if (p.ring === true) delete p.ring; changed(false); renderPanel(); })];
+  if (hasRings(p)) {
+    rg.push(el('div', { class: 'row' }, el('label', {}, 'Forme'),
+      el('select', { onchange: e => { if (e.target.value === 'classique') delete p.ringForm; else p.ringForm = e.target.value; changed(false); } }, Object.entries(RING_FORMS).map(([k, f]) => el('option', { value: k, selected: k === (p.ringForm || 'classique') }, f.label)))));
+    rg.push(el('div', { class: 'row wrap' }, el('label', {}, 'Couleur'),
+      ...RING_COLORS.map(col => el('button', { title: col, style: `width:30px;height:30px;min-height:0;padding:0;border-radius:15px;flex:none;background:${col};border:${ringColor(p) === col ? '3px solid #fff' : '1px solid rgba(255,255,255,.25)'}`, onclick: () => { p.ring = col; changed(false); renderPanel(); } })),
+      el('input', { type: 'color', value: ringColor(p), oninput: e => { p.ring = e.target.value; changed(false); } })));
+    rg.push(slider('Inclinaison', -90, 90, 1, p.ringTilt ?? Math.round(ringForm({ ringForm: p.ringForm }).tilt * 180 / Math.PI), v => `${v}°`, v => { p.ringTilt = v; changed(false); }));
+  }
+  body.append(sec('ring', 'Anneaux', hasRings(p) ? 'oui' : 'non', ...rg));
+
+  // ceintures d'astéroïdes (plusieurs possibles, autour de n'importe quel astre, même en orbite)
+  body.append(sec('belts', 'Ceintures d’astéroïdes', belts.length ? `${belts.length}` : 'aucune',
+    ...belts.map(([b, k], n) => el('button', { class: 'bitem', onclick: () => selectThing({ kind: 'belt', i: k }) }, el('span', { class: 'dot', style: 'background:#9a8b78' }), `Ceinture ${n + 1}`, el('small', {}, `${Math.round(b.r)} m · ${Math.round(b.w)} m d’épaisseur ›`))),
+    el('button', { onclick: () => addBelt(sel) }, '+ Ajouter une ceinture'),
+    el('div', { class: 'hint' }, 'Infranchissables : le vaisseau s’y écrase. Elles suivent leur astre, même en orbite.')));
+
+  // matière : ce qui se passe aux impacts
+  if (!p.star) {
+    const rocky = p.core ? p.core === 'roc' : (p.type === 'lune' || (!!p.orbit && !(Lv.planets[p.orbit.p] || {}).star));
+    body.append(sec('mat', 'Matière et impacts', p.loose ? 'détachable' : 'fixe',
+      toggle('Détachable', p.loose, 'les chocs le poussent et l’arrachent en éclats', on => { if (on) p.loose = true; else delete p.loose; changed(false); renderPanel(); }),
+      el('div', { class: 'row' }, el('label', {}, 'Structure'),
+        el('select', { onchange: e => { if (e.target.value) p.core = e.target.value; else delete p.core; changed(false); renderPanel(); } },
+          [['', 'Selon le type'], ['roc', 'Rocheuse (sans magma)'], ['magma', 'Magmatique']].map(([v, t]) => el('option', { value: v, selected: (p.core || '') === v }, t)))),
+      slider('Noyau', 0.05, 0.8, 0.01, p.coreR ?? (rocky ? 0.55 : 0.1), v => `${Math.round(v * 100)} %`, v => { p.coreR = +v.toFixed(2); changed(false); }),
+      !rocky ? slider('Croûte', 0.03, 0.6, 0.01, p.crust ?? 0.1, v => `${Math.round(v * 100)} %`, v => { p.crust = +v.toFixed(2); changed(false); }) : null,
+      slider('Magma', 0.3, 3, 0.1, p.flow ?? 1, v => `fluidité × ${v.toFixed(1)}`, v => { if (Math.abs(v - 1) < 0.05) delete p.flow; else p.flow = +v.toFixed(1); changed(false); })));
+  }
+  body.append(el('div', { class: 'row', style: 'margin-top:4px' },
+    el('button', { style: 'flex:1', onclick: () => dupBody(sel) }, '⧉ Dupliquer'),
+    el('button', { class: 'dan', style: 'flex:1', onclick: () => removeBody(sel) }, 'Supprimer')));
+}
+const gText = p => `Gravité de surface : ${surfaceGravity(p).toFixed(0)} m/s²${p.star ? ' · une étoile brûle au contact' : ''}`;
+
+function panelBelt(body, k) {
+  const Lv = EL(), b = Lv.belts[k], host = Lv.planets[b.p];
+  body.append(el('div', { class: 'selHead' }, el('span', { class: 'dot', style: 'background:#9a8b78' }),
+    el('div', {}, el('b', {}, 'Ceinture d’astéroïdes'), el('br'), el('span', {}, `autour de ${bodyLabel(Lv, b.p)}`)),
+    el('button', { style: 'margin-left:auto;min-height:40px;padding:0 12px', onclick: () => selectThing({ kind: 'body', i: b.p }) }, '‹ Astre')));
+  body.append(el('div', { class: 'row' }, el('label', {}, 'Autour de'),
+    el('select', { onchange: e => { b.p = +e.target.value; b.r = Math.max(b.r, Lv.planets[b.p].r + 30); changed(false); renderPanel(); } }, bodyOptions(Lv, b.p))));
+  body.append(slider('Rayon', Math.round(host.r + 30), 1600, 1, Math.round(b.r), v => `${v} m`, v => { b.r = v; changed(false); }));
+  body.append(slider('Épaisseur', 6, 300, 1, Math.round(b.w), v => `${v} m`, v => { b.w = v; changed(false); }));
+  body.append(slider('Ovale', 0.3, 1, 0.01, b.e ?? 1, v => v >= 1 ? 'rond' : `${Math.round(v * 100)} %`, v => { if (v >= 1) delete b.e; else b.e = +v.toFixed(2); changed(false); }));
+  body.append(slider('Inclinaison', -90, 90, 1, b.tilt ?? 0, v => `${v}°`, v => { if (v) b.tilt = v; else delete b.tilt; changed(false); }));
+  body.append(slider('Couleurs', 0, 1, 0.05, b.vc ?? 0, v => v ? `${Math.round(v * 100)} %` : 'unies', v => { if (v) b.vc = +v.toFixed(2); else delete b.vc; changed(false); }));
+  body.append(slider('Rochers', 0.5, 2.5, 0.05, b.rs ?? 1, v => `× ${v.toFixed(2)}`, v => { if (Math.abs(v - 1) < 0.03) delete b.rs; else b.rs = +v.toFixed(2); changed(false); }));
+  body.append(el('div', { class: 'hint' }, 'Sur la carte : poignée ↔ pour le rayon, poignée ↕ pour l’épaisseur.'));
+  body.append(el('div', { class: 'row' },
+    el('button', { style: 'flex:1', onclick: () => { Lv.belts.push({ ...b, r: Math.round(b.r + b.w + 40) }); changed(false); selectThing({ kind: 'belt', i: Lv.belts.length - 1 }); } }, '⧉ Dupliquer'),
+    el('button', { class: 'dan', style: 'flex:1', onclick: () => removeBelt(k) }, 'Supprimer')));
+}
+
+function addBelt(i) {
+  const Lv = EL(), p = Lv.planets[i], others = (Lv.belts || []).filter(b => b.p === i);
+  const r0 = others.length ? Math.max(...others.map(b => b.r + b.w)) + 50 : Math.round(p.r * 2.2 + 40);
+  (Lv.belts = Lv.belts || []).push({ p: i, r: Math.round(r0), w: 36 });
+  changed(false); selectThing({ kind: 'belt', i: Lv.belts.length - 1 });
+}
+function removeBelt(k) {
+  const Lv = EL(), host = Lv.belts[k].p;
+  Lv.belts.splice(k, 1); if (!Lv.belts.length) delete Lv.belts;
+  changed(false); selectThing({ kind: 'body', i: host });
+}
+
+// ajout : à un endroit (appui long dans le vide) ou au milieu de la vue
+function addBody(kind, at) {
+  const Lv = EL();
+  const [cx, cy] = at || [(W / 2 - ox) / scale, ((ED.top + ED.mapBottom) / 2 - oy) / scale];
+  let p;
+  if (kind === 'star') p = { type: 'soleil', star: true, x: Math.round(cx), y: Math.round(cy), r: 120 };
+  else if (kind === 'planet') p = { type: ['mars', 'terre', 'venus', 'neptune', 'mercure'][Math.floor(Math.random() * 5)], x: Math.round(cx), y: Math.round(cy), r: 70 };
+  else { // lune : autour de l'astre choisi, ou du plus proche
+    let par = ED.sel && ED.sel.kind === 'body' ? ED.sel.i : -1;
+    if (par < 0) par = Lv.planets.reduce((a, q, i) => a < 0 || hyp(q.x - cx, q.y - cy) < hyp(Lv.planets[a].x - cx, Lv.planets[a].y - cy) ? i : a, -1);
     if (par < 0) return;
-    p = { type: 'lune', r: 35, x: 0, y: 0, orbit: { p: par, d: Lv.planets[par].r * 2 + 60, a0: 0, dir: 1 } };
+    return addMoon(par, at);
   }
   Lv.planets.push(p);
-  const i = Lv.planets.length - 1;
-  if (p.orbit) placeMoon(Lv, i);
-  ED.sel = { kind: 'body', i };
-  changed(true); renderPanel();
+  selectThing({ kind: 'body', i: Lv.planets.length - 1 });
+  changed(true); edToast(`${p.star ? 'Étoile' : 'Planète'} ajoutée`, 1200);
+}
+function addMoon(par, at) {
+  const Lv = EL(), q = Lv.planets[par];
+  const a0 = at ? Math.atan2(at[1] - q.y, at[0] - q.x) : 0, d = at ? Math.max(q.r + 60, hyp(at[0] - q.x, at[1] - q.y)) : q.r * 2 + 60;
+  const p = { type: 'lune', r: Math.max(14, Math.min(45, Math.round(q.r * 0.3))), x: 0, y: 0, orbit: { p: par, d: Math.round(d), a0: +a0.toFixed(4), dir: 1 } };
+  Lv.planets.push(p); placeMoon(Lv, Lv.planets.length - 1);
+  selectThing({ kind: 'body', i: Lv.planets.length - 1 });
+  changed(true); edToast('Lune ajoutée', 1200);
+}
+function dupBody(i) {
+  const Lv = EL(), c = JSON.parse(ser(Lv.planets[i]));
+  if (c.orbit) c.orbit.a0 = +(c.orbit.a0 + Math.PI).toFixed(4); else { c.x += c.r * 2 + 40; c.y += 0; }
+  delete c.name;
+  Lv.planets.push(c); const j = Lv.planets.length - 1;
+  if (c.orbit) placeMoon(Lv, j);
+  for (const b of (Lv.belts || []).filter(b => b.p === i)) Lv.belts.push({ ...b, p: j }); // ses ceintures aussi
+  changed(true); selectThing({ kind: 'body', i: j }); edToast('Astre dupliqué', 1200);
+}
+function zoneAt(at) {
+  const Lv = EL(), [x, y] = at || [(W / 2 - ox) / scale, ((ED.top + ED.mapBottom) / 2 - oy) / scale];
+  Lv.steps.push({ type: 'zone', x: Math.round(x), y: Math.round(y), r: 80 });
+  changed(false); selectThing({ kind: 'zone', i: Lv.steps.length - 1 });
+}
+// recentre la vue sur un astre (s'il est hors de l'écran)
+function focusOn(i) {
+  const B0 = snapshot(EL(), 0), b = B0[i]; if (!b) return;
+  const sx = ox + b.x * scale, sy = oy + b.y * scale;
+  if (sx > 20 && sx < W - 20 && sy > ED.top + 20 && sy < ED.mapBottom - 20) return;
+  setView(scale, W / 2 - b.x * scale, (ED.top + ED.mapBottom) / 2 - b.y * scale);
 }
 
 // i est-il en orbite (directement ou non) autour de j ?
@@ -465,100 +659,151 @@ function removeBody(i) {
   fixStart(Lv);
   ED.sel = null;
   changed(true); buildTextures(); renderPanel();
+  edToast(gone.size > 1 ? `Astre supprimé (avec ${gone.size - 1} astre${gone.size > 2 ? 's' : ''} en orbite)` : 'Astre supprimé · ↶ pour annuler', 1800);
 }
 
 // le départ doit être sur une planète fixe (ni étoile, ni lune)
-function fixStart(Lv) {
-  const ok = i => i >= 0 && Lv.planets[i] && !Lv.planets[i].star && !Lv.planets[i].orbit;
-  if (!ok(Lv.start.p)) Lv.start.p = Lv.planets.findIndex((p, i) => ok(i));
+const startOk = (Lv, i) => i >= 0 && Lv.planets[i] && !Lv.planets[i].star && !Lv.planets[i].orbit;
+function fixStart(Lv) { if (!startOk(Lv, Lv.start.p)) Lv.start.p = Lv.planets.findIndex((p, i) => startOk(Lv, i)); }
+
+// ===== Menus au doigt =====
+// appui long sur un astre : ce qu'on fait le plus souvent avec lui
+function bodyMenu(i, x, y) {
+  const Lv = EL(), p = Lv.planets[i];
+  ED.sel = { kind: 'body', i }; renderPanel();
+  const goal = (type, extra = {}) => { Lv.steps.push({ type, p: i, ...extra }); changed(false); ED.tab = 'obj'; if (ED.sheet === 'min') ED.sheet = 'mid'; editorLayout(); renderPanel(); edToast('Objectif ajouté', 1200); };
+  popMenu(x, y, `${p.name || TYPE_LABEL[p.type]} (${i + 1})`, [
+    ['⚙️', 'Régler', () => selectThing({ kind: 'body', i })],
+    ['🌙', 'Ajouter une lune', () => addMoon(i)],
+    ['⭕', 'Ajouter une ceinture', () => addBelt(i)],
+    ['💍', hasRings(p) ? 'Retirer les anneaux' : 'Ajouter des anneaux', () => { if (hasRings(p)) p.ring = false; else p.ring = p.type === 'saturne' ? true : '#d6c496'; if (p.ring === true) delete p.ring; changed(false); renderPanel(); }],
+    !p.star ? ['☄️', p.loose ? 'Rendre fixe' : 'Rendre détachable', () => { if (p.loose) delete p.loose; else p.loose = true; changed(false); renderPanel(); }] : null,
+    startOk(Lv, i) && i !== Lv.start.p ? ['🚀', 'Partir d’ici', () => { Lv.start = { p: i, a: -1.5708 }; changed(false); renderPanel(); }] : null,
+    '-',
+    !p.star ? ['🛬', 'Objectif : s’y poser', () => goal('land')] : null,
+    ['🔄', 'Objectif : en faire le tour', () => goal('orbit', { n: 1 })],
+    !p.star ? ['💥', 'Objectif : le percuter', () => goal('hit')] : ['🍽️', 'Objectif : la nourrir', () => goal('feed')],
+    '-',
+    ['⧉', 'Dupliquer', () => dupBody(i)],
+    ['🗑', 'Supprimer', () => removeBody(i), 'dan'],
+  ]);
+}
+// appui long dans le vide (ou bouton ＋) : ajouter à cet endroit
+function addMenu(x, y) {
+  const Lv = EL(), at = [(x - ox) / scale, (y - oy) / scale];
+  const near = Lv.planets.reduce((a, q, i) => a < 0 || hyp(q.x - at[0], q.y - at[1]) < hyp(Lv.planets[a].x - at[0], Lv.planets[a].y - at[1]) ? i : a, -1);
+  popMenu(x, y, 'Ajouter ici', [
+    ['🪐', 'Planète', () => addBody('planet', at)],
+    ['☀️', 'Étoile', () => addBody('star', at)],
+    near >= 0 ? ['🌙', `Lune autour de ${bodyLabel(Lv, near)}`, () => addMoon(near, at)] : null,
+    ['🎯', 'Zone d’objectif', () => zoneAt(at)],
+  ]);
+}
+// appui long sur une zone d'objectif
+function zoneMenu(k, x, y) {
+  const Lv = EL();
+  ED.sel = { kind: 'zone', i: k }; renderPanel();
+  popMenu(x, y, `Zone ${k + 1}`, [
+    ['⚙️', 'Régler', () => selectThing({ kind: 'zone', i: k })],
+    ['⧉', 'Dupliquer', () => { const s = Lv.steps[k]; Lv.steps.push({ ...s, x: s.x + s.r * 2 + 30 }); changed(false); selectThing({ kind: 'zone', i: Lv.steps.length - 1 }); }],
+    ['🗑', 'Supprimer', () => { Lv.steps.splice(k, 1); ED.sel = null; changed(false); renderPanel(); }, 'dan'],
+  ]);
 }
 
 // --- Objectifs ---
+const STEP_TXT = { zone: 'Rester 5 s dans la zone', land: 'Se poser sur', orbit: 'Tour de', hit: 'Percuter', feed: 'Nourrir' };
 function panelSteps(body) {
   const Lv = EL();
+  body.append(el('div', { class: 'hint' }, 'À réussir dans l’ordre. Astuce : appui long sur un astre → « Objectif ».'));
   Lv.steps.forEach((s, k) => {
-    const row = el('div', { class: 'step' }, el('b', {}, `${k + 1}.`));
-    if (s.type === 'zone') {
-      row.append(el('span', { class: 't' }, 'Rester 5 s dans la zone'));
-    } else {
-      row.append(el('span', { class: 't' }, { land: 'Se poser sur', orbit: 'Tours de', hit: 'Percuter', feed: 'Nourrir' }[s.type]));
-      row.append(el('select', { style: 'flex:1.4', onchange: e => { s.p = +e.target.value; changed(false); } }, bodyOptions(Lv, s.p, q => s.type === 'feed' ? !!q.star : (!q.star || s.type === 'orbit'))));
-      if (s.type === 'orbit') row.append(el('select', { style: 'flex:.6', onchange: e => { s.n = +e.target.value; changed(false); } }, [1, 2, 3].map(n => el('option', { value: n, selected: n === s.n }, `× ${n}`))));
+    const on = ED.sel && ED.sel.kind === 'zone' && ED.sel.i === k;
+    const row = el('div', { class: 'step' + (on ? ' on' : '') }, el('b', {}, `${k + 1}`));
+    if (s.type === 'zone') row.append(el('button', { class: 't', style: 'text-align:left;background:none;border:0;padding:0', onclick: () => { selectThing({ kind: 'zone', i: k }); focusZone(k); } }, `🎯 ${STEP_TXT.zone}`));
+    else {
+      row.append(el('span', { class: 't' }, STEP_TXT[s.type]));
+      row.append(el('select', { style: 'flex:1.5', onchange: e => { s.p = +e.target.value; changed(false); } }, bodyOptions(Lv, s.p, q => s.type === 'feed' ? !!q.star : (!q.star || s.type === 'orbit'))));
+      if (s.type === 'orbit') row.append(el('select', { style: 'flex:.7', onchange: e => { s.n = +e.target.value; changed(false); } }, [1, 2, 3, 4, 5].map(n => el('option', { value: n, selected: n === s.n }, `× ${n}`))));
     }
-    row.append(el('button', { disabled: k === 0, onclick: () => { [Lv.steps[k - 1], Lv.steps[k]] = [Lv.steps[k], Lv.steps[k - 1]]; changed(false); renderPanel(); } }, '↑'));
+    row.append(el('button', { disabled: k === 0, onclick: () => { [Lv.steps[k - 1], Lv.steps[k]] = [Lv.steps[k], Lv.steps[k - 1]]; ED.sel = null; changed(false); renderPanel(); } }, '↑'));
     row.append(el('button', { class: 'dan', onclick: () => { Lv.steps.splice(k, 1); ED.sel = null; changed(false); renderPanel(); } }, '×'));
     body.append(row);
-    if (s.type === 'zone' && ED.sel && ED.sel.kind === 'zone' && ED.sel.i === k)
-      body.append(slider('Taille zone', 40, 200, 1, s.r, v => `${v} m`, v => { s.r = v; changed(false); }));
+    if (s.type === 'zone' && on) body.append(slider('Taille', 30, 300, 1, s.r, v => `${v} m`, v => { s.r = v; changed(false); }));
   });
-  if (!Lv.steps.length) body.append(el('div', { class: 'hint' }, 'Aucun objectif : ajoutez-en au moins un.'));
-  const first = Lv.planets.findIndex((p, i) => !p.star && i !== Lv.start.p);
-  body.append(el('div', { class: 'row' },
-    el('button', { onclick: () => { Lv.steps.push({ type: 'zone', x: 500, y: 500, r: 80 }); ED.sel = { kind: 'zone', i: Lv.steps.length - 1 }; changed(false); renderPanel(); } }, '+ Zone'),
-    el('button', { onclick: () => { Lv.steps.push({ type: 'land', p: first >= 0 ? first : Lv.start.p }); changed(false); renderPanel(); } }, '+ Se poser'),
-    el('button', { onclick: () => { Lv.steps.push({ type: 'orbit', p: first >= 0 ? first : 0, n: 1 }); changed(false); renderPanel(); } }, '+ Tours')));
-  const star = Lv.planets.findIndex(p => p.star);
-  body.append(el('div', { class: 'row' },
-    el('button', { onclick: () => { Lv.steps.push({ type: 'hit', p: first >= 0 ? first : 0 }); changed(false); renderPanel(); } }, '+ Percuter une planète'),
-    el('button', { disabled: star < 0, onclick: () => { Lv.steps.push({ type: 'feed', p: star }); changed(false); renderPanel(); } }, '+ Nourrir une étoile')));
-  body.append(el('div', { class: 'hint' }, 'Les zones se déplacent en les faisant glisser sur la carte ; touchez-en une pour régler sa taille.'));
+  if (!Lv.steps.length) body.append(el('div', { class: 'ko' }, 'Aucun objectif : ajoutes-en au moins un.'));
+  const first = Lv.planets.findIndex((p, i) => !p.star && i !== Lv.start.p), star = Lv.planets.findIndex(p => p.star);
+  const add = (st, sel) => { Lv.steps.push(st); changed(false); if (sel) selectThing(sel); else renderPanel(); };
+  body.append(el('div', { class: 'grid', style: 'margin-top:4px' },
+    el('button', { class: 'tile', onclick: () => zoneAt() }, el('b', {}, '🎯'), 'Zone'),
+    el('button', { class: 'tile', onclick: () => add({ type: 'land', p: first >= 0 ? first : Lv.start.p }) }, el('b', {}, '🛬'), 'Se poser'),
+    el('button', { class: 'tile', onclick: () => add({ type: 'orbit', p: first >= 0 ? first : 0, n: 1 }) }, el('b', {}, '🔄'), 'Tour'),
+    el('button', { class: 'tile', disabled: first < 0, onclick: () => add({ type: 'hit', p: first }) }, el('b', {}, '💥'), 'Percuter'),
+    el('button', { class: 'tile', disabled: star < 0, onclick: () => add({ type: 'feed', p: star }) }, el('b', {}, '🍽️'), 'Nourrir')));
+}
+function focusZone(k) {
+  const s = EL().steps[k], sx = ox + s.x * scale, sy = oy + s.y * scale;
+  if (sx > 20 && sx < W - 20 && sy > ED.top + 20 && sy < ED.mapBottom - 20) return;
+  setView(scale, W / 2 - s.x * scale, (ED.top + ED.mapBottom) / 2 - s.y * scale);
 }
 
 // --- Niveau ---
 function panelLevel(body) {
   const Lv = EL(), dm = defaultMargins(ED.cur, ED.levels.length), mg = Lv.margins || dm;
-  body.append(el('div', { class: 'row' }, el('label', {}, 'Nom'), el('input', { type: 'text', value: Lv.name || '', oninput: e => { Lv.name = e.target.value; saveDraft(); refreshLevelSelect(); } })));
-  // ciel du niveau (décor seulement : hors empreinte, les étoiles gagnées restent)
+  body.append(el('div', { class: 'row' }, el('label', {}, 'Nom'), el('input', { type: 'text', value: Lv.name || '', maxLength: 40, onchange: e => { Lv.name = e.target.value.trim() || 'Sans nom'; edited(); } })));
   body.append(el('div', { class: 'row' }, el('label', {}, 'Ciel'),
-    el('select', { onchange: e => { if (e.target.value) Lv.sky = e.target.value; else delete Lv.sky; saveDraft(); } },
+    el('select', { onchange: e => { if (e.target.value) Lv.sky = e.target.value; else delete Lv.sky; edited(); } },
       [['', 'Espace noir'], ['hasard', 'Au hasard'], ...Object.entries(SKY).map(([k, t]) => [k, t.name])].map(([k, t]) => el('option', { value: k, selected: k === (Lv.sky || '') }, t)))));
   body.append(el('div', { class: 'row' }, el('label', {}, 'Départ'),
-    el('select', { onchange: e => { Lv.start.p = +e.target.value; changed(false); } }, bodyOptions(Lv, Lv.start.p, q => !q.star && !q.orbit))));
+    el('select', { onchange: e => { Lv.start.p = +e.target.value; changed(false); } }, bodyOptions(Lv, Lv.start.p, (q, i) => startOk(Lv, i)))));
+  body.append(el('div', { class: 'hint' }, 'Glisse la fusée sur la carte pour choisir l’endroit exact du départ.'));
   // grand voyage : carte deux fois plus haute, l'espace ajouté est au-dessus (tout le niveau descend de 2000 m)
-  body.append(el('div', { class: 'row' }, el('label', {}, 'Grand voyage'),
-    el('input', { type: 'checkbox', checked: worldH(Lv) > WORLD_H, onchange: e => {
-      const dy = e.target.checked ? WORLD_H : -WORLD_H;
-      if (e.target.checked) Lv.h = 2 * WORLD_H; else delete Lv.h;
-      Lv.planets.forEach(p => { p.y += dy; });
-      Lv.steps.forEach(s => { if (s.type === 'zone') s.y += dy; });
-      ED.view = null; editorLayout(); changed(false); renderPanel();
-    } }),
-    el('span', { class: 'hint' }, 'carte deux fois plus haute')));
-  body.append(slider('Marge gaz', 2, 4, 0.05, mg.fuel, v => `× ${v.toFixed(2)}`, v => { Lv.margins = { ...(Lv.margins || dm), fuel: +v.toFixed(2) }; changed(false); }));
-  body.append(slider('Marge chrono', 1.05, 2, 0.05, mg.time, v => `× ${v.toFixed(2)}`, v => { Lv.margins = { ...(Lv.margins || dm), time: +v.toFixed(2) }; changed(false); }));
-  body.append(el('div', { class: 'hint' }, 'Gaz du niveau = gaz minimum trouvé par le solveur × marge gaz (au moins ×2 pour que la réserve de 50 % reste faisable). Chrono = meilleur temps avec 50 % de gaz × marge chrono.'));
-  body.append(el('div', { class: 'hint' }, `Actuellement : gaz ${Lv.fuel ?? '—'} · chrono ${Lv.time ?? '—'} s${Lv.manual ? ' · réglés à la main' : Lv.dirty || !Lv.hint ? ' · à recalibrer' : ''}`));
-  // réglage à la main (niveaux que le solveur ne sait pas résoudre) : gaz et chrono choisis librement
-  const setMan = (k, v, lo, hi) => { const x = +v; if (!(x >= lo && x <= hi)) return; Lv[k] = Math.round(x * 10) / 10; Lv.manual = true; delete Lv.dirty; saveDraft(); refreshLevelSelect(); };
-  body.append(el('div', { class: 'row' }, el('label', {}, 'Gaz (à la main)'),
-    el('input', { type: 'number', min: 0.5, max: 500, step: 0.5, value: Lv.fuel ?? '', placeholder: '—', onchange: e => { setMan('fuel', e.target.value, 0.5, 500); renderPanel(); } })));
-  body.append(el('div', { class: 'row' }, el('label', {}, 'Chrono (s, à la main)'),
-    el('input', { type: 'number', min: 1, max: 2000, step: 1, value: Lv.time ?? '', placeholder: '—', onchange: e => { setMan('time', e.target.value, 1, 2000); renderPanel(); } })));
-  body.append(el('div', { class: 'hint' }, 'Pour un niveau que le solveur ne sait pas résoudre : le gaz et le chrono saisis ici s’appliquent tels quels (le niveau peut alors être joué et partagé sans solution). Relancer le solveur les recalcule.'));
+  body.append(toggle('Grand voyage', worldH(Lv) > WORLD_H, 'carte deux fois plus haute', on => {
+    const dy = on ? WORLD_H : -WORLD_H;
+    if (on) Lv.h = 2 * WORLD_H; else delete Lv.h;
+    Lv.planets.forEach(p => { p.y += dy; });
+    Lv.steps.forEach(s => { if (s.type === 'zone') s.y += dy; });
+    ED.view = null; editorLayout(); changed(false); renderPanel();
+  }));
+  const loose = allLoose(Lv);
+  body.append(el('div', { class: 'row' },
+    el('button', { style: 'flex:1', onclick: () => { Lv.planets.forEach(p => { if (p.star) return; if (loose) delete p.loose; else p.loose = true; }); changed(false); renderPanel(); } }, loose ? 'Tout rendre fixe' : 'Tout rendre détachable')));
+  body.append(sec('fuel', 'Gaz et chrono', `${Lv.fuel ?? '—'} · ${Lv.time ?? '—'} s`,
+    slider('Marge gaz', 2, 4, 0.05, mg.fuel, v => `× ${v.toFixed(2)}`, v => { Lv.margins = { ...(Lv.margins || dm), fuel: +v.toFixed(2) }; changed(false); }),
+    slider('Marge chrono', 1.05, 2, 0.05, mg.time, v => `× ${v.toFixed(2)}`, v => { Lv.margins = { ...(Lv.margins || dm), time: +v.toFixed(2) }; changed(false); }),
+    el('div', { class: 'hint' }, 'Calculés par « Vérifier » : gaz = gaz minimum × marge ; chrono = meilleur temps avec la moitié du gaz × marge.'),
+    el('div', { class: 'row' }, el('label', {}, 'Gaz à la main'),
+      el('input', { type: 'number', inputMode: 'decimal', min: 0.5, max: 500, step: 0.5, value: Lv.fuel ?? '', placeholder: '—', onchange: e => setMan('fuel', e.target.value, 0.5, 500) })),
+    el('div', { class: 'row' }, el('label', {}, 'Chrono (s)'),
+      el('input', { type: 'number', inputMode: 'numeric', min: 1, max: 2000, step: 1, value: Lv.time ?? '', placeholder: '—', onchange: e => setMan('time', e.target.value, 1, 2000) })),
+    el('div', { class: 'hint' }, 'Pour un niveau que le solveur ne sait pas résoudre : ces valeurs s’appliquent telles quelles (partage possible, sans solution).')));
+  body.append(el('div', { class: 'row', style: 'margin-top:4px' },
+    el('button', { style: 'flex:1', onclick: rerollLevel }, '🎲 Tirer au hasard'),
+    el('button', { style: 'flex:1', onclick: levelMenu }, 'Plus…')));
+}
+const allLoose = Lv => Lv.planets.some(p => !p.star) && Lv.planets.every(p => p.star || p.loose);
+function setMan(k, v, lo, hi) {
+  const Lv = EL(), x = +String(v).replace(',', '.'); if (!(x >= lo && x <= hi)) return;
+  histRecord(); Lv[k] = Math.round(x * 10) / 10; Lv.manual = true; delete Lv.dirty; saveDraft(); refreshTitle(); renderPanel();
 }
 
-// --- Solveur ---
+// --- Vérifier (solveur) ---
 function panelSolver(body) {
   const Lv = EL();
   if (ED.solve) {
-    body.append(el('div', {}, 'Recherche de solutions…'), el('div', { class: 'bar' }, el('i', { id: 'edProg', style: `width:${Math.round(ED.solve.progress * 100)}%` })),
-      el('button', { onclick: () => { stopSolve(); renderPanel(); } }, 'Arrêter'));
+    body.append(el('div', { class: 'card' }, el('b', {}, 'Recherche de solutions…'), el('div', { class: 'bar' }, el('i', { id: 'edProg', style: `width:${Math.round(ED.solve.progress * 100)}%` })),
+      el('button', { onclick: () => { stopSolve(); renderPanel(); } }, 'Arrêter')));
     return;
   }
   const r = ED.lastResult && ED.lastResult.level === Lv ? ED.lastResult : null;
-  if (r && r.error) body.append(el('div', { class: 'ko' }, `Impossible : ${r.error}. Modifiez le niveau puis relancez.`));
-  if (Lv.hint && !Lv.dirty && !(r && r.error)) {
-    body.append(el('div', { class: 'ok' }, `Niveau faisable · gaz ${Lv.fuel} · chrono ${Lv.time} s`));
-    if (r && r.fromRec) body.append(el('div', { class: 'hint' }, 'Le solveur n’a pas trouvé seul : la solution conseillée est ton vol.'));
-    if (r && !r.error) body.append(el('div', { class: 'hint' }, `Gaz minimum ${r.minFuel.toFixed(2)} · meilleur temps avec 50 % de gaz ${r.tFastHalf.toFixed(1)} s · solution conseillée ${r.hintUsed.toFixed(2)} de gaz en ${r.hintT.toFixed(1)} s`));
-    body.append(el('div', { class: 'row' }, el('label', {}, 'Solution'),
-      el('button', { onclick: () => { ED.showHint = !ED.showHint; renderPanel(); } }, ED.showHint ? 'Masquer' : 'Afficher')));
-  } else if (!r) body.append(el('div', { class: 'hint' }, 'Le solveur vérifie que le niveau est faisable, puis calcule le gaz, le chrono et la solution conseillée (aide « ? »).'));
-  body.append(el('div', { class: 'row' },
-    el('button', { class: 'pri', style: 'flex:1', onclick: () => startSolve() }, 'Lancer le solveur'),
-    el('button', { style: 'flex:1', onclick: () => testLevel() }, 'Tester')));
-  body.append(el('button', { class: r && r.error ? 'pri' : '', onclick: () => testLevel(true) }, 'Piloter moi-même (gaz illimité)'),
-    el('div', { class: 'hint' }, 'Réussis le niveau : ton vol guide le solveur, et sert de solution si le solveur n’en trouve pas.'));
+  const ready = Lv.hint && !Lv.dirty && !(r && r.error), manual = Lv.manual && Lv.fuel && Lv.time;
+  body.append(el('div', { class: 'card' },
+    el('b', { class: ready ? 'ok' : r && r.error ? 'ko' : '' }, ready ? '✓ Niveau faisable' : r && r.error ? `✕ Pas de solution trouvée` : manual ? 'Réglé à la main (sans solution)' : 'À vérifier'),
+    el('div', { class: 'hint' }, ready ? `Gaz ${Lv.fuel} · chrono ${Lv.time} s · prêt à partager.` : r && r.error ? `${r.error}. Modifie le niveau, ou pilote-le toi-même : ton vol servira de solution.` : 'Le solveur cherche une solution, puis calcule le gaz, le chrono et la trajectoire conseillée (aide « ? »).'),
+    ready && r && r.fromRec ? el('div', { class: 'hint' }, 'La solution conseillée est ton vol.') : null,
+    ready && r && !r.error ? el('div', { class: 'hint' }, `Gaz minimum ${r.minFuel.toFixed(2)} · meilleur temps (moitié du gaz) ${r.tFastHalf.toFixed(1)} s`) : null));
+  body.append(el('button', { class: 'pri', onclick: () => startSolve() }, ready ? 'Relancer le solveur' : 'Lancer le solveur'));
+  body.append(el('button', { class: r && r.error ? 'pri' : '', onclick: () => testLevel(true) }, '🕹 Piloter moi-même (gaz illimité)'));
+  body.append(el('div', { class: 'hint' }, 'Réussis le niveau : ton vol guide le solveur, et sert de solution s’il n’en trouve pas.'));
+  if (ready) body.append(toggle('Solution', ED.showHint, 'voir la trajectoire sur la carte', on => { ED.showHint = on; }));
 }
 
 function startSolve(seeds) {
@@ -566,7 +811,7 @@ function startSolve(seeds) {
   stopSolve();
   const g = calibrate(Lv, mg, 0.6, seeds || null);
   const job = { progress: 0, cancel: false, level: Lv };
-  ED.solve = job;
+  ED.solve = job; ED.tab = 'solveur';
   renderPanel();
   const slice = () => {
     if (job.cancel) return;
@@ -582,8 +827,9 @@ function startSolve(seeds) {
       const rc = ED.rec && ED.rec.level === Lv ? ED.rec : null;
       if (res.error && rc) res = { minFuel: rc.used, fuel: Math.ceil(rc.used * mg.fuel * 10) / 10, tFastHalf: rc.t, time: Math.max(1, Math.ceil(rc.t * mg.time)), hint: rc.P, hintUsed: rc.used, hintT: rc.t, fromRec: true };
       ED.lastResult = { ...res, level: Lv };
-      if (!res.error) { Lv.fuel = res.fuel; Lv.time = res.time; Lv.hint = res.hint; delete Lv.dirty; delete Lv.manual; ED.hintCache = null; saveDraft(); refreshLevelSelect(); }
+      if (!res.error) { Lv.fuel = res.fuel; Lv.time = res.time; Lv.hint = res.hint; delete Lv.dirty; delete Lv.manual; ED.hintCache = null; saveDraft(); refreshTitle(); if (ED.hist) ED.hist.last = ser(Lv); }
       if (ED.tab === 'solveur') renderPanel();
+      edToast(res.error ? 'Pas de solution trouvée' : '✓ Niveau faisable', 1600);
       return;
     }
     setTimeout(slice, 0);
@@ -594,7 +840,7 @@ function stopSolve() { if (ED.solve) ED.solve.cancel = true; ED.solve = null; }
 
 function testLevel(record) {
   const Lv = EL();
-  stopSolve();
+  stopSolve(); histCommit(); document.querySelector('.pop')?.remove(); document.getElementById('edToast')?.remove();
   for (const id of ['edTop', 'edPanel', 'edCenter']) document.getElementById(id).style.display = 'none';
   testMode = true; screen = 'game';
   resize(); // mise en page du jeu (et non celle de l'éditeur) avant de lancer le niveau
@@ -615,65 +861,70 @@ function recordDone(runs) {
     return Array.from({ length: k }, (_, q) => pts[Math.floor((q + 1) * pts.length / (k + 1))]).filter(Boolean);
   }));
   ED.rec = { level: Lv, P, used: r.used, t: r.t };
-  ED.tab = 'solveur'; ED.fold = false;
-  startSolve(seeds);
+  if (ED.sheet === 'min') ED.sheet = 'mid';
+  editorLayout(); startSolve(seeds);
 }
 
-// ===== Menu =====
-function openMenu() {
-  modal((box, close) => {
-    const Lv = EL(), act = fn => () => { close(); fn(); };
-    const dup = () => { const c = JSON.parse(JSON.stringify(Lv, (k, v) => (k === '_B' || k === 'stars') ? undefined : v)); c.name = (c.name || '') + ' (copie)'; ED.levels.splice(ED.cur + 1, 0, c); saveDraft(); selectLevel(ED.cur + 1); };
-    const del = () => confirmBox(`Supprimer « ${Lv.name || 'Sans nom'} » ?`, () => {
+// ===== Menu du niveau (titre en haut) =====
+function levelMenu() {
+  const Lv = EL(), r = document.getElementById('edTitle').getBoundingClientRect();
+  const others = ED.levels.map((l, i) => i).filter(i => i !== ED.cur);
+  popMenu(r.left + r.width / 2, r.bottom - 14, Lv.name || 'Sans nom', [
+    ['✏️', 'Renommer', renameLevel],
+    ['📤', 'Partager…', () => shareMenu(Lv)],
+    ['⧉', 'Dupliquer ce niveau', () => { const c = JSON.parse(ser(Lv)); delete c.stars; c.name = (c.name || 'Sans nom') + ' (copie)'; ED.levels.splice(ED.cur + 1, 0, c); saveDraft(); selectLevel(ED.cur + 1); edToast('Copie créée', 1200); }],
+    ['＋', 'Nouveau niveau', chooseTemplate],
+    others.length ? '-' : null,
+    ...others.slice(0, 12).map(i => ['↪', `Ouvrir « ${ED.levels[i].name || 'Sans nom'} »`, () => selectLevel(i)]),
+    '-',
+    ['🗑', 'Supprimer ce niveau', () => confirmBox(`Supprimer « ${Lv.name || 'Sans nom'} » ?`, () => {
       ED.levels.splice(ED.cur, 1); saveDraft();
       if (!ED.levels.length) { closeEditor(); return; } // plus aucune création : retour à la liste
       selectLevel(Math.min(ED.cur, ED.levels.length - 1));
-    });
-    if (ED.mode === 'perso') {
-      box.append(el('h3', {}, 'Menu'), el('div', { class: 'menu' },
-        el('button', { onclick: act(chooseTemplate) }, 'Nouveau niveau'),
-        el('button', { onclick: act(dup) }, 'Dupliquer ce niveau'),
-        el('button', { class: 'pri', onclick: act(() => shareLevel(Lv)) }, 'Partager ce niveau'),
-        el('button', { onclick: act(() => shareSolution(Lv)) }, 'Partager la solution'),
-        el('button', { class: 'dan', onclick: act(del) }, 'Supprimer ce niveau'),
-        el('button', { onclick: close }, 'Fermer')));
-      return;
-    }
-    const todo = ED.levels.filter(l => l.dirty || !l.hint).length;
-    box.append(el('h3', {}, 'Mode développeur'), el('div', { class: 'menu' },
-      el('button', { onclick: act(() => { ED.levels.push(newLevel()); saveDraft(); selectLevel(ED.levels.length - 1); }) }, 'Nouveau niveau'),
-      el('button', { onclick: act(dup) }, 'Dupliquer ce niveau'),
-      el('div', { class: 'row' },
-        el('button', { style: 'flex:1', disabled: ED.cur === 0, onclick: act(() => moveLevel(-1)) }, 'Monter'),
-        el('button', { style: 'flex:1', disabled: ED.cur === ED.levels.length - 1, onclick: act(() => moveLevel(1)) }, 'Descendre')),
-      el('button', { class: 'dan', disabled: ED.levels.length <= 1, onclick: act(del) }, 'Supprimer ce niveau'),
-      el('div', { class: 'hint' }, todo ? `${todo} niveau${todo > 1 ? 'x' : ''} à recalibrer (•) avant de publier.` : 'Tous les niveaux sont calibrés.'),
-      el('button', { class: 'pri', onclick: act(publish) }, 'Publier sur cet appareil'),
-      el('button', { onclick: act(exportLevels) }, 'Exporter niveaux.js'),
-      el('button', { onclick: act(() => confirmBox('Abandonner le brouillon et repartir des niveaux publiés ?', () => { localStorage.removeItem('orbite-brouillon'); openEditor('dev'); })) }, 'Annuler les modifications'),
-      el('button', { onclick: close }, 'Fermer')));
-  });
+    }, 'Supprimer'), 'dan'],
+  ]);
 }
-
-// nouveau niveau perso : vierge ou à partir d'un niveau officiel (copie, l'original n'est jamais modifié)
-function chooseTemplate() {
+function renameLevel() {
+  const Lv = EL();
   modal((box, close) => {
-    const pick = (src, rnd) => {
-      close();
-      const c = rnd ? randomLevel() : src ? JSON.parse(JSON.stringify(src, (k, v) => ['_B', 'hint', 'fuel', 'time', 'stars', 'margins'].includes(k) ? undefined : v)) : newLevel();
-      if (!rnd) c.name = src ? `${src.name} (perso)` : 'Mon niveau';
-      c.dirty = true;
-      if (screen === 'editor' && ED.mode === 'perso') { ED.levels.push(c); saveDraft(); selectLevel(ED.levels.length - 1); }
-      else { const mine = persoList('mine'); mine.push(c); persoSave('mine', mine); closePerso(); openEditor('perso', mine.length - 1); }
-    };
-    const list = el('div', { class: 'menu', style: 'max-height:50vh;overflow-y:auto' },
-      el('button', { class: 'pri', onclick: () => pick(null) }, 'Niveau vierge'),
-      el('button', { class: 'pri', onclick: () => pick(null, true) }, 'Aléatoire'),
-      LEVELS.map((l, i) => el('button', { onclick: () => pick(l) }, `${i + 1}. ${l.name}`)));
-    box.append(el('h3', {}, 'Nouveau niveau'), el('div', { class: 'hint' }, 'Partir de zéro, du hasard ou d’un niveau officiel comme modèle.'), list, el('button', { onclick: close }, 'Annuler'));
+    const inp = el('input', { type: 'text', value: Lv.name || '', maxLength: 40, placeholder: 'Nom du niveau' });
+    const ok = () => { Lv.name = inp.value.trim() || 'Sans nom'; edited(); close(); if (screen === 'editor') renderPanel(); };
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); });
+    box.append(el('h3', {}, 'Renommer'), inp, el('div', { class: 'row' }, el('button', { style: 'flex:1', onclick: close }, 'Annuler'), el('button', { class: 'pri', style: 'flex:1', onclick: ok }, 'OK')));
+    setTimeout(() => { inp.focus(); inp.select(); }, 60);
   });
 }
+// remplace le niveau en cours par un tirage au hasard
+function rerollLevel() {
+  confirmBox('Remplacer ce niveau par un tirage au hasard ? (↶ pour revenir)', () => {
+    histCommit(); ED.hist.u.push(ED.hist.last); ED.hist.r = [];
+    ED.levels[ED.cur] = randomLevel(); ED.sel = null; ED.view = null; ED.rec = null;
+    saveDraft(); selectLevel(ED.cur, true); ED.hist.last = ser(EL()); syncUndo();
+  }, 'Remplacer');
+}
 
+// ===== Nouveau niveau : vierge, au hasard ou à partir d'un niveau officiel (copie, l'original n'est jamais modifié) =====
+function chooseTemplate() {
+  const make = (src, rnd) => {
+    const c = rnd ? randomLevel() : src ? JSON.parse(JSON.stringify(src, (k, v) => ['_B', 'hint', 'fuel', 'time', 'stars', 'margins', 'human'].includes(k) ? undefined : v)) : newLevel();
+    if (!rnd) c.name = src ? `${src.name} (perso)` : 'Mon niveau';
+    c.dirty = true;
+    if (screen === 'editor') { ED.levels.push(c); saveDraft(); selectLevel(ED.levels.length - 1); }
+    else { const mine = persoList('mine'); mine.push(c); persoSave('mine', mine); closePerso(); openEditor(mine.length - 1); }
+  };
+  choiceBox('Nouveau niveau', 'Par où commencer ?', [
+    ['✨', 'Vierge', 'Deux planètes et un objectif, à toi de jouer', () => make(null)],
+    ['🎲', 'Au hasard', 'Un niveau tiré au sort, à retoucher', () => make(null, true), 'pri'],
+    ['📚', 'Depuis un niveau officiel', 'Une copie à modifier librement', () => pickOfficial(make)],
+  ]);
+}
+function pickOfficial(make) {
+  modal((box, close) => {
+    box.append(el('h3', {}, 'Choisir un modèle'), el('p', { class: 'sub' }, 'Ta copie se modifie librement ; l’original ne change pas.'),
+      el('div', { class: 'menu', style: 'max-height:55vh;overflow-y:auto' }, LEVELS.map((l, i) => el('button', { style: 'text-align:left', onclick: () => { close(); make(l); } }, `${i + 1}. ${l.name}`))),
+      el('button', { onclick: close }, 'Annuler'));
+  });
+}
 // niveau tiré au hasard (à calibrer ensuite avec le solveur) : nombre, types, tailles, couleurs, gravités, orbites imbriquées,
 // étoiles, anneaux, ceintures, objectifs enchaînés et grand voyage, tout est tiré ; seul garde-fou : un départ hors de l'ombre
 function randomLevel() {
@@ -756,55 +1007,8 @@ function randomLevelTry() {
 function newLevel() {
   return { name: 'Nouveau niveau', planets: [{ type: 'terre', x: 500, y: 1500, r: 100 }, { type: 'mars', x: 500, y: 600, r: 80 }], start: { p: 0, a: -1.5708 }, steps: [{ type: 'land', p: 1 }], dirty: true };
 }
-function moveLevel(d) {
-  const i = ED.cur, j = i + d;
-  [ED.levels[i], ED.levels[j]] = [ED.levels[j], ED.levels[i]];
-  saveDraft(); selectLevel(j);
-}
 
-const cleanLevels = () => JSON.parse(JSON.stringify(ED.levels, (k, v) => (k === '_B' || k === 'dirty') ? undefined : v));
-
-function publish() {
-  const todo = ED.levels.filter(l => l.dirty || !l.hint).length;
-  const go = () => {
-    const lv = cleanLevels();
-    try { localStorage.setItem('orbite-niveaux-publies', JSON.stringify(lv)); } catch (e) {}
-    LV = lv;
-    alertBox('Niveaux publiés sur cet appareil. Pour les publier pour tous les joueurs, exportez niveaux.js et déposez-le sur Firebase avec le reste du jeu.');
-  };
-  if (todo) confirmBox(`${todo} niveau${todo > 1 ? 'x n’ont' : ' n’a'} pas été recalibré${todo > 1 ? 's' : ''} : gaz, chrono et aide peuvent être faux. Publier quand même ?`, go);
-  else go();
-}
-
-// export : niveaux.js complet, prêt à remplacer celui du jeu sur Firebase (diffusion à tous les joueurs)
-function exportLevels() {
-  const text = '// Orbite — niveaux (exporté depuis l\u2019éditeur le ' + new Date().toLocaleDateString('fr-FR') + ')\n' +
-    '// planets : x, y, r, type, g (multiplicateur de gravité), star:true pour une étoile, orbit:{p, d, a0, dir} pour une lune,\n' +
-    '//           ring (couleur ou false : anneaux décoratifs) + ringForm (classique, fin, large, double, penche), tint + shade (teinte), color + style (type « perso »), name\n' +
-    '// belts : ceintures d\u2019astéroïdes {p, r, w, e (ovale), tilt (inclinaison)} ; start : astre de départ + angle ; steps : objectifs\n' +
-    '// fuel, time, hint : calculés par le solveur\nconst LEVELS = [\n' +
-    cleanLevels().map(l => '  ' + JSON.stringify(l)).join(',\n') + ',\n];\n\nif (typeof module !== \'undefined\') module.exports = LEVELS;\n';
-  const todo = ED.levels.filter(l => l.dirty || !l.hint).length;
-  const file = () => new File([text], 'niveaux.js', { type: 'text/javascript' });
-  modal((box, close) => {
-    const ta = el('textarea', { value: text, readOnly: true });
-    const msg = el('div', { class: 'hint' }, 'Pour diffuser : remplace niveaux.js sur Firebase par ce fichier (avec le reste du jeu), puis pense à monter la version. Les joueurs le reçoivent avec « Mises à jour ».');
-    const canShare = !!(navigator.canShare && navigator.canShare({ files: [file()] }));
-    box.append(el('h3', {}, 'Exporter niveaux.js'),
-      todo ? el('div', { class: 'ko' }, `${todo} niveau${todo > 1 ? 'x' : ''} non recalibré${todo > 1 ? 's' : ''} (•) : gaz, chrono et aide peuvent être faux.`) : null,
-      ta, msg,
-      el('div', { class: 'row', style: 'flex-wrap:wrap' },
-        canShare ? el('button', { class: 'pri', style: 'flex:1 1 100%', onclick: () => navigator.share({ files: [file()], title: 'niveaux.js' }).then(() => { msg.textContent = 'Fichier envoyé.'; }, () => {}) }, 'Enregistrer / partager le fichier') : null,
-        el('button', { style: 'flex:1', onclick: () => { navigator.clipboard?.writeText(text).then(() => { msg.textContent = 'Copié.'; }, () => { ta.select(); msg.textContent = 'Sélectionne le texte et copie-le.'; }); } }, 'Copier'),
-        el('button', { style: 'flex:1', onclick: () => {
-          try { const a = el('a', { href: URL.createObjectURL(file()), download: 'niveaux.js' }); document.body.append(a); a.click(); a.remove(); msg.textContent = 'Téléchargement lancé.'; }
-          catch (err) { msg.textContent = 'Téléchargement impossible ici : utilise Copier.'; }
-        } }, 'Télécharger'),
-        el('button', { style: 'flex:1', onclick: close }, 'Fermer')));
-  });
-}
-
-// ===== Écran « Niveaux perso » =====
+// ===== Écran « Créer / partager » =====
 function closePerso() { document.getElementById('persoScr')?.remove(); }
 // écran plein : glisser vers la droite (ou vers le bas, depuis le haut du contenu) le fait partir dans ce sens, puis onBack ;
 // pas assez glissé, il revient en place
@@ -838,76 +1042,125 @@ function swipeBack(scr, onBack) {
   scr.addEventListener('touchend', end); scr.addEventListener('touchcancel', end);
 }
 
+// aperçu d'un niveau : astres, ceintures, zones et départ, en petit
+function levelThumb(l) {
+  const c = el('canvas'), k = Math.min(2, devicePixelRatio || 1), cw = 64, ch = 96;
+  c.width = cw * k; c.height = ch * k;
+  const g = c.getContext('2d'); g.scale(k, k);
+  const hh = worldH(l), s = Math.min(cw / WORLD_W, ch / hh), x0 = (cw - WORLD_W * s) / 2, y0 = (ch - hh * s) / 2;
+  const P = l.planets || [], X = p => x0 + p.x * s, Y = p => y0 + p.y * s;
+  g.fillStyle = 'rgba(255,255,255,.5)'; for (let i = 0; i < 18; i++) g.fillRect((i * 37) % cw, (i * 53) % ch, 0.7, 0.7);
+  for (const b of l.belts || []) { const p = P[b.p]; if (!p) continue; g.strokeStyle = 'rgba(190,170,140,.6)'; g.lineWidth = Math.max(1, b.w * s); g.setLineDash([1.5, 1.5]); g.beginPath(); g.ellipse(X(p), Y(p), b.r * s, b.r * s * (b.e || 1), (b.tilt || 0) * Math.PI / 180, 0, Math.PI * 2); g.stroke(); g.setLineDash([]); }
+  for (const st of l.steps || []) if (st.type === 'zone') { g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = 0.8; g.setLineDash([2, 2]); g.beginPath(); g.arc(X(st), Y(st), Math.max(2, st.r * s), 0, Math.PI * 2); g.stroke(); g.setLineDash([]); }
+  for (const p of P) {
+    const r = Math.max(2, p.r * s * 1.15), col = bodyCol(p);
+    if (p.star) { const gr = g.createRadialGradient(X(p), Y(p), 0, X(p), Y(p), r * 2.6); gr.addColorStop(0, col); gr.addColorStop(0.4, col + '88'); gr.addColorStop(1, col + '00'); g.fillStyle = gr; g.beginPath(); g.arc(X(p), Y(p), r * 2.6, 0, Math.PI * 2); g.fill(); }
+    g.fillStyle = col; g.beginPath(); g.arc(X(p), Y(p), r, 0, Math.PI * 2); g.fill();
+    if (hasRings(p)) { g.strokeStyle = ringColor(p); g.lineWidth = 0.8; g.beginPath(); g.ellipse(X(p), Y(p), r * 1.9, r * 0.6, -0.3, 0, Math.PI * 2); g.stroke(); }
+  }
+  const sp = P[l.start && l.start.p]; if (sp) { const a = l.start.a || 0, r = Math.max(1.6, sp.r * s) + 2; g.fillStyle = '#fff'; g.beginPath(); g.arc(X(sp) + Math.cos(a) * r, Y(sp) + Math.sin(a) * r, 1.6, 0, Math.PI * 2); g.fill(); }
+  return c;
+}
+const isReady = l => !!((l.manual && l.fuel && l.time) || (!l.dirty && l.hint));
+const starsTxt = l => { const st = l.stars || [false, false, false]; return st.map(v => v ? '★' : '☆').join(''); };
+
 function openPerso() {
   closePerso();
   cancelJobs(); testMode = false; playCtx = null;
   screen = 'perso';
   const mine = persoList('mine'), recus = persoList('recus');
-  const stars = l => { const st = l.stars || [false, false, false]; return el('span', { style: 'color:#ffd60a;letter-spacing:2px' }, st.map(v => v ? '★' : '☆').join('')); };
-  const card = (title, sub, btns) => el('div', { class: 'step', style: 'flex-direction:column;align-items:stretch;gap:8px' },
-    el('div', { class: 'row', style: 'justify-content:space-between' }, el('b', { style: 'width:auto' }, title), sub), el('div', { class: 'row wrap' }, btns));
   const play = (kind, i) => () => {
     closePerso();
     playCtx = { kind, i }; testMode = false; screen = 'game';
     resize(); loadLevel(0, persoList(kind)[i]);
   };
-  const scr = el('div', { id: 'persoScr', class: 'ed', style: 'top:0;bottom:0;overflow-y:auto;padding:calc(env(safe-area-inset-top) + 10px) 14px calc(env(safe-area-inset-bottom) + 20px);background:rgba(0,0,0,.82);display:flex;flex-direction:column;gap:10px' },
-    el('div', { class: 'row' }, el('button', { onclick: () => { closePerso(); screen = 'home'; } }, '‹ Accueil'), el('h3', { style: 'margin:0;flex:1;text-align:center;font-size:20px' }, 'Créer / partager'), el('span', { style: 'width:90px' })),
-    el('div', { class: 'row wrap' },
-      el('button', { class: 'pri', onclick: () => chooseTemplate() }, '+ Créer un niveau'),
-      el('button', { onclick: pasteCode }, 'Décoder un message reçu')),
-    el('h3', { style: 'margin:8px 0 0;font-size:16px' }, 'Mes créations'),
-    mine.length ? mine.map((l, i) => card(l.name || 'Sans nom', !(l.manual && l.fuel && l.time) && (l.dirty || !l.hint) ? el('span', { class: 'hint' }, 'à calibrer (solveur)') : stars(l), [
-      el('button', { onclick: play('mine', i) }, 'Jouer'),
-      el('button', { onclick: () => { closePerso(); openEditor('perso', i); } }, 'Modifier'),
-      el('button', { onclick: () => shareLevel(l) }, 'Partager'),
-      el('button', { onclick: () => shareSolution(l) }, 'Solution'),
-      el('button', { class: 'dan', onclick: () => confirmBox(`Supprimer « ${l.name || 'Sans nom'} » ?`, () => { const m = persoList('mine'); m.splice(i, 1); persoSave('mine', m); openPerso(); }) }, 'Supprimer'),
-    ])) : el('div', { class: 'hint' }, 'Aucune création pour l’instant.'),
-    el('h3', { style: 'margin:8px 0 0;font-size:16px' }, 'Niveaux reçus'),
-    recus.length ? recus.map((l, i) => card(l.name || 'Sans nom', stars(l), [
-      el('button', { onclick: play('recus', i) }, 'Jouer'),
-      el('span', { class: 'hint', style: 'flex:1 1 auto;align-self:center' }, l.hint ? 'solution reçue : aide « ? » disponible' : 'sans solution'),
-      el('button', { class: 'dan', onclick: () => confirmBox(`Supprimer « ${l.name || 'Sans nom'} » ?`, () => { const r = persoList('recus'); r.splice(i, 1); persoSave('recus', r); openPerso(); }) }, 'Supprimer'),
-    ])) : el('div', { class: 'hint' }, 'Décode ici les messages extraterrestres de niveaux envoyés par tes amis.'),
-    el('button', { style: 'margin-top:16px;background:none;border:0;color:rgba(255,255,255,.45);font-weight:400', onclick: openDevLogin }, 'Mode développeur (niveaux officiels)'));
+  const edit = i => () => { closePerso(); openEditor(i); };
+  const lvCard = (l, onTap, sub, btns) => el('div', { class: 'lv' },
+    el('div', { style: 'display:contents', onclick: onTap }, levelThumb(l), el('div', { class: 'tx' }, el('b', {}, l.name || 'Sans nom'), sub)),
+    el('div', { class: 'bt' }, btns));
+  const mineMenu = (l, i) => choiceBox(l.name || 'Sans nom', null, [
+    ['✏️', 'Modifier', null, edit(i)],
+    ['📤', 'Partager', 'Le niveau, puis sa solution si tu veux', () => shareMenu(l)],
+    ['⧉', 'Dupliquer', null, () => { const m = persoList('mine'), c = JSON.parse(ser(m[i])); delete c.stars; c.name = (c.name || 'Sans nom') + ' (copie)'; m.splice(i + 1, 0, c); persoSave('mine', m); openPerso(); }],
+    ['🔤', 'Renommer', null, () => renamePerso('mine', i)],
+    ['🗑', 'Supprimer', null, () => confirmBox(`Supprimer « ${l.name || 'Sans nom'} » ?`, () => { const m = persoList('mine'); m.splice(i, 1); persoSave('mine', m); openPerso(); }, 'Supprimer'), 'dan'],
+  ], 'Fermer');
+  const recuMenu = (l, i) => choiceBox(l.name || 'Sans nom', l.hint ? 'Solution reçue : l’aide « ? » montre la trajectoire.' : 'Sans solution pour l’instant.', [
+    ['▶', 'Jouer', null, play('recus', i), 'pri'],
+    ['✏️', 'Copier dans mes créations', 'Pour le modifier à ta façon', () => { const m = persoList('mine'), c = JSON.parse(ser(l)); delete c.stars; delete c.hint; c.dirty = true; c.name = (c.name || 'Niveau') + ' (perso)'; m.push(c); persoSave('mine', m); closePerso(); openEditor(m.length - 1); }],
+    ['🗑', 'Supprimer', null, () => confirmBox(`Supprimer « ${l.name || 'Sans nom'} » ?`, () => { const r = persoList('recus'); r.splice(i, 1); persoSave('recus', r); openPerso(); }, 'Supprimer'), 'dan'],
+  ], 'Fermer');
+  const scr = el('div', { id: 'persoScr', class: 'ed', style: 'top:0;bottom:0;overflow-y:auto;padding:calc(env(safe-area-inset-top) + 10px) 14px calc(env(safe-area-inset-bottom) + 24px);background:rgba(0,0,0,.86);display:flex;flex-direction:column;gap:10px' },
+    el('div', { class: 'row' }, el('button', { style: 'width:44px;padding:0;font-size:20px', onclick: () => { closePerso(); screen = 'home'; } }, '‹'), el('h3', { style: 'margin:0;flex:1;text-align:center;font-size:20px' }, 'Créer / partager'), el('span', { style: 'width:44px' })),
+    el('div', { class: 'row' },
+      el('button', { class: 'pri', style: 'flex:1;min-height:52px', onclick: () => chooseTemplate() }, '＋ Créer un niveau'),
+      el('button', { style: 'flex:1;min-height:52px', onclick: pasteCode }, '👽 Décoder')),
+    el('h4', {}, `Mes créations${mine.length ? ` · ${mine.length}` : ''}`),
+    mine.length ? mine.map((l, i) => lvCard(l, edit(i),
+      el('small', { style: isReady(l) ? 'color:#ffd60a;letter-spacing:2px' : '' }, isReady(l) ? starsTxt(l) : 'à vérifier avant de partager'),
+      [el('button', { class: 'pri', onclick: play('mine', i) }, '▶ Jouer'), el('button', { onclick: () => mineMenu(l, i) }, '⋯')]))
+      : el('div', { class: 'hint', style: 'padding:4px 2px' }, 'Aucune création pour l’instant : touche « Créer un niveau ».'),
+    el('h4', {}, `Reçus d’amis${recus.length ? ` · ${recus.length}` : ''}`),
+    recus.length ? recus.map((l, i) => lvCard(l, play('recus', i),
+      el('small', {}, el('span', { style: 'color:#ffd60a;letter-spacing:2px' }, starsTxt(l)), l.hint ? ' · solution reçue' : ''),
+      [el('button', { class: 'pri', onclick: play('recus', i) }, '▶ Jouer'), el('button', { onclick: () => recuMenu(l, i) }, '⋯')]))
+      : el('div', { class: 'hint', style: 'padding:4px 2px' }, 'Quand un ami t’envoie un niveau, colle son message avec « Décoder un message ».'));
   document.body.append(scr);
   swipeBack(scr, () => { if (document.getElementById('persoScr') === scr) { closePerso(); screen = 'home'; } }); // retour à l'accueil d'un glissé
 }
-
-// ===== Partage par code (copier-coller dans un message) =====
-const b64e = s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-const b64d = s => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
-// ce qui part avec le niveau : tout sauf la solution
-const sharePayload = l => JSON.parse(JSON.stringify({ name: l.name || 'Niveau perso', h: l.h, sky: l.sky, planets: l.planets, start: l.start, steps: l.steps, belts: l.belts, fuel: l.fuel, time: l.time }, (k, v) => k === '_B' ? undefined : v));
-
-function shareBox(title, text, note) {
+function renamePerso(kind, i) {
+  const list = persoList(kind), l = list[i];
   modal((box, close) => {
-    const ta = el('textarea', { value: text, readOnly: true });
-    const msg = el('div', { class: 'hint' }, note);
-    box.append(el('h3', {}, title), msg, ta, el('div', { class: 'row', style: 'flex-wrap:wrap' },
-      navigator.share ? el('button', { class: 'pri', style: 'flex:1 1 100%', onclick: () => navigator.share({ text }).catch(() => {}) }, 'Envoyer…') : null,
-      el('button', { style: 'flex:1', onclick: () => { navigator.clipboard?.writeText(text).then(() => { msg.textContent = 'Copié : colle-le dans un message.'; }, () => { ta.select(); msg.textContent = 'Sélectionne le texte et copie-le.'; }); } }, 'Copier'),
-      el('button', { style: 'flex:1', onclick: close }, 'Fermer')));
+    const inp = el('input', { type: 'text', value: l.name || '', maxLength: 40, placeholder: 'Nom du niveau' });
+    const ok = () => { l.name = inp.value.trim() || 'Sans nom'; persoSave(kind, list); close(); openPerso(); };
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); });
+    box.append(el('h3', {}, 'Renommer'), inp, el('div', { class: 'row' }, el('button', { style: 'flex:1', onclick: close }, 'Annuler'), el('button', { class: 'pri', style: 'flex:1', onclick: ok }, 'OK')));
+    setTimeout(() => { inp.focus(); inp.select(); }, 60);
   });
 }
 
+// ===== Partage par message extraterrestre (copier-coller dans un message) =====
+const b64e = s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64d = s => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
+// ce qui part avec le niveau : tout sauf la solution
+const sharePayload = l => JSON.parse(JSON.stringify({ name: l.name || 'Niveau perso', h: l.h, sky: l.sky, planets: l.planets, start: l.start, steps: l.steps, belts: l.belts, fuel: l.fuel, time: l.time }, (k, v) => k[0] === '_' ? undefined : v));
+
+function shareMenu(l) {
+  if (!isReady(l)) {
+    choiceBox('Pas encore prêt', 'Avant de partager, vérifie que le niveau est faisable : le solveur calcule le gaz et le chrono (onglet « Vérifier » de l’éditeur). Tu peux aussi les régler à la main (onglet « Niveau »).', [
+      screen === 'editor' ? ['✓', 'Vérifier maintenant', null, () => { ED.tab = 'solveur'; if (ED.sheet === 'min') ED.sheet = 'mid'; editorLayout(); startSolve(); }, 'pri'] : null,
+    ], 'OK');
+    return;
+  }
+  choiceBox(`Partager « ${l.name || 'Niveau perso'} »`, 'Tes amis le collent dans Créer / partager → Décoder un message.', [
+    ['🪐', 'Le niveau', 'Sans la solution : à eux de trouver !', () => shareLevel(l), 'pri'],
+    ['🧭', 'Sa solution', l.hint && !l.dirty ? 'À envoyer après, s’ils sont bloqués' : 'Pas de solution calculée', () => shareSolution(l)],
+  ]);
+}
+function shareBox(title, text, note) {
+  modal((box, close) => {
+    const msg = el('p', { class: 'sub' }, note);
+    const ta = el('textarea', { value: text, readOnly: true, style: 'min-height:96px;font-size:13px;color:rgba(255,255,255,.75)' });
+    box.append(...[el('h3', {}, title), msg,
+      navigator.share ? el('button', { class: 'pri', onclick: () => navigator.share({ text }).catch(() => {}) }, '📤 Envoyer à un ami') : null].filter(Boolean),
+      el('button', { class: navigator.share ? '' : 'pri', onclick: () => { navigator.clipboard?.writeText(text).then(() => { msg.textContent = '✓ Copié : colle-le dans un message.'; msg.className = 'sub ok'; }, () => { ta.select(); msg.textContent = 'Sélectionne le texte ci-dessous et copie-le.'; }); } }, '📋 Copier le message'),
+      ta, el('button', { onclick: close }, 'Fermer'));
+  });
+}
 // partage : le même « message extraterrestre » signé que la sauvegarde (t : N = niveau, S = solution)
 function shareLevel(l) {
-  if (!(l.manual && l.fuel && l.time) && (l.dirty || !l.hint)) { alertBox('Lance d’abord le solveur (onglet Solveur), ou règle le gaz et le chrono à la main (onglet Niveau).'); return; }
+  if (!isReady(l)) { shareMenu(l); return; }
   const code = alienPack({ t: 'N', l: sharePayload(l) }, '🪐', '🛸');
-  shareBox('Partager ce niveau 👽', `Défi Orbite : « ${l.name || 'Niveau perso'} »\nCopie tout ce message, puis dans Orbite : Créer / partager → Décoder un message reçu.\n${code}`,
-    'Le niveau part sans sa solution. Tu pourras l’envoyer plus tard avec « Solution ».');
+  shareBox('Partager le niveau 👽', `Défi Orbite : « ${l.name || 'Niveau perso'} »\nCopie tout ce message, puis dans Orbite : Créer / partager → Décoder un message.\n${code}`,
+    'Il part sans sa solution. Tu pourras l’envoyer plus tard.');
 }
-
 function shareSolution(l) {
-  if (l.dirty || !l.hint) { alertBox('Pas encore de solution : lance d’abord le solveur.'); return; }
+  if (l.dirty || !l.hint) { alertBox('Pas encore de solution : lance d’abord le solveur (onglet « Vérifier » de l’éditeur).'); return; }
   let sig; try { sig = levelSig(sanitizeLevel(sharePayload(l))); } catch (err) { sig = levelSig(sharePayload(l)); } // même empreinte que le niveau une fois reçu
   const code = alienPack({ t: 'S', sig, hint: l.hint }, '🧭', '🛸');
-  shareBox('Partager la solution 👽', `Solution Orbite pour « ${l.name || 'Niveau perso'} »\nCopie tout ce message, puis dans Orbite : Créer / partager → Décoder un message reçu.\n${code}`,
-    'Ton ami pourra afficher la trajectoire conseillée avec l’aide « ? ».');
+  shareBox('Partager la solution 👽', `Solution Orbite pour « ${l.name || 'Niveau perso'} »\nCopie tout ce message, puis dans Orbite : Créer / partager → Décoder un message.\n${code}`,
+    'Ton ami verra la trajectoire conseillée avec l’aide « ? ».');
 }
-
 // vérifie et nettoie un niveau reçu (on n'accepte que des champs connus, aux bonnes valeurs)
 function sanitizeLevel(o) {
   const num = (v, lo, hi) => { if (typeof v !== 'number' || !isFinite(v)) throw 0; return Math.max(lo, Math.min(hi, v)); };
@@ -986,66 +1239,71 @@ function importCode(text) {
 
 function pasteCode() {
   modal((box, close) => {
-    const ta = el('textarea', { placeholder: 'Colle ici le message extraterrestre reçu (niveau ou solution)', style: 'min-height:120px' });
-    const msg = el('div', { class: 'hint' });
-    box.append(el('h3', {}, 'Décoder un message 👽'), ta, msg, el('div', { class: 'row', style: 'flex-wrap:wrap' },
-      navigator.clipboard?.readText ? el('button', { style: 'flex:1 1 100%', onclick: () => navigator.clipboard.readText().then(t => { ta.value = t; }, () => { msg.textContent = 'Colle le texte à la main dans la case.'; }) }, 'Coller le presse-papiers') : null,
-      el('button', { style: 'flex:1', onclick: close }, 'Fermer'),
-      el('button', { class: 'pri', style: 'flex:1', onclick: () => { const r = importCode(ta.value); msg.textContent = r; if (/ajouté|Solution reçue/.test(r)) setTimeout(() => { close(); openPerso(); }, 900); } }, 'Décoder')));
+    const ta = el('textarea', { placeholder: 'Colle ici le message reçu (niveau ou solution)…', style: 'min-height:120px' });
+    const msg = el('p', { class: 'sub' }, 'Un ami t’a envoyé un niveau ou une solution ? Colle tout son message.');
+    const go = () => { const r = importCode(ta.value), good = /ajouté|Solution reçue/.test(r); msg.textContent = r; msg.className = 'sub ' + (good ? 'ok' : 'ko'); if (good) setTimeout(() => { close(); openPerso(); }, 1000); };
+    box.append(el('h3', {}, 'Décoder un message 👽'), msg, ta,
+      el('div', { class: 'row' },
+        navigator.clipboard?.readText ? el('button', { style: 'flex:1', onclick: () => navigator.clipboard.readText().then(t => { ta.value = t; go(); }, () => { msg.textContent = 'Colle le texte à la main dans la case.'; }) }, '📋 Coller') : null,
+        el('button', { class: 'pri', style: 'flex:1', onclick: go }, 'Décoder')),
+      el('button', { onclick: close }, 'Fermer'));
   });
 }
 
-function alertBox(text) { modal((box, close) => box.append(el('div', {}, text), el('button', { class: 'pri', onclick: close }, 'OK'))); }
-function confirmBox(text, yes) {
-  modal((box, close) => box.append(el('div', {}, text), el('div', { class: 'row' },
-    el('button', { style: 'flex:1', onclick: close }, 'Annuler'), el('button', { class: 'pri', style: 'flex:1', onclick: () => { close(); yes(); } }, 'Confirmer'))));
+function alertBox(text) { modal((box, close) => box.append(el('div', { style: 'line-height:1.45' }, text), el('button', { class: 'pri', onclick: close }, 'OK'))); }
+function confirmBox(text, yes, label = 'Confirmer') {
+  modal((box, close) => box.append(el('div', { style: 'line-height:1.45' }, text), el('div', { class: 'row' },
+    el('button', { style: 'flex:1', onclick: close }, 'Annuler'), el('button', { class: /Supprimer/.test(label) ? 'dan' : 'pri', style: 'flex:1', onclick: () => { close(); yes(); } }, label))));
 }
 
-// ===== Carte : sélection, glisser, déplacement et zoom =====
+// ===== Carte : toucher, glisser, poignées, appui long, double appui, déplacement et zoom =====
 const toWorld = e => [(e.clientX - ox) / scale, (e.clientY - oy) / scale];
 const LIMIT = 3000; // on peut placer les astres loin hors de l'écran de jeu
+const HANDLE = 13;  // rayon des poignées, en points d'écran
+// poignées de l'élément choisi : [nom, x, y] (monde)
+function handlesOf(Lv, Bs) {
+  const s = ED.sel; if (!s) return [];
+  if (s.kind === 'body' && Bs[s.i]) { const b = Bs[s.i], a = -Math.PI / 4; return [['r', b.x + Math.cos(a) * b.r, b.y + Math.sin(a) * b.r]]; }
+  if (s.kind === 'zone' && Lv.steps[s.i]) { const z = Lv.steps[s.i], a = -Math.PI / 4; return [['zr', z.x + Math.cos(a) * z.r, z.y + Math.sin(a) * z.r]]; }
+  if (s.kind === 'belt' && Bs.belts && Bs.belts[s.i]) { const b = Bs.belts[s.i]; return [['br', ...beltPt(b, 0, b.r)], ['bw', ...beltPt(b, -Math.PI / 2, b.r + b.w / 2)]]; }
+  return [];
+}
 
 function editorPointerDown(e) {
   if (e.clientY < ED.top || e.clientY > ED.mapBottom) return;
+  document.getElementById('edToast')?.remove();
   try { cv.setPointerCapture(e.pointerId); } catch (err) {}
   ED.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (ED.ptrs.size === 2) { // deux doigts : zoom
     const [a, b] = [...ED.ptrs.values()];
     ED.pinch = { d: hyp(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, scale, ox, oy };
-    ED.drag = null;
+    ED.drag = null; clearTimeout(ED.lp);
     return;
   }
   const Lv = EL(), [wx, wy] = toWorld(e), tol = 22 / scale; // zones de toucher larges, faites pour le doigt
-  const st = startState(Lv);
+  const Bs = snapshot(Lv, 0), st = startState(Lv);
   let hit = null;
-  if (hyp(wx - st.x, wy - st.y) < 30 / scale) hit = { kind: 'start' };
-  if (!hit) for (let i = Lv.planets.length - 1; i >= 0; i--) { const p = Lv.planets[i]; if (hyp(wx - p.x, wy - p.y) < p.r + tol) { hit = { kind: 'body', i }; break; } }
+  for (const [k, hx, hy] of handlesOf(Lv, Bs)) if (hyp(wx - hx, wy - hy) < 26 / scale) { hit = { kind: 'handle', h: k }; break; }
+  if (!hit && hyp(wx - st.x, wy - st.y) < 30 / scale) hit = { kind: 'start' };
+  if (!hit) for (let i = Lv.planets.length - 1; i >= 0; i--) { const b = Bs[i]; if (b && hyp(wx - b.x, wy - b.y) < b.r + tol) { hit = { kind: 'body', i }; break; } }
   if (!hit) Lv.steps.forEach((s, i) => { if (!hit && s.type === 'zone' && hyp(wx - s.x, wy - s.y) < s.r + tol) hit = { kind: 'zone', i }; });
-  ED.drag = { ...(hit || { kind: 'none' }), id: e.pointerId, sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
-  // appui long dans le vide : nouvelle planète à cet endroit
+  if (!hit && Bs.belts) Bs.belts.forEach((b, k) => { if (!hit && beltDist(b, wx, wy) < b.w / 2 + tol) hit = { kind: 'belt', i: k }; });
+  const d = ED.drag = { ...(hit || { kind: 'none' }), id: e.pointerId, sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
+  // appui long : menu de l'astre (de la zone, de la ceinture), ou « ajouter ici » dans le vide
   clearTimeout(ED.lp);
-  if (!hit) ED.lp = setTimeout(() => { const d = ED.drag; if (d && d.kind === 'none' && !d.moved && !ED.pinch) { ED.drag = null; addBodyAt(wx, wy); } }, 550);
-}
-function addBodyAt(x, y) {
-  const Lv = EL();
-  Lv.planets.push({ type: ['mars', 'terre', 'lune', 'venus', 'mercure'][Math.floor(Math.random() * 5)], x: Math.round(x), y: Math.round(y), r: 60 });
-  ED.sel = { kind: 'body', i: Lv.planets.length - 1 }; ED.tab = 'astre';
-  if (ED.fold) { ED.fold = false; editorLayout(); }
-  try { navigator.vibrate && navigator.vibrate(15); } catch (err) {}
-  changed(true); renderPanel();
-}
-// remplace le niveau en cours par un tirage au hasard
-function rerollLevel() {
-  confirmBox('Remplacer ce niveau par un tirage au hasard ?', () => {
-    ED.levels[ED.cur] = randomLevel(); ED.sel = null; ED.view = null; ED.rec = null;
-    saveDraft(); selectLevel(ED.cur);
-  });
+  if (d.kind !== 'handle' && d.kind !== 'start') ED.lp = setTimeout(() => {
+    if (ED.drag !== d || d.moved || ED.pinch) return;
+    d.menu = true;
+    if (d.kind === 'body') bodyMenu(d.i, e.clientX, e.clientY);
+    else if (d.kind === 'zone') zoneMenu(d.i, e.clientX, e.clientY);
+    else if (d.kind === 'belt') { selectThing({ kind: 'belt', i: d.i }); popMenu(e.clientX, e.clientY, 'Ceinture d’astéroïdes', [['⚙️', 'Régler', () => selectThing({ kind: 'belt', i: d.i })], ['⧉', 'Dupliquer', () => { const b = Lv.belts[d.i]; Lv.belts.push({ ...b, r: Math.round(b.r + b.w + 40) }); changed(false); selectThing({ kind: 'belt', i: Lv.belts.length - 1 }); }], ['🗑', 'Supprimer', () => removeBelt(d.i), 'dan']]); }
+    else addMenu(e.clientX, e.clientY);
+  }, 480);
 }
 
 function editorPointerMove(e) {
   if (ED.ptrs.has(e.pointerId)) ED.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (ED.pinch && ED.ptrs.size >= 2) {
-    clearTimeout(ED.lp);
     const [a, b] = [...ED.ptrs.values()], P = ED.pinch;
     const base = Math.min(W / WORLD_W, (ED.mapBottom - ED.top - 8) / worldH(EL()));
     const sc = Math.max(base * 0.25, Math.min(base * 8, P.scale * hyp(a.x - b.x, a.y - b.y) / P.d));
@@ -1054,28 +1312,36 @@ function editorPointerMove(e) {
     return;
   }
   const d = ED.drag;
-  if (!d || e.pointerId !== d.id) return;
+  if (!d || e.pointerId !== d.id || d.menu) return;
   if (!d.moved && hyp(e.clientX - d.sx, e.clientY - d.sy) < 8) return;
   d.moved = true; clearTimeout(ED.lp);
-  if (d.kind === 'none') { // un doigt dans le vide : déplacer la carte
+  if (d.kind === 'none' || d.kind === 'belt') { // un doigt dans le vide (ou sur une ceinture) : déplacer la carte
     setView(scale, ox + e.clientX - d.lx, oy + e.clientY - d.ly);
     d.lx = e.clientX; d.ly = e.clientY;
     return;
   }
   const Lv = EL(), [wx, wy] = toWorld(e);
   const cx = Math.max(-LIMIT, Math.min(WORLD_W + LIMIT, wx)), cy = Math.max(-LIMIT, Math.min(worldH(Lv) + LIMIT, wy));
+  if (d.kind === 'handle') { // poignées : taille de l'astre, de la zone, rayon et épaisseur de la ceinture
+    const s = ED.sel, Bs = snapshot(Lv, 0);
+    if (d.h === 'r') { const p = Lv.planets[s.i], b = Bs[s.i]; p.r = Math.round(Math.max(15, Math.min(300, hyp(cx - b.x, cy - b.y)))); if (p.orbit) placeMoon(Lv, s.i); placeTree(Lv, s.i); changed(true); }
+    else if (d.h === 'zr') { const z = Lv.steps[s.i]; z.r = Math.round(Math.max(30, Math.min(300, hyp(cx - z.x, cy - z.y)))); changed(false); }
+    else { const b = Lv.belts[s.i], bb = Bs.belts[s.i], [u, v] = beltLocal(bb, cx, cy), rr = hyp(u, v), host = Lv.planets[b.p];
+      if (d.h === 'br') b.r = Math.round(Math.max(host.r + 30, Math.min(1600, rr)));
+      else b.w = Math.round(Math.max(6, Math.min(300, Math.abs(rr - b.r) * 2)));
+      changed(false); }
+    return;
+  }
   if (d.kind === 'body') {
     const p = Lv.planets[d.i];
+    if (ED.sel === null || ED.sel.kind !== 'body' || ED.sel.i !== d.i) ED.sel = { kind: 'body', i: d.i }; // l'astre qu'on déplace devient le choisi
     if (p.orbit) { const q = Lv.planets[p.orbit.p]; p.orbit.a0 = +Math.atan2(cy - q.y, cx - q.x).toFixed(4); p.orbit.d = Math.round(hyp(cx - q.x, cy - q.y)); placeMoon(Lv, d.i); placeTree(Lv, d.i); }
-    else {
-      p.x = Math.round(cx); p.y = Math.round(cy);
-      placeTree(Lv, d.i);
-    }
+    else { p.x = Math.round(cx); p.y = Math.round(cy); placeTree(Lv, d.i); }
   } else if (d.kind === 'zone') { const s = Lv.steps[d.i]; s.x = Math.round(cx); s.y = Math.round(cy); }
   else if (d.kind === 'start') {
     // la fusée se pose sur la planète fixe la plus proche, à l'endroit du doigt
     let best = -1, bd = 1e9;
-    Lv.planets.forEach((p, i) => { if (p.star || p.orbit) return; const dd = hyp(cx - p.x, cy - p.y) - p.r; if (dd < bd) { bd = dd; best = i; } });
+    Lv.planets.forEach((p, i) => { if (!startOk(Lv, i)) return; const dd = hyp(cx - p.x, cy - p.y) - p.r; if (dd < bd) { bd = dd; best = i; } });
     if (best >= 0) { const p = Lv.planets[best]; Lv.start = { p: best, a: +Math.atan2(cy - p.y, cx - p.x).toFixed(4) }; }
   }
   changed(false);
@@ -1083,18 +1349,18 @@ function editorPointerMove(e) {
 
 function editorPointerUp(e) {
   ED.ptrs.delete(e.pointerId); clearTimeout(ED.lp);
-  if (ED.pinch) { if (ED.ptrs.size < 2) ED.pinch = null; return; }
-
+  if (ED.pinch) { if (ED.ptrs.size < 2) { ED.pinch = null; ED.drag = null; } return; }
   const d = ED.drag;
   if (!d || e.pointerId !== d.id) return;
   ED.drag = null;
-  if (d.moved) { if (d.kind !== 'none' && (ED.tab === 'astre' || ED.tab === 'obj')) renderPanel(); return; }
-  if (d.kind === 'body' || d.kind === 'zone') { // toucher un astre ou une zone ouvre ses réglages
-    ED.sel = { kind: d.kind, i: d.i }; ED.tab = d.kind === 'body' ? 'astre' : 'obj';
-    if (ED.fold) { ED.fold = false; editorLayout(); }
-  }
-  else if (d.kind === 'none') ED.sel = null;
-  renderPanel();
+  if (d.menu) return;
+  if (d.moved) { if (d.kind !== 'none' && d.kind !== 'belt') renderPanel(); return; }
+  const now = performance.now(), lt = ED.lastTap;
+  ED.lastTap = { t: now, x: e.clientX, y: e.clientY, kind: d.kind };
+  if (d.kind === 'none' && lt && lt.kind === 'none' && now - lt.t < 320 && hyp(e.clientX - lt.x, e.clientY - lt.y) < 30) { ED.lastTap = null; fitView(); return; } // double appui dans le vide : tout voir
+  if (d.kind === 'body' || d.kind === 'zone' || d.kind === 'belt') selectThing({ kind: d.kind, i: d.i });
+  else if (d.kind === 'start') selectThing({ kind: 'start' });
+  else if (d.kind === 'none') { if (ED.sel) { ED.sel = null; renderPanel(); } }
 }
 
 // ===== Dessin de la carte =====
@@ -1107,21 +1373,21 @@ function editorDraw() {
   ctx.beginPath(); ctx.rect(0, ED.top, W, ED.mapBottom - ED.top); ctx.clip();
   for (const s of bgStars) { ctx.fillStyle = `rgba(255,255,255,${s.a})`; ctx.fillRect(s.x, s.y, s.s, s.s); }
   ctx.translate(ox, oy); ctx.scale(scale, scale);
-  const lw = 1.5 / scale;
+  const lw = 1.5 / scale, sel = ED.sel;
   // cadre du monde visible
   ctx.strokeStyle = 'rgba(255,255,255,0.15)'; ctx.lineWidth = lw; ctx.setLineDash([6 / scale, 6 / scale]);
   ctx.strokeRect(0, 0, WORLD_W, worldH(Lv)); ctx.setLineDash([]);
   invalidate(Lv);
   const Bs = snapshot(Lv, 0);
   drawLight(Bs);
-  // astre sélectionné : zone de gravité
-  if (ED.sel && ED.sel.kind === 'body' && Bs[ED.sel.i]) {
-    const p = Bs[ED.sel.i], o = influence(Bs, ED.sel.i);
+  // astre choisi : zone de gravité
+  if (sel && sel.kind === 'body' && Bs[sel.i]) {
+    const p = Bs[sel.i], o = influence(Bs, sel.i);
     const gr = ctx.createRadialGradient(p.x, p.y, p.r, p.x, p.y, o.soi);
     gr.addColorStop(0, 'rgba(255,255,255,0.2)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(p.x, p.y, o.soi, 0, Math.PI * 2); ctx.fill();
   }
-  // zones des étoiles : décomposition (pointillés orangés) et aspiration (pointillés rouges)
+  // zones des étoiles : décor (pâle), décomposition (orangé) et aspiration (rouge)
   Lv.planets.forEach((p, i) => {
     if (!p.star || !Bs[i]) return;
     for (const [k, c] of [['ez', 'rgba(255,230,180,0.22)'], ['dz', 'rgba(255,170,90,0.45)'], ['az', 'rgba(255,80,60,0.55)']]) {
@@ -1129,21 +1395,20 @@ function editorDraw() {
       ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.setLineDash([5 / scale, 5 / scale]); ctx.beginPath(); ctx.arc(Bs[i].x, Bs[i].y, p.r * p[k], 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
     }
   });
-  // orbites des lunes
-  Lv.planets.forEach(p => {
-    if (!p.orbit) return;
-    const q = Lv.planets[p.orbit.p];
-    ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.lineWidth = lw; ctx.setLineDash([3 / scale, 6 / scale]);
+  // orbites (et sens de rotation)
+  Lv.planets.forEach((p, i) => {
+    if (!p.orbit || !Bs[p.orbit.p]) return;
+    const q = Bs[p.orbit.p], on = sel && sel.kind === 'body' && sel.i === i;
+    ctx.strokeStyle = on ? 'rgba(255,214,10,0.6)' : 'rgba(255,255,255,0.3)'; ctx.lineWidth = lw; ctx.setLineDash([3 / scale, 6 / scale]);
     ctx.beginPath(); ctx.arc(q.x, q.y, p.orbit.d, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
-    // sens de rotation
     const a = p.orbit.a0 + (p.orbit.dir || 1) * 0.35, ax = q.x + Math.cos(a) * p.orbit.d, ay = q.y + Math.sin(a) * p.orbit.d;
     ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.arc(ax, ay, 4 / scale, 0, Math.PI * 2); ctx.fill();
   });
-  // zones
+  // zones d'objectif
   Lv.steps.forEach((s, i) => {
     if (s.type !== 'zone') return;
-    const sel = ED.sel && ED.sel.kind === 'zone' && ED.sel.i === i;
-    ctx.strokeStyle = sel ? '#ffd60a' : '#fff'; ctx.lineWidth = sel ? 2.5 / scale : lw; ctx.setLineDash([8 / scale, 6 / scale]);
+    const on = sel && sel.kind === 'zone' && sel.i === i;
+    ctx.strokeStyle = on ? '#ffd60a' : '#fff'; ctx.lineWidth = on ? 2.5 / scale : lw; ctx.setLineDash([8 / scale, 6 / scale]);
     ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = ctx.strokeStyle; ctx.font = `600 ${14 / scale}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillText(String(i + 1), s.x, s.y);
@@ -1152,13 +1417,23 @@ function editorDraw() {
   Bs.forEach(b => drawBody(Bs, b));
   drawBelts(Bs, performance.now() / 1000, 'front');
   drawShadows(Bs);
+  // ceinture choisie : son milieu et ses bords
+  if (sel && sel.kind === 'belt' && Bs.belts && Bs.belts[sel.i]) {
+    const b = Bs.belts[sel.i];
+    for (const [rr, c, dsh] of [[b.r, 'rgba(255,214,10,0.9)', 0], [b.r - b.w / 2, 'rgba(255,214,10,0.5)', 1], [b.r + b.w / 2, 'rgba(255,214,10,0.5)', 1]]) {
+      ctx.strokeStyle = c; ctx.lineWidth = 2 / scale; ctx.setLineDash(dsh ? [6 / scale, 5 / scale] : []);
+      ctx.beginPath(); for (let k = 0; k <= 96; k++) { const [x, y] = beltPt(b, k / 96 * Math.PI * 2, rr); if (k) ctx.lineTo(x, y); else ctx.moveTo(x, y); } ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
   // numéros des astres (repères pour les listes)
   Bs.forEach(b => {
-    const sel = ED.sel && ED.sel.kind === 'body' && ED.sel.i === b.i;
-    if (sel) { ctx.strokeStyle = '#ffd60a'; ctx.lineWidth = 2.5 / scale; ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 6 / scale, 0, Math.PI * 2); ctx.stroke(); }
-    ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.beginPath(); ctx.arc(b.x, b.y, 10 / scale, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#fff'; ctx.font = `700 ${11 / scale}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.fillText(String(b.i + 1), b.x, b.y + 0.5 / scale);
+    const on = sel && sel.kind === 'body' && sel.i === b.i;
+    if (on) { ctx.strokeStyle = '#ffd60a'; ctx.lineWidth = 2.5 / scale; ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 6 / scale, 0, Math.PI * 2); ctx.stroke(); }
+    const big = b.r * scale > 26, k = (b.r + 9 / scale) * 0.71, lx = big ? b.x : b.x - k, ly = big ? b.y : b.y - k; // petit astre : son numéro à côté, pour ne pas le cacher
+    ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.beginPath(); ctx.arc(lx, ly, 9 / scale, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = `700 ${10.5 / scale}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(b.i + 1), lx, ly + 0.5 / scale);
   });
   // solution du solveur
   if (ED.showHint && Lv.hint && !Lv.dirty) {
@@ -1166,26 +1441,43 @@ function editorDraw() {
     ctx.strokeStyle = 'rgba(255,214,10,0.85)'; drawPath(ED.hintCache, [2, 5]);
   }
   // fusée au départ
-  if (Lv.planets[Lv.start.p]) { const st = startState(Lv); drawRocket(st.x, st.y, st.ang, Math.max(1, 1.15 / scale), false); }
+  if (Lv.planets[Lv.start.p]) {
+    const st = startState(Lv);
+    if (sel && sel.kind === 'start') { ctx.strokeStyle = '#ffd60a'; ctx.lineWidth = 2.5 / scale; ctx.beginPath(); ctx.arc(st.x, st.y, 22 / scale, 0, Math.PI * 2); ctx.stroke(); }
+    drawRocket(st.x, st.y, st.ang, Math.max(1, 1.15 / scale), false);
+  }
+  // poignées de l'élément choisi
+  for (const [k, hx, hy] of handlesOf(Lv, Bs)) {
+    const r = HANDLE / scale;
+    ctx.fillStyle = '#ffd60a'; ctx.strokeStyle = 'rgba(0,0,0,.6)'; ctx.lineWidth = 2 / scale;
+    ctx.beginPath(); ctx.arc(hx, hy, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#000'; ctx.font = `700 ${13 / scale}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(k === 'bw' ? '↕' : '↔', hx, hy + 0.5 / scale);
+  }
   ctx.restore();
 }
 
-// ===== Tutoriel (bouton de l'accueil) =====
-// pages illustrées par des captures du jeu (tuto-1.jpg à tuto-11.jpg, à côté des autres fichiers) ; une ou deux phrases courtes par page
+// ===== Tutoriel des niveaux (bouton de l'accueil) =====
+// 4 pages au plus, pour un joueur qui découvre : une image simple du jeu (tuto-n*.jpg) et deux phrases courtes
 const TUTO = [
-  { t: 'Le but', img: 1, p: ['Rejoins l’objectif indiqué en haut de l’écran.', '<b>Repérage</b> : explore la carte avant de partir.'] },
-  { t: 'Le réacteur', img: 2, p: ['Doigt dans le cercle : le vaisseau part à l’opposé.', 'Au bord, pleine puissance.'] },
-  { t: 'Boussole ou Fixe', img: 3, p: ['Le bouton à droite du cercle : poussée selon l’écran (<b>Boussole</b>) ou selon le vaisseau (<b>Fixe</b>).'] },
-  { t: 'Gravité', img: 4, p: ['Les astres t’attirent. Les pointillés montrent ta route.', 'Pose-toi lentement, par l’arrière : la croix passe au vert.'] },
-  { t: 'Tracer sa route', img: 6, p: ['Avant le départ, touche le vide pour tracer une route. <b>Valider</b> : pilote automatique.', 'Bloqué ? Le <b>?</b> montre une solution.'] },
-  { t: 'Dangers et étoiles', img: 7, p: ['Soleils et ceintures détruisent. L’ombre coupe le réacteur.', '★ arriver · ★ garder la moitié du gaz · ★ battre le chrono.'] },
-  // nouveautés (niveau 41 et suivants)
-  { t: 'Se stabiliser', img: 8, p: ['Immobile au-dessus d’un monde qui tourne, l’arrière vers lui, 3 s : tu tournes avec lui.', 'Pousse doucement pour te poser.'] },
-  { t: 'L’énergie Gamma', img: 9, p: ['Près d’une étoile, la jauge <b>Gamma</b> se remplit.', 'Trop près, l’étoile t’aspire.'] },
-  { t: 'La poussée Gamma', img: 11, p: ['Posé, touche <b>Gamma</b> : tu pousses l’astre entier.', '<b>Éjection</b>, au centre du cercle, te libère.'] },
-  { t: 'Percuter, nourrir', img: 10, p: ['<b>Percuter</b> : lance un astre sur celui désigné.', '<b>Nourrir</b> : offre-le à une étoile.'] },
+  { t: 'Le but', img: 'n1', p: ['Rejoins l’objectif écrit en haut de l’écran.', 'Ici : entrer dans le cercle pointillé.'] },
+  { t: 'Piloter', img: 'n2', p: ['Pose le doigt dans le cercle du bas : le vaisseau part dans l’autre sens.', 'Loin du centre, ça pousse plus fort.'] },
+  { t: 'Se poser', img: 'n3', p: ['Les astres t’attirent.', 'Arrive doucement, l’arrière d’abord : la croix passe au vert.'] },
+  { t: 'Trois étoiles', html: 'stars', p: ['Une étoile pour réussir, une pour garder la moitié du gaz, une pour battre le chrono.', 'Bloqué ? Le <b>?</b> montre une solution.'] },
 ];
-const TUTO_NEW = TUTO.findIndex(T => T.t === 'Se stabiliser'); // première page des nouveautés
+// nouveautés, au premier lancement du niveau 41 : 3 pages
+const TUTO_NEW = [
+  { t: 'Se stabiliser', img: 'n5', p: ['Au-dessus d’un astre qui tourne, reste immobile 3 s, l’arrière vers lui : tu tournes avec lui.'] },
+  { t: 'L’énergie Gamma', img: 'n6', p: ['Près d’une étoile, la jauge <b>Gamma</b> se remplit.', 'Posé, le bouton <b>Gamma</b> pousse l’astre entier.'] },
+  { t: 'Percuter, nourrir', img: 'n7', p: ['<b>Percuter</b> : lance un astre sur celui indiqué.', '<b>Nourrir</b> : offre-le à une étoile.'] },
+];
+// illustrations dessinées (sans image)
+const TUTO_HTML = {
+  stars: () => el('div', { style: 'display:flex;gap:14px;justify-content:center;align-items:flex-end;padding:26px 0' },
+    ...[['🏁', 'Réussir'], ['⛽', '½ gaz'], ['⏱', 'Chrono']].map(([ic, t], k) => el('div', { style: 'display:flex;flex-direction:column;align-items:center;gap:8px' },
+      el('div', { style: `font-size:${k === 1 ? 64 : 52}px;color:#ffd60a;line-height:1;text-shadow:0 0 18px rgba(255,214,10,.45)` }, '★'),
+      el('div', { style: 'font-size:22px' }, ic), el('div', { style: 'font-size:13px;color:rgba(255,255,255,.7)' }, t)))),
+};
 
 // tutoriel à glisser : les pages défilent au doigt (ou avec le bouton), points et bouton suivent la page affichée
 // o : { pages, start, img(T), col (couleur du mode), head (libellé du compteur), back, onClose, onLast (dernière page vue), endTxt, onEnd }
@@ -1195,14 +1487,15 @@ function tutoDeck(o) {
   const n = o.pages.length, col = o.col || '#fff';
   let cur = -1;
   const close = () => { document.getElementById('tutoScr')?.remove(); o.onClose(); };
+  const pic = T => T.html ? TUTO_HTML[T.html]() : el('div', { style: 'display:flex;justify-content:center' }, el('img', { src: o.img(T), alt: '', draggable: false, style: `display:block;max-width:100%;max-height:42vh;border-radius:18px;border:1px solid ${o.border || 'rgba(255,255,255,.12)'};box-shadow:0 10px 30px rgba(0,0,0,.5)` }));
   const track = el('div', { class: 'tutoTrack', style: 'flex:1;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;touch-action:pan-x;overscroll-behavior:contain;margin:0 -18px' },
-    o.pages.map(T => el('div', { style: 'flex:0 0 100%;scroll-snap-align:center;scroll-snap-stop:always;display:flex;flex-direction:column;justify-content:center;gap:16px;padding:0 22px;text-align:center' },
-      el('div', { style: 'display:flex;justify-content:center' }, el('img', { src: o.img(T), alt: '', draggable: false, style: `display:block;max-width:100%;max-height:46vh;border-radius:14px;border:1px solid ${o.border || 'rgba(255,255,255,.12)'}` })),
-      el('h3', { style: `margin:0;font-size:22px;color:${col}` }, T.t),
-      (() => { const d = el('div', { style: 'display:flex;flex-direction:column;gap:6px;font-size:16px;line-height:1.4;color:rgba(255,255,255,.85)' }); d.innerHTML = T.p.map(x => `<p style="margin:0">${x}</p>`).join(''); return d; })())));
+    o.pages.map(T => el('div', { style: 'flex:0 0 100%;scroll-snap-align:center;scroll-snap-stop:always;display:flex;flex-direction:column;justify-content:center;gap:18px;padding:0 26px;text-align:center' },
+      pic(T),
+      el('h3', { style: `margin:0;font-size:24px;color:${col}` }, T.t),
+      (() => { const d = el('div', { style: 'display:flex;flex-direction:column;gap:6px;font-size:17px;line-height:1.4;color:rgba(255,255,255,.88)' }); d.innerHTML = T.p.map(x => `<p style="margin:0">${x}</p>`).join(''); return d; })())));
   const count = el('span', { style: 'flex:1;text-align:right;color:rgba(255,255,255,.5);font-size:13px' });
   const dots = o.pages.map((_, i) => el('span', { style: 'width:8px;height:8px;border-radius:4px;transition:width .2s', onclick: () => go(i) }));
-  const btn = el('button', { class: 'pri', style: 'flex:1' });
+  const btn = el('button', { class: 'pri', style: 'flex:1;min-height:52px' });
   const go = i => track.scrollTo({ left: Math.max(0, Math.min(n - 1, i)) * track.clientWidth, behavior: 'smooth' });
   const show = i => {
     if (i === cur) return; cur = i;
@@ -1213,7 +1506,7 @@ function tutoDeck(o) {
     if (last && o.onLast) o.onLast();
   };
   track.addEventListener('scroll', () => show(Math.round(track.scrollLeft / Math.max(1, track.clientWidth))), { passive: true });
-  const scr = el('div', { id: 'tutoScr', class: 'ed', style: 'top:0;bottom:0;overflow:hidden;padding:calc(env(safe-area-inset-top) + 10px) 18px calc(env(safe-area-inset-bottom) + 16px);background:rgba(0,0,0,.9);display:flex;flex-direction:column;gap:14px' },
+  const scr = el('div', { id: 'tutoScr', class: 'ed', style: 'top:0;bottom:0;overflow:hidden;padding:calc(env(safe-area-inset-top) + 10px) 18px calc(env(safe-area-inset-bottom) + 16px);background:rgba(0,0,0,.92);display:flex;flex-direction:column;gap:14px' },
     el('div', { class: 'row' }, el('button', { onclick: close }, o.back), count),
     track,
     el('div', { style: 'display:flex;gap:6px;justify-content:center;align-items:center;min-height:16px' }, dots),
@@ -1223,10 +1516,8 @@ function tutoDeck(o) {
   track.scrollLeft = st * track.clientWidth; show(st);
 }
 
-function openTutorial(page = 0, intro = false) { // intro : seulement les nouveautés, au lancement du niveau 41 (on revient ensuite au jeu)
-  const last = intro || (typeof levelOpen === 'function' && levelOpen(40)) ? TUTO.length : TUTO_NEW; // les nouveautés apparaissent une fois le niveau 41 débloqué
-  const first = intro ? TUTO_NEW : 0;
-  tutoDeck({ pages: TUTO.slice(first, last), start: page - first, img: T => `tuto-${T.img}.jpg`, head: intro ? 'Nouveautés' : '',
-    back: intro ? '‹ Jouer' : '‹ Accueil', onClose: () => { screen = intro ? 'game' : 'home'; },
+function openTutorial(page = 0, intro = false) { // intro : les nouveautés, au lancement du niveau 41 (on revient ensuite au jeu)
+  tutoDeck({ pages: intro ? TUTO_NEW : TUTO, start: page, img: T => `tuto-${T.img}.jpg`, head: intro ? 'Nouveautés' : '',
+    back: intro ? '‹ Jouer' : '‹ Accueil', onClose: () => { screen = intro ? 'game' : 'home'; }, endTxt: intro ? 'Jouer' : undefined,
     onLast: intro ? null : () => tutoMark('orbite-tuto-lu') }); // lu jusqu'au bout
 }
