@@ -663,11 +663,11 @@ function infPaint(i) {
 // particules hors de la vue effacées, plafond de 2 500, rochers projetés partis loin supprimés (sans ça, une explosion pouvait
 // laisser des dizaines de milliers de grains à calculer et faire tomber l'image)
 let infEndN = 0;
-// plafonds des particules : 2500 pour la matière, 10000 à part pour les débris d'anneaux (les plus anciennes partent)
-const INF_RING_CAP = 25000; // poussière d'anneau en infini (un grand anneau entier en donne environ 20 000)
+// plafonds des particules : 1500 pour la matière (débris), 8500 à part pour la poussière d'anneaux
+const INF_RING_CAP = 8500, INF_DEBRIS_CAP = 1500; // poussière d'anneau en infini (2 grains par case : un grand anneau entier en donne environ 7 000) ; débris
 function infCap() {
   let n = 0, r = 0; for (const q of particles) if (!q.dead) { if (q.ring) r++; else n++; }
-  for (let k = 0; k < particles.length && n > 2500; k++) { const q = particles[k]; if (q.dead || q.ring) continue; q.life = 0; q.dead = true; n--; }
+  for (let k = 0; k < particles.length && n > INF_DEBRIS_CAP; k++) { const q = particles[k]; if (q.dead || q.ring) continue; q.life = 0; q.dead = true; n--; }
   if (r <= INF_RING_CAP) return;
   // trop de poussière d'anneau : on retire d'abord celle hors de la vue, puis celle déjà posée, et seulement en dernier la plus ancienne
   // (avant, la plus ancienne partait d'abord : une partie de l'anneau qui se défaisait sous nos yeux s'effaçait d'un coup)

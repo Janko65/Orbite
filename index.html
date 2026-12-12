@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 373; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 374; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -727,7 +727,7 @@ const RING_SEG = 320, RING_DR = 0.08; // anneau = dessin en cases (rangées × s
 // débris d'anneaux (niveaux et infini) : chaque case détruite devient RING_PX minuscules rochers, qui ne disparaissent jamais
 // (sauf avalés par une étoile) ; ils ne sont pas éclaircis par le réglage « Particules », et passent avant les autres au plafond
 const RING_PX = 6, RING_PX_SZ = 0.6, RING_DUST_MAX = 60000; // (grains un peu plus fins qu'au début)
-const ringPx = () => RING_PX;
+const ringPx = () => infMode ? 2 : RING_PX; // (Infinite : trois fois moins de grains, pour la fluidité)
 function ringCells(p) {
   const f = ringForm(p), rows = [];
   for (const [k, al, a, b] of f.bands) for (let r = a; r < b - 1e-6; r += RING_DR) rows.push({ k, al, a: r, b: Math.min(b, r + RING_DR) });
@@ -5807,7 +5807,7 @@ function frame(now) {
     if (holes.length && holes.some(h => (q.x - h.x) ** 2 + (q.y - h.y) ** 2 < h.r * h.r * 1.1)) { q.life = 0; q.dead = true; continue; }
     for (const ip of ipush) { const dx = q.x - ip.x, dy = q.y - ip.y, d2 = dx * dx + dy * dy; if (d2 < ip.R * ip.R) { const d = Math.sqrt(d2) || 1, f = ip.f * (1 - d / ip.R) * (0.6 + 0.8 * Math.random()); q.vx += dx / d * f; q.vy += dy / d * f; q.sl = undefined; q.rt = 0; } } // choc tout proche : soufflé (et son repos recommence)
     if (q.sl !== undefined) { // grain endormi sur un astre : il le suit ; tout est recalculé une image sur 8 (cratère creusé dessous, astre qui bouge autrement…)
-      if (q.ring && (q.rt = (q.rt || 0) + fdt) > 2.5) { q.life = q.max = 1.5; q.sl = undefined; } // poussière d'anneau posée depuis 2,5 s : elle s'efface en 1,5 s (moins de grains au fil du temps)
+      if (q.ring && (q.rt = (q.rt || 0) + fdt) > (infMode ? 1.5 : 2.5)) { q.life = q.max = infMode ? 1 : 1.5; q.sl = undefined; } // poussière d'anneau posée depuis 2,5 s (1,5 s en Infinite) : elle s'efface en 1,5 s (1 s) — moins de grains au fil du temps
       const b = B && B[q.sl];
       if (b && !b.gone && ((grainF + (q.sid ?? (q.sid = Math.random() * 8 | 0))) & 7)) { q.vx = b.vx; q.vy = b.vy; q.x += b.vx * fdt; q.y += b.vy * fdt; if (q.magma !== undefined && q.magma < 1) { q.magma = Math.min(1, q.magma + fdt / 7); q.rgb = magmaRGB(q.magma); } continue; }
       q.sl = undefined;
@@ -5859,7 +5859,7 @@ function frame(now) {
       }
       if (q.ae) { const S = B[q.tide]; if (!S || S.gone || hyp(q.x - S.x, q.y - S.y) < S.r) q.life = 0; q.x += q.vx * fdt; q.y += q.vy * fdt; continue; } // pixel du halo : il ne touche rien, il finit dans l'étoile
       if (bigBlobs.length) for (const g of bigBlobs) { const dx = g.x - q.x, dy = g.y - q.y, d2 = Math.max(dx * dx + dy * dy, g.r * g.r), f = g.m / (d2 * Math.sqrt(d2)) * fdt; q.vx += f * dx; q.vy += f * dy; } // mini gravité des grosses bulles
-      const rk = q.slide ? beltRockAt(q.x, q.y) : null; // les débris rebondissent et glissent aussi sur les cailloux des ceintures
+      const rk = q.slide && !(infMode && q.ring) ? beltRockAt(q.x, q.y) : null; // les débris rebondissent et glissent aussi sur les cailloux des ceintures (pas la poussière d'anneau en Infinite : moins de calculs)
       for (const b of rk ? [rk] : hitList) {
         if (q.free !== undefined && b.i === q.free) continue;
         const dx = q.x - b.x, dy = q.y - b.y, d2 = dx * dx + dy * dy, rm = b._rm ?? b.r;
