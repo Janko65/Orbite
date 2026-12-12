@@ -290,7 +290,7 @@ const infRed = () => infMode && (infOver || !!infRage);
 function infRageStart() {
   infOver = false; gamma = 0; gammaUsed = false; infShieldC = 0;
   const zl = (infZoneB[infZone - 1] ?? INF_H) - (infZoneB[infZone] ?? 0);
-  infRage = { t: 0, hit: new Set(), t0: performance.now(), d: 0, len: zl > 0 && zl < 1e6 ? zl : INF_ZONE }; infMood('😤');
+  infRage = { t: 0, hit: new Set(), t0: performance.now(), d: 0, len: zl > 0 && zl < 1e6 ? zl : INF_ZONE }; infMood('👹');
   flashes.push({ x: ship.x, y: ship.y, r: 140, t0: performance.now(), rgb: '255,70,50', dur: 700, ring: true });
 }
 // ===== Recyclage : réservoir de gaz vide → le bouton Gamma devient une flamme bleue entourée du logo recyclage (clignotant) ;
@@ -304,7 +304,7 @@ function infRecycle() {
   if (!infRecycleOk()) return;
   const gam = gamma >= 0.999;
   if (gam) infOver = false; else { infShield--; if (!infShield) infShieldBelt = null; }
-  infRecAnim = { t: 0, g0: gamma, f0: fuel, gam }; infMood('😮‍💨');
+  infRecAnim = { t: 0, g0: gamma, f0: fuel, gam }; infMood('🤓');
   flashes.push({ x: ship.x, y: ship.y, r: 70, t0: performance.now(), rgb: '135,206,250', dur: 500 });
 }
 function infRecTick() { // à chaque pas, après la recharge Gamma : impose les valeurs de l'animation
@@ -386,7 +386,7 @@ function infCrash(r) {
   if (infStarFrags.has(r.p)) return true; // il finit de traverser les bulles de l'étoile
   const i = r.p ?? -1;
   if (!infShield || i < 0 || !L.planets[i] || L.planets[i].star) { if (i >= 0 && L.planets[i]) infWarpHit(i, 0, true); return false; }
-  infMood('😵'); infWarpHit(i); infShield--; infShieldBelt = null; infGraceT = now + 700; infBrake(100);
+  infMood('🤕'); infWarpHit(i); infShield--; infShieldBelt = null; infGraceT = now + 700; infBrake(100);
   infDestroy(i, true);
   return true;
 }
@@ -707,7 +707,7 @@ function infAfterTick() {
   // autant de temps qu'il en faut pour remplir la jauge ; jusqu'à INF_SHIELD_MAX boucliers l'un sur l'autre
   if (launched && !gammaUsed && !infRage && gamma >= 0.999 && (infShield < INF_SHIELD_MAX || !infOver)) {
     const dk = decayK();
-    if (dk && !infChargeDone) { infShieldC += DT / 3 * dk * infChargeK(); if (infShieldC >= 1) { infShieldC = 0; infChargeDone = true; if (infShield < INF_SHIELD_MAX) { infShield++; infShieldT = performance.now(); infMood('😌'); } else { infOver = true; infOverT = performance.now(); } } } // au-delà du troisième : Gamma rouge
+    if (dk && !infChargeDone) { infShieldC += DT / 3 * dk * infChargeK(); if (infShieldC >= 1) { infShieldC = 0; infChargeDone = true; if (infShield < INF_SHIELD_MAX) { infShield++; infShieldT = performance.now(); infMood('🥹'); } else { infOver = true; infOverT = performance.now(); } } } // au-delà du troisième : Gamma rouge
   }
   // moitiés d'étoile traversées : la collision revient une fois sorti de chacune
   for (const n of infStarFrags) { const b = B[n]; if (!b || b.gone || hyp(ship.x - b.x, ship.y - b.y) > b.r + HULL_R + 20) infStarFrags.delete(n); }
@@ -728,7 +728,7 @@ function infAfterTick() {
   if (ship.y < infTopY) { infScore += (infTopY - ship.y) * infMult(); infTopY = ship.y; }
   const z = infZoneB[infZone] !== undefined && infTopY < infZoneB[infZone] ? infZone + 1 : infZone; // passé le haut de la zone en cours
   if (infRage && infRage.d >= infRage.len) infRageEnd(); // surpuissance : finie au bout de la longueur de la zone où elle a commencé
-  if (z > infZone) { infMood('🥳'); infZone = z; L.name = `Zone ${z}`; nameT = performance.now(); fuel = L.fuel; infFuelT = performance.now(); infNewSky(); } // zone passée : le plein de gaz, et un autre fond
+  if (z > infZone) { infMood('😏'); infZone = z; L.name = `Zone ${z}`; nameT = performance.now(); fuel = L.fuel; infFuelT = performance.now(); infNewSky(); } // zone passée : le plein de gaz, et un autre fond
   // la suite du monde, prête bien avant d'arriver
   let added = false;
   while (infZoneB[infGenZ] > infTopY - 5000) { infGen(L, infGenZ++); added = true; }
@@ -928,11 +928,11 @@ function infHud() {
     ctx.fillText(t1, 14, hy, maxW - 40);
     const w0 = Math.min(maxW - 40, ctx.measureText(t1).width);
     ctx.fillStyle = m > 1 ? '#ffd60a' : 'rgba(255,255,255,0.5)'; ctx.fillText(` ×${m}`, 14 + w0, hy);
-  } else { // défi : où en est le fantôme (au-dessus ↑ ou en dessous ↓ ; ☠️ quand il s'est écrasé)
+  } else { // défi : où en est le fantôme (au-dessus ↑ ou en dessous ↓ ; 💀 quand il s'est écrasé)
     const gd = infGhostDist(), dd = infDist() - gd, fin = infGhostDone(), q = infGhostAt(), up = q && q.y < ship.y;
     const t0 = `Zone ${infZone} · `; ctx.fillText(t0, 14, hy); const w0 = ctx.measureText(t0).width;
     ctx.fillStyle = 'rgba(190,225,255,0.95)';
-    ctx.fillText(`Fantôme ${fin ? '☠️' : up ? '↑' : '↓'} ${infFmt(gd)} m · ${dd >= 0 ? '+' : '−'}${infFmt(Math.abs(dd))} m`, 14 + w0, hy, maxW - w0);
+    ctx.fillText(`Fantôme ${fin ? '💀' : up ? '↑' : '↓'} ${infFmt(gd)} m · ${dd >= 0 ? '+' : '−'}${infFmt(Math.abs(dd))} m`, 14 + w0, hy, maxW - w0);
   }
   ctx.restore();
   if (infDefi) infGhostHud();
@@ -972,7 +972,7 @@ function infEndPanel(by) {
   rows.forEach((r, k) => {
     const y = py + th + hh + rh * k + rh / 2;
     if (k === 0) { ctx.fillStyle = 'rgba(255,255,255,0.06)'; ctx.beginPath(); ctx.roundRect(px + 6, y - rh / 2 + 2, pw - 12, rh - 4, 8); ctx.fill(); }
-    ctx.fillStyle = r.c; ctx.textAlign = 'left'; ctx.font = `700 14px ${FONT}`; ctx.fillText(r.n + (r.skull ? ' ☠️' : ''), cx[0], y);
+    ctx.fillStyle = r.c; ctx.textAlign = 'left'; ctx.font = `700 14px ${FONT}`; ctx.fillText(r.n + (r.skull ? ' 💀' : ''), cx[0], y);
     ctx.font = `600 14px ${FONT}`; ctx.textAlign = 'center';
     ctx.fillText(r.z ? String(r.z) : '—', cx[1], y);
     ctx.fillText(`${infFmt(r.d)} m${r.rd ? ' ★' : ''}`, cx[2], y);
@@ -1012,7 +1012,7 @@ function infPause() {
     if (m > 1) parts.push(el('div', { style: 'text-align:center;font-size:12px;font-weight:700;color:#ffd60a;margin-top:-6px' }, `Multiplicateur ×${m}`));
     if (infDefi) { const gd = infGhostDist(), dd = infDist() - gd, ok = dd >= 0;
       parts.push(el('div', { style: `display:flex;align-items:center;justify-content:space-between;gap:8px;background:rgba(135,206,250,.08);border:1px solid rgba(135,206,250,.3);border-radius:12px;padding:9px 12px;font-size:13px` },
-        el('span', { style: 'color:#87cefa;font-weight:700' }, `Fantôme ${infGhostDone() ? '☠️' : ''}`), el('span', { style: 'color:rgba(255,255,255,.8)' }, `${infFmt(gd)} m`),
+        el('span', { style: 'color:#87cefa;font-weight:700' }, `Fantôme ${infGhostDone() ? '💀' : ''}`), el('span', { style: 'color:rgba(255,255,255,.8)' }, `${infFmt(gd)} m`),
         el('span', { style: `font-weight:800;color:${ok ? '#30d158' : '#ff6b5a'}` }, `${ok ? '+' : '−'}${infFmt(Math.abs(dd))} m`))); }
     const resume = el('button', { class: 'pri', style: `min-height:52px;font-size:17px;font-weight:800;background:${col};border-color:${col};color:#000;border-radius:16px`, onclick: close }, '▶  Reprendre');
     const sub = st => `flex:1;min-height:44px;font-size:14px;border-radius:14px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.18)${st || ''}`;
@@ -1039,14 +1039,14 @@ function infGhostTick() {
   const n = Math.floor((wt - g.t0) / GH_DT + 1e-6);
   const fc = infRage ? 20 : infBoosting() ? 10 : Math.round(Math.min(1, infFlameK) * 9); // flamme : 0-9 poussée, 10 Gamma, 20 surpuissance
   while (g.s.length <= n && g.s.length < GH_MAX) g.s.push([Math.round(ship.x), Math.round(ship.y), Math.round(ship.ang * 100) / 100, fc]);
-  const v = Math.hypot(ship.vx, ship.vy), lv = v >= 900 ? 2 : v >= 500 ? 1 : 0; // vitesse : 😎 puis 🤠 (de nouveau seulement après avoir ralenti)
-  if (lv > (g.vl || 0)) infMood(lv === 2 ? '🤠' : '😎');
-  g.vl = v < 400 ? 0 : v < 750 ? Math.min(Math.max(lv, g.vl || 0), 1) : Math.max(lv, g.vl || 0);
+  const v = Math.hypot(ship.vx, ship.vy), lv = v >= 1200 ? 2 : v >= 900 ? 1 : 0; // vitesse : 🥴 puis 😈 (de nouveau seulement après avoir ralenti)
+  if (lv > (g.vl || 0)) infMood(lv === 2 ? '😈' : '🥴');
+  g.vl = v < 800 ? 0 : v < 1100 ? Math.min(Math.max(lv, g.vl || 0), 1) : Math.max(lv, g.vl || 0);
 }
 // humeurs du pilote : chaque émotion de la partie (frôlement, vitesse, surpuissance, choc…) est notée au moment où elle arrive ;
 // le fantôme du défi les revit au même moment, en émoticône à côté de son vaisseau (ou de sa flèche quand il est hors de la vue)
 const GH_FLAME_PAL = [[1, '80,150,255', 0.55], [0.72, '135,206,250', 0.75], [0.42, '225,245,255', 0.95]]; // flamme du fantôme : bleutée
-const GH_MOODS = ['😬', '😱', '🥵', '🫣', '😎', '🤠', '😤', '🤯', '😵', '🫨', '🥳', '😮‍💨', '😌', '😳']; // (ordre figé : les codes de défi gardent ces numéros)
+const GH_MOODS = ['😬', '😱', '🥵', '🫣', '🥴', '😈', '👹', '🤯', '🤕', '🫨', '😏', '🤓', '🥹', '😳']; // (ordre figé : les codes de défi gardent ces numéros)
 function infMood(m) {
   const g = infGhost; if (!g || g.t0 === null || ship.dead || state !== 'play') return;
   const c = GH_MOODS.indexOf(m), i = g.s.length; if (c < 0) return;
@@ -1075,7 +1075,7 @@ function infGhostDist() { // hauteur atteinte par le fantôme à ce moment de so
 }
 // défi, à l'écran : une barre de course collée au bord gauche (en bas : le départ ; en haut : la plus grande hauteur des deux) ; juste à sa
 // droite, la moitié droite de chaque vaisseau (le nôtre, et celui du fantôme en bleuté), posée sur la barre. Fantôme hors de la vue : une
-// flèche (et ☠️ s'il vient de s'écraser) au bord haut ou bas de l'écran ; à l'écran : ☠️ à sa place quand il vient de s'écraser
+// flèche (et 💀 s'il vient de s'écraser) au bord haut ou bas de l'écran ; à l'écran : 💀 à sa place quand il vient de s'écraser
 let infGhostTopOn = false, infEndTop = 0; // (haut du tableau de fin : après notre mort, les repères du bas se posent au-dessus)
 function infGhostHud() {
   const q = infGhostAt(); infGhostTopOn = false; if (!q || (state !== 'play' && state !== 'lost')) return; // (après notre mort, il continue)
@@ -1088,24 +1088,24 @@ function infGhostHud() {
     ctx.save(); ctx.beginPath(); ctx.rect(side < 0 ? cx - 30 : cx, y - 30, 30, 60); ctx.clip(); ctx.globalAlpha = alpha;
     drawShip(kind, cx, y, -Math.PI / 2, 1.5, 0, false); ctx.restore();
   };
-  if (dead) { ctx.font = `14px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('☠️', cx + side * 8, yOf(gh)); }
+  if (dead) { ctx.font = `14px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('💀', cx + side * 8, yOf(gh)); }
   else half(infDefi.k || shipKind, yOf(gh), side, 0.55);
   if (!ship.dead) half(shipKind, yOf(me), side, 1); // (les deux : moitié droite, sur la barre)
   // repère du fantôme : hors de la vue, au bord haut (sous la ligne du score) ou en bas, juste au-dessus des commandes — une flèche,
-  // ou ☠️ à sa place s'il vient de s'écraser, avec la distance ; à l'écran : ☠️ à sa place, là où il s'est écrasé (5 s)
+  // ou 💀 à sa place s'il vient de s'écraser, avec la distance ; à l'écran : 💀 à sa place, là où il s'est écrasé (5 s)
   const endB = state === 'lost' && infEndTop > 0, sx = ox + q.x * scale, sy = oy + q.y * scale, topE = safeTop + 58, bLim = endB ? infEndTop - 16 : Math.min(bandTop - 8, ctrl.y - 104), shY = oy + ship.y * scale, botE = endB ? bLim : Math.max(Math.min(shY + 34, bLim), Math.min(bLim, Math.max(shY + 24, (shY + bLim) / 2))); /* en bas : entre le vaisseau et les commandes (au-dessus du bouton pause) */
   const out = sy < topE || sy > (endB ? infEndTop - 6 : bandTop - 14), upA = sy < topE; // (sous le haut des commandes : on ne le voit plus, il compte comme hors de la vue)
   const ex = Math.max(36, Math.min(W - 36, sx)), ey = upA ? topE : botE, pul = 0.7 + 0.3 * Math.sin(now / 150);
   infGhostTopOn = out && upA && (!dead || q.end < 5); // (les messages du haut se décalent pour ne pas le cacher)
   if (out && (!dead || q.end < 5)) {
     ctx.fillStyle = `rgba(135,206,250,${pul})`;
-    if (dead) { ctx.font = `20px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('☠️', ex, ey); }
+    if (dead) { ctx.font = `20px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('💀', ex, ey); }
     else { ctx.beginPath(); if (upA) { ctx.moveTo(ex, ey - 9); ctx.lineTo(ex - 8, ey + 3); ctx.lineTo(ex + 8, ey + 3); } else { ctx.moveTo(ex, ey + 9); ctx.lineTo(ex - 8, ey - 3); ctx.lineTo(ex + 8, ey - 3); } ctx.closePath(); ctx.fill(); }
     ctx.font = `600 11px ${FONT}`; const dTxt = `${infFmt(Math.round(Math.abs(q.y - ship.y)))} m`;
     if (upA) { ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText(dTxt, ex, ey + (dead ? 12 : 6)); }
     else { const right = ex < W - 80; ctx.textAlign = right ? 'left' : 'right'; ctx.textBaseline = 'middle'; ctx.fillText(dTxt, ex + (right ? 1 : -1) * (dead ? 14 : 12), ey); } // en bas : la distance à côté
   } else if (!out && dead && q.end < 5) {
-    ctx.globalAlpha = Math.min(1, 5 - q.end); ctx.font = `${Math.round(20 + 8 * Math.min(1, q.end * 3))}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('☠️', sx, sy); ctx.globalAlpha = 1;
+    ctx.globalAlpha = Math.min(1, 5 - q.end); ctx.font = `${Math.round(20 + 8 * Math.min(1, q.end * 3))}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('💀', sx, sy); ctx.globalAlpha = 1;
   }
   const md = out ? infGhostMood(q) : null; // son émotion du moment : seulement à côté de sa flèche, en haut ou en bas de l'écran (hors de la vue)
   if (md) {
