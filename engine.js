@@ -151,6 +151,7 @@ function gravity(B, x, y) {
 // les astres entre eux gardent leur gravité normale
 var SHIP_GK = 1, SHIP_GK_SKIP = -1, SHIP_GK_STAR = 0, SHIP_GK_BODY = null; // SHIP_GK_BODY : les astres du niveau, chacun avec sa densité pour le vaisseau (sg) // SHIP_GK_STAR (mode infini) : densité des étoiles pour le vaisseau (0 = leur masse normale)
 function shipGravity(B, x, y) {
+  if (typeof infRage !== 'undefined' && infRage && infMode) return [0, 0]; // « Vers l'infini », surpuissance : aucune gravité
   if (SHIP_GK === 1) return gravity(B, x, y);
   let ax = 0, ay = 0;
   for (const b of B) {

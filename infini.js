@@ -57,7 +57,7 @@ function infStart(defi = null) {
   const seed0 = defi ? defi.seed : 1 + Math.floor(Math.random() * 2e9); infSeedBase = seed0;
   let Lx;
   for (let tries = 0; tries < 30; tries++) { // la planète de départ doit voir une étoile (lumière du décor)
-    infSeed = (seed0 + tries * 7919) | 0; infLens = {}; infCross = []; infBhLast = 1;
+    infSeed = (seed0 + tries * 7919) | 0; infLens = {}; infCross = []; infBhLast = -1;
     Lx = { name: 'Vers l’infini', h: INF_H, simH: 4000, planets: [infHomePlanet()],
       start: { p: 0, a: -Math.PI / 2 }, steps: [], fuel: INF_FUEL, time: 1e6, belts: [], sky: 'hasard' };
     infSys = [{ x: WORLD_W / 2, y: INF_H - 300, ext: 140 }]; infGenZ = 0; infZoneB = [INF_H];
@@ -1161,7 +1161,7 @@ async function infDefiPack() {
   const e = []; let pe = 0; for (const [i, c] of infGhost.e || []) { e.push(i - pe, c); pe = i; } // humeurs : écart d'échantillons, émotion
   const z = {}; for (let k = 2; k < infGenZ; k++) if (infLens[k]) z[k] = infLens[k];
   // graine de départ (celui qui reçoit refait les mêmes essais de planète éclairée), planète de départ, vaisseau, résultat, zones, fantôme
-  const data = { v: 2, e, bh: 1, seed: infSeedBase, sp: { type: sp.type, skin: sp.skin, pal: sp.pal, seed: sp.seed }, k: infGhost.k, d: infDist(), sc: Math.round(infScore), zn: infZone, cfg: { db: infDebit, inv: infInvert ? 1 : 0 }, z, g };
+  const data = { v: 2, e, bh: 2, seed: infSeedBase, sp: { type: sp.type, skin: sp.skin, pal: sp.pal, seed: sp.seed }, k: infGhost.k, d: infDist(), sc: Math.round(infScore), zn: infZone, cfg: { db: infDebit, inv: infInvert ? 1 : 0 }, z, g };
   const raw = new TextEncoder().encode(JSON.stringify(data));
   let pay = null; // Z + données compressées (ou J + données brutes), en base64, puis en glyphes extraterrestres signés comme la sauvegarde
   if (typeof CompressionStream === 'function') { try { pay = 'Z' + b64s(await streamBytes(raw, new CompressionStream('deflate-raw'))); } catch (e) {} }
@@ -1271,18 +1271,19 @@ function infTutorial(page = 0) {
 // est déjà formé. Sa lentille (là où le fond se déforme) est un piège : on y est englué et tiré vers lui, de plus en plus fort, en se
 // désagrégeant, jusqu'à y tomber si on ne s'en extirpe pas (le gaz à fond, et souvent Gamma). S'en sortir donne la 4ᵉ dimension :
 // à la prochaine mort, le temps remonte de 5 s, une seule fois.
-let infCross = [], infBhLast = 1, infTrap = null, infTime4D = false, infHist = [], infHistT = 0, infRewind = null, infBadgeT = -1e9;
+let infCross = [], infBhLast = -1, infTrap = null, infTime4D = false, infHist = [], infHistT = 0, infRewind = null, infBadgeT = -1e9;
 const INF_LENS = 6.5, INF_REWIND = 5;
-const INF_STAR_MOVE = 0.4, INF_CROSS = 0.25, INF_BH_PRE = 0.04, INF_BH_EVERY = 5; // …et au moins un trou noir (ou croisement) toutes les 5 zones // par étoile : se déplace ; par zone : croisement devant le pilote ; trou noir déjà formé
-function infStarMotion(Lx, z, p0) {
-  if (z < 2 || (infDefi && !infDefi.bh)) return;
+const INF_STAR_MOVE = 0.4, INF_CROSS = 0.35, INF_BH_PRE = 0.1, INF_BH_EVERY = 3; // …et au moins un trou noir (ou croisement) toutes les 3 zones // par étoile : se déplace ; par zone : croisement devant le pilote ; trou noir déjà formé
+function infStarMotion(Lx, z, p0) { // (z = 1 : la zone 2 affichée, la première après celle du départ)
+  if (z < 1 || (infDefi && infDefi.bh !== 2)) return;
   const rnd = mulberry32((infSeed * 53 + z * 15485863 + 4421) | 0), P = Lx.planets;
   const free = []; for (let i = p0; i < P.length; i++) if (P[i].star && !P[i].orbit) free.push(i);
   if (!free.length) return;
   const force = z - infBhLast >= INF_BH_EVERY, rPre = rnd(), rPick = rnd(), rCross = rnd(); // 4 zones sans rien : la 5ᵉ en aura un
   // trou noir déjà formé
   let pre = -1;
-  const doPre = () => { pre = free[Math.floor(rPick * free.length)]; P[pre].bhPre = true; delete P[pre].drift; };
+  const mid = free.filter(i => P[i].x > 200 && P[i].x < WORLD_W - 200), pool = mid.length ? mid : free; // (plutôt vers le milieu : sur le chemin)
+  const doPre = () => { pre = pool[Math.floor(rPick * pool.length)]; P[pre].bhPre = true; delete P[pre].drift; };
   if (rPre < INF_BH_PRE) doPre();
   // croisement devant le pilote : les deux étoiles libres les plus proches l'une de l'autre (pas trop loin)
   let pair = null;
@@ -1328,7 +1329,7 @@ function infBhTick() {
     while (infHist.length > INF_REWIND / 0.1 + 1) infHist.shift();
   }
   // lentille d'un trou noir : la glu
-  if (!D || !D.bh || !B) { infTrap = null; return; }
+  if (!D || !D.bh || !B || infRage) { infTrap = null; return; } // (en surpuissance, rien ne le retient)
   let H = null, best = 1e9;
   for (const b of B) if (b && b.bh && !b.gone) { const d = hyp(ship.x - b.x, ship.y - b.y); if (d < b.r * INF_LENS && d < best) { best = d; H = b; } }
   if (!H) {
