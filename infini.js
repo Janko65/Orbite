@@ -648,7 +648,7 @@ function infSplitStarSimple(i) { // (secours, si la coupe en deux n'a pas pu se 
     const n = L.planets.push(np) - 1; D.st[n] = { x: np.x, y: np.y, vx: S.vx + nx * v * sg, vy: S.vy + ny * v * sg, t: wt };
     textures[n] = paintBody(np, np.r * scale * dpr, lvl * 97 + n * 13 + 7);
   }
-  D.gone[i] = true; delete D.st[i]; textures[i] = null;
+  D.gone[i] = true; delete D.st[i]; freeCv(textures[i]); textures[i] = null;
   const now = performance.now(), cols = ['255,250,220', '255,220,140', '255,170,70', '255,120,40'];
   for (let k = 0; k < 420; k++) { // gerbe de magma incandescent
     const a = Math.random() * Math.PI * 2, rr = Math.sqrt(Math.random()) * S.r, sp = 40 + Math.random() * 220;
@@ -764,7 +764,7 @@ function infAfterTick() {
   infCap(); // plafond : les plus anciennes partent
   B.forEach((b, i) => {
     if (b.gone) return;
-    if (D && (b.y - infExt(b) - (b.star ? b.r * 4 : 0) > yGone || b.x < -3000 || b.x > WORLD_W + 3000)) { D.gone[i] = true; /* (une étoile : son halo compte) */ delete D.st[i]; textures[i] = null; nightTex[i] = null; globeMaps[i] = null; return; }
+    if (D && (b.y - infExt(b) - (b.star ? b.r * 4 : 0) > yGone || b.x < -3000 || b.x > WORLD_W + 3000)) { D.gone[i] = true; /* (une étoile : son halo compte) */ delete D.st[i]; freeCv(textures[i]); freeCv(nightTex[i]); if (globeMaps[i]) freeCv(globeMaps[i].c); textures[i] = null; nightTex[i] = null; globeMaps[i] = null; return; }
     if (!textures[i] && infNear(i)) infPaint(i);
   });
 }

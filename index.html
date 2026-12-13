@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 393; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 394; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -33,6 +33,9 @@ const mulberry32 = a => () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imu
 const SPEED_BAR_MAX = 200; // vitesse affichée en barre pleine (m/s)
 const FONT = 'system-ui,-apple-system,sans-serif';
 
+// mémoire : une image de dessin qui ne sert plus est réduite à rien tout de suite (Safari récupère sa mémoire sans attendre ;
+// au-delà de sa limite, il refuserait d'en créer de nouvelles). À n'appeler que sur une image que plus rien n'utilise.
+function freeCv(c) { if (c && c.width) { try { c.width = 0; c.height = 0; } catch (e) {} } }
 const cv = document.getElementById('c'); let ctx = cv.getContext('2d'); // ctx est prêté au dessin du vaisseau dans la fenêtre du centre de gravité
 const safeEl = document.getElementById('safe');
 
@@ -323,14 +326,21 @@ function randPal(sk) { // une palette [fond, clair, sombre, accent] au hasard, d
   return [hslHex(h, s, l), hslHex(h + R(-8, 8), s, l + 0.14), hslHex(h + R(-12, 12), s, l - 0.18), acc];
 }
 const skinOf = p => p.skin || (p.type === 'perso' && SKINS[p.style] ? p.style : null);
-let skyCv = null, skyLight = null, skySeed = 1, skyRand = 'voie';
+let skyCv = null, skyLight = null, skySeed = 1, skyRand = 'voie', skyAll = [];
+function skyFree() { // les fonds qui ne servent plus : ni affiché, ni en fondu, ni gardé pour la 4ᵉ dimension
+  const live = new Set([skyCv]);
+  if (typeof infSkyPrev !== 'undefined' && infSkyPrev) live.add(infSkyPrev);
+  if (typeof infHist !== 'undefined') for (const h of infHist) if (h.g && h.g.sky) live.add(h.g.sky.cv);
+  skyAll = skyAll.filter(c => { if (live.has(c)) return true; freeCv(c); return false; });
+}
 const skyKey = () => { const k = (curLook && curLook.sky) || (L && L.sky); return k === 'hasard' ? skyRand : k; };
 function newSky() { skySeed = (Math.random() * 1e9) | 0; const ks = Object.keys(SKY); skyRand = ks[Math.floor(Math.random() * ks.length)]; buildSky(); }
 function buildSky() {
   const T = L && !homeBg ? SKY[skyKey()] : null;
   if (!T) { skyCv = null; skyLight = null; return; }
   const w = Math.max(1, Math.round(W * dpr)), h = Math.max(1, Math.round(H * dpr)), c = document.createElement('canvas'); c.width = w; c.height = h;
-  const g = c.getContext('2d'), rnd = rng(skySeed), R = (a, b) => a + rnd() * (b - a), U = Math.min(w, h), D = Math.max(w, h), pick = a => a[Math.floor(rnd() * a.length)];
+  const g = c.getContext('2d'); if (!g) return; // mémoire graphique saturée : on garde le fond actuel plutôt qu'une erreur
+  const rnd = rng(skySeed), R = (a, b) => a + rnd() * (b - a), U = Math.min(w, h), D = Math.max(w, h), pick = a => a[Math.floor(rnd() * a.length)];
   const soft = (x, y, r, col, a) => { if (r < 1) return; const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, hexA(col, a)); gr.addColorStop(1, hexA(col, 0)); g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2); };
   const bg = g.createLinearGradient(0, 0, w * 0.4, h); bg.addColorStop(0, T.bg[0]); bg.addColorStop(1, T.bg[1]); g.fillStyle = bg; g.fillRect(0, 0, w, h);
   // cœur lumineux de la nébuleuse : vers un bord, jamais en plein centre (le jeu reste lisible)
@@ -394,7 +404,7 @@ function buildSky() {
     g.globalCompositeOperation = 'lighter'; g.strokeStyle = hexA(T.neb[1], 0.12); g.lineWidth = U * 0.02; g.beginPath(); g.arc(gx, gy, GR * 1.01, Math.atan2(uy, ux) - 1.2, Math.atan2(uy, ux) + 1.2); g.stroke(); g.globalCompositeOperation = 'source-over';
   }
   const vg = g.createRadialGradient(w / 2, h / 2, U * 0.3, w / 2, h / 2, D * 0.75); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.45)'); g.fillStyle = vg; g.fillRect(0, 0, w, h); // vignette
-  skyCv = c;
+  skyCv = c; skyAll.push(c); skyFree();
   const dl = Math.hypot(cx - w / 2, cy - h / 2) || 1; skyLight = { dx: (cx - w / 2) / dl, dy: (cy - h / 2) / dl, c: T.light, k: T.lk };
 }
 const texSeed = i => (L && L.planets[i] && L.planets[i].seed) || lvl * 97 + i * 13 + 7; // graine du dessin d'un astre (fixée : la planète de l'accueil, reprise au départ de « Vers l'infini »)
@@ -661,13 +671,15 @@ function wrapMap(p, R, seed) {
   const sk = skinOf(p), banded = sk ? sk === 'geante' : ['venus', 'jupiter', 'saturne', 'uranus', 'neptune'].includes(p.type) || (p.type === 'perso' && p.style === 'gaz'); // en bandes : le même dessin des deux côtés, les bandes se raccordent
   const A = paintBody(p, R, seed, true), Bt = banded ? A : paintBody(p, R, seed + 7919, true), S = A.width, ov = Math.round(S * 0.25), P = 2 * S - 2 * ov;
   const fade = t => { // le dessin, son bord gauche passant du transparent à l'opaque
-    const c = document.createElement('canvas'); c.width = S; c.height = S; const g = c.getContext('2d'); g.drawImage(t, 0, 0);
+    const c = document.createElement('canvas'); c.width = S; c.height = S; const g = c.getContext('2d'); if (!g) return t; g.drawImage(t, 0, 0); // (mémoire saturée : le dessin tel quel)
     const lg = g.createLinearGradient(0, 0, S, 0); lg.addColorStop(0, 'rgba(0,0,0,0)'); lg.addColorStop(ov / S, 'rgba(0,0,0,1)'); lg.addColorStop(1, 'rgba(0,0,0,1)');
     g.globalCompositeOperation = 'destination-in'; g.fillStyle = lg; g.fillRect(0, 0, S, S); return c; // (destination-in efface hors du rectangle : il couvre tout)
   };
   const m = document.createElement('canvas'); m.width = P; m.height = S; const g = m.getContext('2d');
+  if (!g) { freeCv(m); if (Bt !== A) freeCv(Bt); return A; } // (mémoire saturée : une carte plus simple plutôt qu'une erreur)
   g.drawImage(Bt, -(S - ov), 0); // la fin du second dessin, pour le raccord qui referme le tour
-  g.drawImage(fade(A), 0, 0); g.drawImage(fade(Bt), S - ov, 0);
+  const fa = fade(A), fb = fade(Bt); g.drawImage(fa, 0, 0); g.drawImage(fb, S - ov, 0);
+  freeCv(fa); freeCv(fb); freeCv(A); if (Bt !== A) freeCv(Bt); // (dessins de travail)
   return m;
 }
 // rotation sur elle-même : carte du relief (sans ombrage, raccord en miroir) déroulée en colonnes sur la sphère
@@ -675,6 +687,7 @@ let globeMaps = [];
 function drawGlobe(p, i, x, y, ang) {
   let mp = globeMaps[i];
   if (!mp || mp.r !== p.r) {
+    if (mp) freeCv(mp.c);
     const c = wrapMap(p, p.r * scale * dpr, texSeed(i));
     mp = globeMaps[i] = { c, S: c.height, r: p.r };
   }
@@ -690,6 +703,7 @@ function drawGlobe(p, i, x, y, ang) {
   ctx.fillStyle = sh; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
 }
 function buildTextures() {
+  for (const c of textures) freeCv(c); for (const c of nightTex) freeCv(c); for (const m of globeMaps) if (m) freeCv(m.c); // (les anciens dessins : tous remplacés)
   globeMaps = []; texQCur = {};
   textures = L.planets.map((p0, i) => { if (infMode && !infNear(i)) return null; const p = p0.star ? liveStarP(i) : visP(i); return paintBody(p, p.r * scale * dpr, texSeed(i)); });
   nightTex = L.planets.map((p0, i) => { if (infMode && !infNear(i)) return null; const p = visP(i), sk = !p.star && skinOf(p); return sk === 'cite' || sk === 'cendre' ? paintBody(p, p.r * scale * dpr, texSeed(i), false, true) : null; }); // lumières de la face de nuit
@@ -935,8 +949,8 @@ function drawBody(Bs, b) { // rotation dans le plan : le profil abîmé tourne p
   if (D && D.bh && D.bh[b.i]) { profOff = 0; drawBlackHole(b); return; }
   if (D && D.gr && D.gr[b.i] > 1) { // étoile qui a grossi : sa texture est repeinte dans sa nouvelle couleur (par paliers)
     const q = Math.round(liveTemp(b.i) * 40);
-    if (texQCur[b.i] !== q) { texQCur[b.i] = q; const p = liveStarP(b.i); textures[b.i] = paintBody(p, p.r * scale * dpr, lvl * 97 + b.i * 13 + 7); bodyRGB[b.i] = undefined; }
-  } else if (texQCur[b.i] !== undefined) { delete texQCur[b.i]; const p = liveStarP(b.i); textures[b.i] = paintBody(p, p.r * scale * dpr, texSeed(b.i)); bodyRGB[b.i] = undefined; } // (le temps est revenu avant : sa couleur d'avant)
+    if (texQCur[b.i] !== q) { texQCur[b.i] = q; const p = liveStarP(b.i); freeCv(textures[b.i]); textures[b.i] = paintBody(p, p.r * scale * dpr, lvl * 97 + b.i * 13 + 7); bodyRGB[b.i] = undefined; }
+  } else if (texQCur[b.i] !== undefined) { delete texQCur[b.i]; const p = liveStarP(b.i); freeCv(textures[b.i]); textures[b.i] = paintBody(p, p.r * scale * dpr, texSeed(b.i)); bodyRGB[b.i] = undefined; } // (le temps est revenu avant : sa couleur d'avant)
   const sk = (D && D.sk && D.sk[b.i] || 1) * (D && D.gr && D.gr[b.i] || 1), cond = D && D.cond && D.cond[b.i];
   if (sk !== 1) { // étoile qui rapetisse (déchirée, ou qui se condense avant l'effondrement ; elle tremble juste avant), ou qui a grossi en avalant
     const j = cond ? cond * cond * 2.5 / scale : 0, jx = (Math.random() - 0.5) * j, jy = (Math.random() - 0.5) * j;
@@ -4786,7 +4800,7 @@ function startHomeBg() {
   if (curved) {
     S.x = curved.cx; S.y = curved.cy; S.r = 70;
     S.g = +(curved.acc * curved.Ds * curved.Ds / (K * STAR_DENSITY * S.r ** 3)).toFixed(3); // gravité voulue au point de rencontre
-    invalidate(L); textures = []; buildTextures();
+    invalidate(L); buildTextures();
     for (const q of curved.st) { const s2 = freeBody(q.k); s2.x = q.x; s2.y = q.y; s2.vx = q.vx; s2.vy = q.vy; s2.t = wt; }
   } else [1, 2].forEach((k, j) => {
     const ang = dirs[j], dist = vel[j] * tm, dx = Math.cos(ang), dy = Math.sin(ang), st = freeBody(k);
