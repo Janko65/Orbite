@@ -1345,7 +1345,7 @@ function infBhTick() {
   const dx = H.x - ship.x, dy = H.y - ship.y, d = Math.max(1, hyp(dx, dy)), ux = dx / d, uy = dy / d;
   // sa vraie gravité est remplacée par la glu : une traction qui grandit, et un freinage qui retient tout mouvement
   const [gx, gy] = shipGravity([H], ship.x, ship.y);
-  const vr = hyp(ship.vx - H.vx, ship.vy - H.vy), pull = 7 + 15 * T.t, c = 1.8 * Math.min(1, (180 / Math.max(1, vr)) ** 2); // la glu retient ce qui va lentement ; lancé vite, on la traverse (pas un mur)
+  const pull = 7 + 15 * T.t, c = 1.8;
   ship.vx += (-gx + ux * pull) * DT; ship.vy += (-gy + uy * pull) * DT;
   const k = Math.max(0, 1 - c * DT), rvx = ship.vx - H.vx, rvy = ship.vy - H.vy;
   ship.vx = H.vx + rvx * k; ship.vy = H.vy + rvy * k;
