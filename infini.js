@@ -57,7 +57,7 @@ function infStart(defi = null) {
   const seed0 = defi ? defi.seed : 1 + Math.floor(Math.random() * 2e9); infSeedBase = seed0;
   let Lx;
   for (let tries = 0; tries < 30; tries++) { // la planète de départ doit voir une étoile (lumière du décor)
-    infSeed = (seed0 + tries * 7919) | 0; infLens = {};
+    infSeed = (seed0 + tries * 7919) | 0; infLens = {}; infCross = []; infBhLast = 1;
     Lx = { name: 'Vers l’infini', h: INF_H, simH: 4000, planets: [infHomePlanet()],
       start: { p: 0, a: -Math.PI / 2 }, steps: [], fuel: INF_FUEL, time: 1e6, belts: [], sky: 'hasard' };
     infSys = [{ x: WORLD_W / 2, y: INF_H - 300, ext: 140 }]; infGenZ = 0; infZoneB = [INF_H];
@@ -74,6 +74,7 @@ function infStart(defi = null) {
   infDust = []; infDustAng = {}; infSkyPrev = null; infSkyT = -1e9; infSkyK = skyLight ? skyLight.k : 0;
   infSide = { l: { t0: null, cd: -1e9 }, r: { t0: null, cd: -1e9 } }; infRecAnim = null; infRockAcc = {}; infScore = 0; infShieldBelt = null; infOver = false; infRage = null; infShield = 0; infShieldC = 0; infShieldT = -1e9; infGraceT = -1e9; infStarGraceT = -1e9; infStarFrags = new Set(); infRecD = infRecS = false;
   infGhost = { t0: null, s: [], e: [], k: shipKind, vl: 0 }; infGhostOwnT0 = null;
+  infTrap = null; infTime4D = false; infHist = []; infHistT = 0; infRewind = null; infBadgeT = -1e9; infPortal = null;
   infGraze = new Map(); infNoGraze = new Set(); infGrazeT = -1e9; infTrail = []; infAspire = -1; infChargeDone = false; infWarp = null; infFlameK = 0; infThNow = null;
   screen = 'game';
 }
@@ -185,6 +186,7 @@ function infGenZone(Lx, z) {
   const yBot = y0 - (z ? INF_GAP : 900), yTop = y0 - len + INF_GAP;
   const nSys = Math.round(Math.min(16, 7 + Math.round(z * 0.8)) * len / INF_ZONE), nStar = Math.max(1, Math.round((1 + (rndChance(0.25 + 0.5 * d) ? 1 : 0)) * len / INF_ZONE)), gap = 140 - 50 * d; // même densité (astres et étoiles), quelle que soit la longueur
   infSys = infSys.filter(s => s.y - s.ext < yBot + 2000);
+  const p0 = P.length;
   for (let k = 0; k < nSys; k++) {
     const sys = k < nStar ? infStarSys(z, d) : infPlanetSys(z, d), e = sys.ext, sr = sys.star ? sys.bodies[0].r : 0;
     if (yBot - yTop < 2 * e) continue;
@@ -200,6 +202,7 @@ function infGenZone(Lx, z) {
       break;
     }
   }
+  infStarMotion(Lx, z, p0);
 }
 const infSize = () => Math.round(rndR(INF_R[0], INF_R[1]));
 function infRings(p) { // anneaux : forme, couleur, orientation et ovale au hasard
@@ -274,6 +277,7 @@ function infStarSys(z, d) {
 // mise en mouvement des astres qui dérivent (une fois le niveau chargé : leur état vit dans L._dyn)
 function infDrift() {
   L.planets.forEach((p, i) => { if (!p.drift) return; const st = freeBody(i); st.vx = p.drift.vx; st.vy = p.drift.vy; delete p.drift; });
+  L.planets.forEach((p, i) => { if (!p.bhPre) return; delete p.bhPre; const D = dynBody(i); (D.sk = D.sk || {})[i] = 0.38; D.rmax[i] = p.r * 0.38; invalidate(L); collapseBH(i, snapshot(L, wt)[i], 1); invalidate(L); }); // trou noir déjà formé
 }
 
 // ===== Gamma, bouclier, chocs =====
@@ -355,6 +359,9 @@ const infBoosting = () => infMode && state === 'play' && gammaUsed && gamma > 0 
 // choc (crash rendu par la physique) : true = le vaisseau continue (bouclier, ou juste après l'avoir utilisé)
 function infCrash(r) {
   const now = performance.now();
+  if (r.crash === 'aspire' && L._dyn && L._dyn.bh && L._dyn.bh[r.p]) { // trou noir : dans sa lentille, c'est la glu qui décide (infBhTick) ; seul son cœur tue d'un coup
+    const S = snapshot(L, wt)[r.p]; return !!S && hyp(ship.x - S.x, ship.y - S.y) > S.r + HULL_R;
+  }
   if (infRage) return infRageCrash(r);
   if (r.crash === 'star' || r.crash === 'aspire') { // trois boucliers : l'étoile éclate en deux, les trois boucliers partent d'un coup
     if (now < infStarGraceT || infStarFrags.has(r.p)) return true;
@@ -733,6 +740,7 @@ function infAfterTick() {
   if (infChargeDone && !decayK()) infChargeDone = false; // sorti de la zone : prochain passage, prochain gain
   if (infAspire >= 0) { const b = B[infAspire]; if (!b || b.gone || hyp(ship.x - b.x, ship.y - b.y) > Math.max(b.r, b.za || 0) + HULL_R + 30) infAspire = -1; }
   infGrazeTick();
+  infBhTick();
   // score : la hauteur gagnée, multipliée par la vitesse
   if (ship.y < infTopY) { infScore += (infTopY - ship.y) * infMult(); infTopY = ship.y; }
   const z = infZoneB[infZone] !== undefined && infTopY < infZoneB[infZone] ? infZone + 1 : infZone; // passé le haut de la zone en cours
@@ -927,6 +935,7 @@ function infDrawWorld(u) { // flamme de la propulsion Gamma et bouclier en V, da
   }
 }
 function infHud() {
+  infBhHud(); infRewindDraw();
   const now = performance.now(), t = now - infFuelT;
   // distance, score et multiplicateur, sous le titre
   // une seule ligne, en haut à gauche : zone · distance · score ×multiplicateur (en défi : zone · où en est le fantôme)
@@ -1152,7 +1161,7 @@ async function infDefiPack() {
   const e = []; let pe = 0; for (const [i, c] of infGhost.e || []) { e.push(i - pe, c); pe = i; } // humeurs : écart d'échantillons, émotion
   const z = {}; for (let k = 2; k < infGenZ; k++) if (infLens[k]) z[k] = infLens[k];
   // graine de départ (celui qui reçoit refait les mêmes essais de planète éclairée), planète de départ, vaisseau, résultat, zones, fantôme
-  const data = { v: 2, e, seed: infSeedBase, sp: { type: sp.type, skin: sp.skin, pal: sp.pal, seed: sp.seed }, k: infGhost.k, d: infDist(), sc: Math.round(infScore), zn: infZone, cfg: { db: infDebit, inv: infInvert ? 1 : 0 }, z, g };
+  const data = { v: 2, e, bh: 1, seed: infSeedBase, sp: { type: sp.type, skin: sp.skin, pal: sp.pal, seed: sp.seed }, k: infGhost.k, d: infDist(), sc: Math.round(infScore), zn: infZone, cfg: { db: infDebit, inv: infInvert ? 1 : 0 }, z, g };
   const raw = new TextEncoder().encode(JSON.stringify(data));
   let pay = null; // Z + données compressées (ou J + données brutes), en base64, puis en glyphes extraterrestres signés comme la sauvegarde
   if (typeof CompressionStream === 'function') { try { pay = 'Z' + b64s(await streamBytes(raw, new CompressionStream('deflate-raw'))); } catch (e) {} }
@@ -1252,4 +1261,253 @@ function infTutorial(page = 0) {
   const mc = modeColors().inf;
   tutoDeck({ pages: INF_TUTO, start: page, img: T => `tuto-f${T.img}.jpg`, col: mc.col, border: `rgba(${mc.rgb},.45)`, head: 'Vers l’infini',
     back: '‹ Accueil', onClose: () => { screen = 'home'; }, onLast: () => tutoMark('orbite-tutoinf-lu'), onEnd: () => infStart() }); // lu jusqu'au bout
+}
+
+// ===== Trous noirs =====
+// À partir de la zone 2 (tirage à part, sans toucher au hasard du reste du monde ; en défi, seulement si le défi a été lancé avec
+// cette version) : les étoiles générées (avec leurs zones, leur recharge du Gamma…) peuvent se déplacer en ligne droite ; deux qui se
+// croisent tournent l'une autour de l'autre, fusionnent et s'effondrent en trou noir (mécanique déjà présente). Parfois, deux étoiles
+// de la zone sont lancées l'une vers l'autre quand le vaisseau approche, pour se croiser devant lui ou tout près ; parfois le trou noir
+// est déjà formé. Sa lentille (là où le fond se déforme) est un piège : on y est englué et tiré vers lui, de plus en plus fort, en se
+// désagrégeant, jusqu'à y tomber si on ne s'en extirpe pas (le gaz à fond, et souvent Gamma). S'en sortir donne la 4ᵉ dimension :
+// à la prochaine mort, le temps remonte de 5 s, une seule fois.
+let infCross = [], infBhLast = 1, infTrap = null, infTime4D = false, infHist = [], infHistT = 0, infRewind = null, infBadgeT = -1e9;
+const INF_LENS = 6.5, INF_REWIND = 5;
+const INF_STAR_MOVE = 0.4, INF_CROSS = 0.25, INF_BH_PRE = 0.04, INF_BH_EVERY = 5; // …et au moins un trou noir (ou croisement) toutes les 5 zones // par étoile : se déplace ; par zone : croisement devant le pilote ; trou noir déjà formé
+function infStarMotion(Lx, z, p0) {
+  if (z < 2 || (infDefi && !infDefi.bh)) return;
+  const rnd = mulberry32((infSeed * 53 + z * 15485863 + 4421) | 0), P = Lx.planets;
+  const free = []; for (let i = p0; i < P.length; i++) if (P[i].star && !P[i].orbit) free.push(i);
+  if (!free.length) return;
+  const force = z - infBhLast >= INF_BH_EVERY, rPre = rnd(), rPick = rnd(), rCross = rnd(); // 4 zones sans rien : la 5ᵉ en aura un
+  // trou noir déjà formé
+  let pre = -1;
+  const doPre = () => { pre = free[Math.floor(rPick * free.length)]; P[pre].bhPre = true; delete P[pre].drift; };
+  if (rPre < INF_BH_PRE) doPre();
+  // croisement devant le pilote : les deux étoiles libres les plus proches l'une de l'autre (pas trop loin)
+  let pair = null;
+  if (rCross < INF_CROSS || (force && pre < 0)) {
+    let best = 4000; // avec une étoile de cette zone, ou de la précédente
+    const used = new Set(infCross.flatMap(c => [c.a, c.b]));
+    for (const i of free) for (let j = 0; j < P.length; j++) if (j !== i && i !== pre && j !== pre && P[j].star && !P[j].orbit && !P[j].bhPre && !used.has(j) && !used.has(i)) {
+      const d = hyp(P[i].x - P[j].x, P[i].y - P[j].y); if (d < best) { best = d; pair = [i, j]; } }
+    if (pair) { for (const k of pair) delete P[k].drift; infCross.push({ a: pair[0], b: pair[1], f: 0.45 + 0.55 * rnd(), on: false }); }
+  }
+  if (force && pre < 0 && !pair) doPre(); // pas de paire possible : le trou noir est déjà là
+  if (pre >= 0 || pair) infBhLast = z;
+  // les autres : un déplacement en ligne droite, au hasard
+  for (const i of free) {
+    if (i === pre || (pair && pair.includes(i))) continue;
+    if (P[i].drift || rnd() >= INF_STAR_MOVE) continue;
+    const a = rnd() * Math.PI * 2, v = 6 + 16 * rnd();
+    P[i].drift = { vx: Math.cos(a) * v, vy: Math.sin(a) * v };
+    const sy = infSys.find(q => hyp(q.x - P[i].x, q.y - P[i].y) < 1); if (sy) sy.drift = true;
+  }
+}
+function infBhTick() {
+  const D = L._dyn;
+  // croisement : quand le vaisseau approche, les deux étoiles sont lancées l'une vers l'autre pour se rencontrer devant lui (ou tout près)
+  for (const c of infCross) {
+    if (c.on || !launched || !B || !B[c.a] || !B[c.b] || B[c.a].gone || B[c.b].gone || B[c.a].bh || B[c.b].bh) continue;
+    const A = B[c.a], Bb = B[c.b], my = (A.y + Bb.y) / 2, ahead = ship.y - my;
+    if (ahead > 12000 || ahead < 300) continue;
+    const dx = Bb.x - A.x, dy = Bb.y - A.y, d = hyp(dx, dy) || 1, gap = Math.max(0, d - (A.r + Bb.r) * 1.5), ux = dx / d, uy = dy / d;
+    const t = ahead / Math.max(150, -ship.vy) * c.f; // le temps que le vaisseau arrive (un peu avant, ou pile)
+    if (gap / 2 / t < 90 && ahead > 1500) continue; // pas encore : elles partent quand leur vitesse suffit (90 m/s au plus) pour se croiser à temps
+    c.on = true;
+    const v = Math.min(220, Math.max(10, gap / 2 / Math.max(1, t)));
+    const sa = freeBody(c.a), sb = freeBody(c.b); sa.vx = ux * v; sa.vy = uy * v; sb.vx = -ux * v; sb.vy = -uy * v;
+  }
+  // mémoire des dernières secondes (seulement quand on a la 4ᵉ dimension) : de quoi remonter le temps
+  if (infTime4D && (infHistT += DT) >= 0.1 - 1e-6) { // une image toutes les 0,1 s (le monde entier toutes les 0,2 s)
+    infHistT = 0;
+    const lastH = infHist[infHist.length - 1], full = !lastH || !lastH.full;
+    let dyn = lastH ? lastH.dyn : null, rh = lastH ? lastH.rh : null, bg = lastH ? lastH.bg : null;
+    if (full) { try { dyn = D ? structuredClone(D) : null; rh = structuredClone(ringHoles); bg = structuredClone(beltGone); } catch (e) {} }
+    infHist.push({ bc: beltClk, g: infRwGame(), full, np: L.planets.length, sc: infRwSnap(), rh, bg, wt, ship: { x: ship.x, y: ship.y, vx: ship.vx, vy: ship.vy, ang: ship.ang }, fuel, gamma, gammaUsed, sh: infShield, shc: infShieldC, over: infOver, el: elapsed, dyn, cross: infCross.map(c => c.on), gs: infGhost ? infGhost.s.length : 0, ge: infGhost ? infGhost.e.length : 0 });
+    while (infHist.length > INF_REWIND / 0.1 + 1) infHist.shift();
+  }
+  // lentille d'un trou noir : la glu
+  if (!D || !D.bh || !B) { infTrap = null; return; }
+  let H = null, best = 1e9;
+  for (const b of B) if (b && b.bh && !b.gone) { const d = hyp(ship.x - b.x, ship.y - b.y); if (d < b.r * INF_LENS && d < best) { best = d; H = b; } }
+  if (!H) {
+    if (infTrap) { // sorti de la lentille !
+      const esc = infTrap.t > 0.15; infTrap = null;
+      if (esc && !infTime4D) { infTime4D = true; infHist = []; infHistT = 0; infBadgeT = performance.now(); infMood('🤯');
+        flashes.push({ x: ship.x, y: ship.y, r: 160, t0: performance.now(), rgb: '205,225,255', dur: 900, ring: true }); }
+    }
+    return;
+  }
+  if (!infTrap || infTrap.i !== H.i) infTrap = { i: H.i, t: 0 };
+  const T = infTrap; T.t += DT;
+  const dx = H.x - ship.x, dy = H.y - ship.y, d = Math.max(1, hyp(dx, dy)), ux = dx / d, uy = dy / d;
+  // sa vraie gravité est remplacée par la glu : une traction qui grandit, et un freinage qui retient tout mouvement
+  const [gx, gy] = shipGravity([H], ship.x, ship.y);
+  const pull = 7 + 15 * T.t, c = 1.8;
+  ship.vx += (-gx + ux * pull) * DT; ship.vy += (-gy + uy * pull) * DT;
+  const k = Math.max(0, 1 - c * DT), rvx = ship.vx - H.vx, rvy = ship.vy - H.vy;
+  ship.vx = H.vx + rvx * k; ship.vy = H.vy + rvy * k;
+  // il se désagrège tout doucement : des éclats du vaisseau filent vers le trou noir
+  const e = Math.min(1, T.t / 6), n = Math.floor((6 + 60 * e) * DT + Math.random());
+  for (let q = 0; q < n; q++) { const a = Math.random() * Math.PI * 2, r = HULL_R * Math.random();
+    particles.push({ x: ship.x + Math.cos(a) * r, y: ship.y + Math.sin(a) * r, vx: ship.vx + ux * (30 + 60 * Math.random()) - uy * (20 + 40 * Math.random()), vy: ship.vy + uy * (30 + 60 * Math.random()) + ux * (20 + 40 * Math.random()), life: 0.8 + Math.random() * 0.8, max: 1.6, rgb: Math.random() < 0.5 ? '200,215,255' : '150,190,255', sz: 0.7 }); }
+  banner('Piégé par le trou noir !', 'stab');
+}
+// mort avec la 4ᵉ dimension (une fois) : la mort a bien lieu (1 s, le monde continue), puis le temps remonte, lentement, plus vite,
+// puis de nouveau lentement : les débris se rassemblent, l'épave redevient vaisseau, et on recule jusqu'à 5 s avant la mort.
+const INF_RW_WAIT = 1.8, INF_RW_DUR = 9; // (mort au ralenti, puis le retour, encore plus lent)
+const infRwSlow = () => Math.max(0.03, Math.pow(Math.max(0, 1 - infRewind.t / INF_RW_WAIT), 1.6)); // le temps ralentit jusqu'à presque s'arrêter
+function infRewindArm() { // appelé par lose() : vrai si le temps va remonter (pas de fin de partie)
+  if (!infTime4D || infRewind || infHist.length < 4 || state !== 'play') return false;
+  infTime4D = false; infTrap = null;
+  infRewind = { ph: 'death', t: 0, frames: [], dynT: -1, dyn: null };
+  return true;
+}
+function infRwGrab(R) { // une image de la mort : de quoi la rejouer à l'envers
+  if (R.dynT < 0 || R.t - R.dynT >= 0.1) { R.dynT = R.t; try { R.dyn = L._dyn ? structuredClone(L._dyn) : null; } catch (e) {} }
+  let suck = null; try { suck = ship.suck ? structuredClone(ship.suck) : null; } catch (e) {}
+  let rh = null, bg = null; try { rh = structuredClone(ringHoles); bg = structuredClone(beltGone); } catch (e) {}
+  if (R.t - (R.grabT ?? -1) < 1 / 40) return; R.grabT = R.t; // (40 images par seconde au plus)
+  R.frames.push({ bc: beltClk, np: L.planets.length, rh, bg, wt, dyn: R.dyn, sc: infRwSnap(), ship: { x: ship.x, y: ship.y, ang: ship.ang, dead: ship.dead }, suck });
+}
+// toute la scène autour : particules (gaz, poussières, matière arrachée par un trou noir ou une étoile…), épaves, gerbes,
+// cailloux arrachés, gouttes de magma, grains autour des étoiles — chacun sa place, sa vitesse et sa vie, pour tout rejouer à l'envers
+const INF_RW_F = { p: ['x', 'y', 'vx', 'vy', 'life', 'sl', 'wait', 'age'], w: ['x', 'y', 'vx', 'vy', 'ang'], s: ['x', 'y', 'vx', 'vy', 'life', 'age'], fr: ['x', 'y', 'vx', 'vy', 'a'], bb: ['x', 'y', 'vx', 'vy', 'heat'], d: ['a', 'rho', 'life'] };
+const infRwArr = () => ({ p: particles, w: wrecks, s: sparks, fr: flyRocks, bb: bigBlobs, d: infDust });
+function infRwSnap() {
+  const A = infRwArr(), o = { tc: tideCount };
+  for (const k in INF_RW_F) { const F = INF_RW_F[k], arr = A[k], n = arr.length, buf = new Float64Array(n * F.length);
+    for (let i = 0; i < n; i++) { const q = arr[i]; for (let j = 0; j < F.length; j++) { const v = q[F[j]]; buf[i * F.length + j] = v === undefined ? NaN : v; } }
+    o[k] = { r: arr.slice(), b: buf }; }
+  return o;
+}
+function infRwApply(o, dt, keepV) { // remet la scène telle qu'elle était (dt : prolongée de dt secondes ; keepV : elle repart)
+  const out = {};
+  for (const k in INF_RW_F) { const F = INF_RW_F[k], S = o[k]; if (!S) continue;
+    for (let i = 0; i < S.r.length; i++) { const q = S.r[i];
+      for (let j = 0; j < F.length; j++) { const v = S.b[i * F.length + j]; if (Number.isNaN(v)) delete q[F[j]]; else q[F[j]] = v; }
+      if (dt && q.vx !== undefined) { q.x += q.vx * dt; q.y += q.vy * dt; }
+      if (!keepV && q.vx !== undefined) { q.vx = 0; q.vy = 0; }
+      q.dead = false;
+    }
+    out[k] = S.r.slice(); }
+  particles = out.p; wrecks = out.w; sparks = out.s; flyRocks = out.fr; bigBlobs = out.bb; infDust = out.d; tideCount = o.tc;
+}
+// le monde d'un instant passé : les morceaux nés après (astre fendu, étoile coupée en deux) n'existaient pas encore
+function infRwDyn(dyn, np) {
+  L._dyn = dyn;
+  if (np !== undefined) for (let i = np; i < L.planets.length; i++) if (L.planets[i].frag) dyn.gone[i] = true;
+  bodyRGB = [];
+}
+function infRwGame() { // l'état de la partie à cet instant (score, distance, zone, frôlements, bulles traversées…)
+  return { sky: { cv: skyCv, l: skyLight, r: skyRand, sd: skySeed, k: infSkyK }, sc: infScore, top: infTopY, z: infZone, n: infN, frags: new Set(infStarFrags), graze: new Map(infGraze), nog: new Set(infNoGraze), ch: infChargeDone, sb: infShieldBelt, rock: { ...infRockAcc } };
+}
+function infRwGameSet(g, full) {
+  if (!g) return;
+  infScore = g.sc; infTopY = g.top; infZone = g.z;
+  if (g.sky && skyCv !== g.sky.cv) { infSkyPrev = skyCv; infSkyK = g.sky.k; skyCv = g.sky.cv; skyLight = g.sky.l; skyRand = g.sky.r; skySeed = g.sky.sd; infSkyT = performance.now(); } // le fond de cette zone-là, en fondu
+  if (!full) return;
+  infN = g.n; infStarFrags = new Set(g.frags); infGraze = new Map(g.graze); infNoGraze = new Set(g.nog); infChargeDone = g.ch; infShieldBelt = g.sb; infRockAcc = { ...g.rock };
+  infTrail = []; infWarp = null; infAspire = -1; infSide = { l: { t0: null, cd: -1e9 }, r: { t0: null, cd: -1e9 } };
+}
+function infRwPaint() { // les astres que l'on retrouve en reculant : leur dessin (effacé quand ils étaient sortis de l'écran par le bas)
+  B.forEach((b, i) => { if (b && !b.gone && !textures[i] && infNear(i)) infPaint(i); });
+}
+function infRwFx() { // lueurs et éclairs du moment : ils n'ont plus de sens après un saut dans le temps
+  flashes = []; shocks = []; contactGlow = {}; touchT = {}; impactPush = [];
+}
+function infRewindStep(fdt) {
+  const R = infRewind; if (!R) return;
+  R.t += fdt; stateT = 0; touches.clear(); // (pas d'écran de fin pendant ce temps)
+  if (R.ph === 'death') { // la mort, et ses conséquences, pendant 1 s
+    infRwGrab(R);
+    if (R.t < INF_RW_WAIT) return;
+    R.ph = 'back'; R.t = 0; infRwFx();
+    const H = infHist.slice().reverse();
+    const w1 = wt; // chaque image à sa place dans le temps (à l'envers) : 1 s de mort, puis les 5 s d'avant
+    const w0 = R.frames.length ? R.frames[0].wt : w1, K = 2.5; // (la mort, étirée : on voit les dégâts se résorber)
+    R.seq = R.frames.slice().reverse().map(f => ({ d: f, tau: (w1 - f.wt) * K })).concat(H.map(h => ({ h, tau: (w1 - w0) * K + (w0 - h.wt) })));
+    for (let q = 1; q < R.seq.length; q++) R.seq[q].tau = Math.max(R.seq[q].tau, R.seq[q - 1].tau + 1e-6);
+    return;
+  }
+  // le temps remonte : lent, rapide, lent
+  const e = Math.min(1, R.t / INF_RW_DUR), u = 0.5 - 0.5 * Math.cos(Math.PI * e), n = R.seq.length, tau = u * R.seq[n - 1].tau;
+  let i = 0; while (i < n - 2 && R.seq[i + 1].tau <= tau) i++;
+  const A = R.seq[i], Bq = R.seq[Math.min(n - 1, i + 1)], k = Math.max(0, Math.min(1, (tau - A.tau) / Math.max(1e-6, Bq.tau - A.tau)));
+  if (A.d) {
+    const F = A.d;
+    infRwApply(F.sc, 0, false);
+    wt = F.wt; beltClk = F.bc; if (F.dyn) infRwDyn(F.dyn, F.np); if (F.rh) ringHoles = F.rh; if (F.bg) beltGone = F.bg;
+    Object.assign(ship, F.ship); ship.suck = F.suck; ship.vx = ship.vy = 0;
+  } else {
+    if (!R.clean) { R.clean = true; ship.dead = false; ship.suck = null; ship.landed = null; }
+    const a = A.h, b = Bq.h || a; // (a : la plus récente des deux images, b : la plus ancienne)
+    wt = a.wt + (b.wt - a.wt) * k;
+    const T = a.wt - b.wt, u = T > 0 ? (wt - b.wt) / T : 0, u2 = u * u, u3 = u2 * u, h00 = 2 * u3 - 3 * u2 + 1, h10 = u3 - 2 * u2 + u, h01 = -2 * u3 + 3 * u2, h11 = u3 - u2; // trajet lissé (vitesses comprises)
+    ship.x = h00 * b.ship.x + h10 * T * b.ship.vx + h01 * a.ship.x + h11 * T * a.ship.vx; ship.y = h00 * b.ship.y + h10 * T * b.ship.vy + h01 * a.ship.y + h11 * T * a.ship.vy;
+    ship.ang = b.ship.ang + Math.atan2(Math.sin(a.ship.ang - b.ship.ang), Math.cos(a.ship.ang - b.ship.ang)) * u; ship.vx = ship.vy = 0;
+    infRwGameSet(b.g, false); // le score et la distance redescendent aussi
+    beltClk = a.bc + (b.bc - a.bc) * k; // les ceintures tournent à l'envers
+    if (b.dyn) infRwDyn(b.dyn, b.np); if (b.rh) ringHoles = b.rh; if (b.bg) beltGone = b.bg; // le monde de l'image la plus ancienne, prolongé jusqu'à cet instant (mouvement continu)
+    if (b.sc) infRwApply(b.sc, wt - b.wt, false); // toute la scène, prolongée jusqu'à cet instant
+    fuel = a.fuel; gamma = a.gamma;
+    if (Math.random() < 0.6) particles.push({ x: ship.x + (Math.random() - 0.5) * 20, y: ship.y + (Math.random() - 0.5) * 20, vx: (Math.random() - 0.5) * 30, vy: (Math.random() - 0.5) * 30, life: 0.6, max: 0.6, rgb: '205,225,255', sz: 0.8 });
+  }
+  invalidate(L); B = snapshot(L, wt); infRwPaint();
+  if (e > 0.8 && !infPortal) { const h0 = infHist[0]; infPortal = { x: h0.ship.x, y: h0.ship.y, t0: performance.now() }; } // le portail de sortie s'ouvre
+  if (e < 1) return;
+  // on y est : tout reprend 5 s plus tôt
+  const h = infHist[0]; infRewind = null;
+  wt = h.wt; beltClk = h.bc; Object.assign(ship, h.ship); ship.landed = null; ship.dead = false; ship.suck = null;
+  fuel = h.fuel; gamma = h.gamma; gammaUsed = h.gammaUsed; infShield = h.sh; infShieldC = h.shc; infOver = h.over; elapsed = h.el; infRage = null;
+  try { if (h.dyn) infRwDyn(structuredClone(h.dyn), h.np); if (h.rh) ringHoles = structuredClone(h.rh); if (h.bg) beltGone = structuredClone(h.bg); } catch (err) { if (h.dyn) infRwDyn(h.dyn, h.np); }
+  infRwFx(); infRwGameSet(h.g, true);
+  if (h.cross) infCross.forEach((c, q) => { if (q < h.cross.length) c.on = h.cross[q]; });
+  if (infGhost) { infGhost.s.length = Math.min(infGhost.s.length, h.gs); infGhost.e.length = Math.min(infGhost.e.length, h.ge); }
+  invalidate(L); B = snapshot(L, wt); infRwPaint();
+  if (h.sc) infRwApply(h.sc, 0, true); infHist = []; infTrap = null; // la scène repart telle qu'elle était
+  state = 'play'; stateT = 0; msg = ''; touches.clear();
+  if (!infPortal) infPortal = { x: ship.x, y: ship.y, t0: performance.now() - 700 };
+  infPortal.x = ship.x; infPortal.y = ship.y; infPortal.tr = performance.now(); infPortal.tc = performance.now() + 500; // il en sort, puis le portail se referme
+  banner('Retour 5 s en arrière', 'gamma');
+}
+function infRewindDraw() {} // (pas de titre à l'écran pendant que le temps remonte : la pastille 4D suffit)
+// à la fin du retour, un mini portail trou noir s'ouvre là où le vaisseau va reprendre (vortex) ; il en ressort, puis le portail
+// se referme (sa petite lentille n'agit sur rien)
+let infPortal = null;
+const INF_PORTAL_R = 20;
+function infPortalK() {
+  if (!infPortal) return 0;
+  const now = performance.now(), o = Math.min(1, (now - infPortal.t0) / 700), c = infPortal.tc == null ? 1 : 1 - (now - infPortal.tc) / 1300;
+  if (c <= 0) { infPortal = null; return 0; }
+  const e = o * c; return e * e * (3 - 2 * e);
+}
+function infPortalLens() { const k = infPortalK(); if (!k) return []; return [{ x: ox + infPortal.x * scale, y: oy + infPortal.y * scale, rs: INF_PORTAL_R * k * scale * 1.15, re: INF_PORTAL_R * k * scale * 6.5 }]; }
+function infPortalDraw() { // (coordonnées du monde) : un trou noir comme les autres, en petit, et des ondes de choc
+  const k = infPortalK(); if (!k) return;
+  const x = infPortal.x, y = infPortal.y, r = INF_PORTAL_R * k, now = performance.now();
+  const waves = [infPortal.t0, infPortal.t0 + 380, infPortal.t0 + 760].concat(infPortal.tr ? [infPortal.tr, infPortal.tr + 300] : []);
+  ctx.save();
+  for (const w0 of waves) { // onde de choc : un anneau doux qui s'élargit et s'efface
+    const e = (now - w0) / 1000; if (e < 0 || e > 1.1) continue;
+    const u = e / 1.1, R = INF_PORTAL_R * (1.3 + 9 * (1 - (1 - u) * (1 - u))), th = INF_PORTAL_R * (0.5 + 1.4 * u), al = 0.32 * (1 - u) * (1 - u);
+    const g = ctx.createRadialGradient(x, y, Math.max(0, R - th), x, y, R + th);
+    g.addColorStop(0, 'rgba(220,232,255,0)'); g.addColorStop(0.5, `rgba(220,232,255,${al})`); g.addColorStop(1, 'rgba(220,232,255,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, R + th, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = Math.min(1, k * 1.5);
+  drawBlackHole({ x, y, r: Math.max(0.5, r) });
+  ctx.restore();
+}
+// le badge, sous le mot « Gravité » ; et le voile de la glu quand on est piégé
+function infBhHud() {
+  const now = performance.now();
+  const rw = infRewind && !infTime4D; if (!infTime4D && !rw) return; // (pendant que le temps remonte, la pastille brille)
+  const x = W - 20, y = bandTop + 8, pop = Math.min(1, (now - infBadgeT) / 400), r = 14 * (pop < 1 ? 0.6 + 0.6 * Math.sin(pop * Math.PI / 2) : 1) * (rw ? 1.15 + 0.15 * Math.sin(now / 120) : 1);
+  const gl = ctx.createRadialGradient(x, y, 2, x, y, r * 1.9); gl.addColorStop(0, 'rgba(190,150,255,.55)'); gl.addColorStop(1, 'rgba(190,150,255,0)');
+  ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(x, y, r * 1.9, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#2a1650'; ctx.strokeStyle = '#c9a8ff'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  ctx.strokeStyle = 'rgba(220,200,255,.8)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(x, y, r + 3, -now / (rw ? 90 : -500), -now / (rw ? 90 : -500) + 4); ctx.stroke(); // anneau qui tourne (à l'envers quand le temps remonte)
+  ctx.fillStyle = '#f0e6ff'; ctx.font = `800 ${Math.round(11 * r / 14)}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('4D', x, y + 0.5);
 }
