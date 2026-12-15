@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 412; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 413; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -4479,7 +4479,7 @@ function moveWrecks(fdt) {
   if (!B || !inWorld()) return;
   for (const w of wrecks) {
     const [ax, ay] = gravity(B, w.x, w.y); w.vx += ax * fdt; w.vy += ay * fdt; w.x += w.vx * fdt; w.y += w.vy * fdt; w.ang += w.w * fdt;
-    if (!w.cru && infMode && typeof infCruBoxes === 'function') { const cl = infCruBoxes(); if (cl) infCruWreck(w, cl); } // morceau du vaisseau : il rebondit sur la coque d'un croiseur
+    if (infMode && typeof infCruBoxes === 'function') { const cl = infCruBoxes(); if (cl) infCruWreck(w, cl); } // morceau du vaisseau : il rebondit sur la coque d'un croiseur
     if (w.imm !== undefined && wt < w.imm) continue; // (morceau de croiseur qui vient de casser : le temps de rebondir)
     const c = Math.cos(w.ang), s = Math.sin(w.ang), rk = beltRockAt(w.x, w.y, w.rc);
     let hb = null, hx = 0, hy = 0;
@@ -4495,7 +4495,9 @@ function moveWrecks(fdt) {
     const pts = w.pix.map(([lx, ly, col]) => { const rx = lx * c - ly * s, ry = lx * s + ly * c; return { x: w.x + rx, y: w.y + ry, vx: w.vx - w.w * ry, vy: w.vy + w.w * rx, col }; });
     const star = !!hb.star, body = hb === rk ? rgbOf(rk.c) : bodyColor(hb.i);
     const sr = surfR(hb, nx, ny);
+    const pn0 = particles.length;
     shatter(pts, { x: hb.x, y: hb.y, r: sr, vx: hb.vx, vy: hb.vy }, star, body, w.sz, hb.x + nx * sr, hb.y + ny * sr, nx, ny, w.body ? 0 : Math.round(110 * pts.length / shipPixelsOf(shipKind).length));
+    if (w.cru) for (let k = pn0; k < particles.length; k++) particles[k].cru = true; // pixels de croiseur : effacés s'ils ne bougent plus
     w.dead = true;
   }
   if (typeof infWreckFlush === 'function') infWreckFlush();
@@ -5845,6 +5847,7 @@ function frame(now) {
     if (holes.length && holes.some(h => (q.x - h.x) ** 2 + (q.y - h.y) ** 2 < h.r * h.r * 1.1)) { q.life = 0; q.dead = true; continue; }
     for (const ip of ipush) { const dx = q.x - ip.x, dy = q.y - ip.y, d2 = dx * dx + dy * dy; if (d2 < ip.R * ip.R) { const d = Math.sqrt(d2) || 1, f = ip.f * (1 - d / ip.R) * (0.6 + 0.8 * Math.random()); q.vx += dx / d * f; q.vy += dy / d * f; q.sl = undefined; q.rt = 0; } } // choc tout proche : soufflé (et son repos recommence)
     if (q.sl !== undefined) { // grain endormi sur un astre : il le suit ; tout est recalculé une image sur 8 (cratère creusé dessous, astre qui bouge autrement…)
+      if (q.cru && (q.rt = (q.rt || 0) + fdt) > 1.5) { q.life = q.max = 1; q.sl = undefined; q.cru = false; } // pixel de croiseur posé : il s'efface comme la poussière d'anneau
       if (q.ring && (q.rt = (q.rt || 0) + fdt) > (infMode ? 1.5 : 2.5)) { q.life = q.max = infMode ? 1 : 1.5; q.sl = undefined; } // poussière d'anneau posée depuis 2,5 s (1,5 s en Infinite) : elle s'efface en 1,5 s (1 s) — moins de grains au fil du temps
       const b = B && B[q.sl];
       if (b && !b.gone && ((grainF + (q.sid ?? (q.sid = Math.random() * 8 | 0))) & 7)) { q.vx = b.vx; q.vy = b.vy; q.x += b.vx * fdt; q.y += b.vy * fdt; if (q.magma !== undefined && q.magma < 1) { q.magma = Math.min(1, q.magma + fdt / 7); q.rgb = magmaRGB(q.magma); } continue; }
@@ -5919,6 +5922,7 @@ function frame(now) {
     }
     if (q.grav) { const v2 = q.vx * q.vx + q.vy * q.vy; if (v2 > GRAIN_VMAX * GRAIN_VMAX) { const k = GRAIN_VMAX / Math.sqrt(v2); q.vx *= k; q.vy *= k; } } // garde-fou : jamais de grain lancé à des vitesses absurdes
     if (cruL) infCruParticle(q, fdt, cruL);
+    if (q.cru && q.sl === undefined) { if (q.vx * q.vx + q.vy * q.vy < 36) { if ((q.ct = (q.ct || 0) + fdt) > 1.5) { q.life = q.max = 1; q.cru = false; } } else q.ct = 0; } // pixel de croiseur immobile dans l'espace : il s'efface
     q.x += q.vx * fdt; q.y += q.vy * fdt; q.life -= fdt;
   }
   beltRotFix = null;

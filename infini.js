@@ -1691,6 +1691,13 @@ function infCruTick() {
         cruDent(c); lose('croiseur'); infCruHitBd = null; } // percuté sans bouclier : la coque est marquée par l'impact, il dérive (à très grande vitesse, cassé en deux)
     }
     if (c.dead) continue;
+    // deux croiseurs ne se traversent pas : au contact (ou apparus l'un sur l'autre), tous deux se brisent
+    for (const o of infCru) { if (o === c || o.dead || !o.in || Math.abs(o.x - c.x) > (o.len + c.len) * 0.55 || Math.abs(o.y - c.y) > (o.len + c.len) * 0.55) continue;
+      let px = 0, py = 0, hit = c.pts.some(([lx, ly]) => { [px, py] = cruWorld(c, lx, ly); return cruCellHit(o, px, py); }) || o.pts.some(([lx, ly]) => { [px, py] = cruWorld(o, lx, ly); return cruCellHit(c, px, py); });
+      if (!hit) continue;
+      const [ax, ay] = cruV(c), [bx, by] = cruV(o), rv = hyp(ax - bx, ay - by) + 30;
+      cruBreak(c, px, py, rv, 0, 0, null); cruBreak(o, px, py, rv, 0, 0, null); break; }
+    if (c.dead) continue;
     // laser : au hasard, droit devant ; s'il rencontre une planète ou une lune, il la coupe net
     if (wt > c.lasT) {
       c.lasT = wt + 5 + Math.random() * 9;
@@ -1701,8 +1708,13 @@ function infCruTick() {
           if (!b || b.gone || b.bh) continue;
           const dx = b.x - nose[0], dy = b.y - nose[1], along = dx * hx + dy * hy, off = Math.abs(dx * hy - dy * hx); if (along <= 0 || off >= b.r) continue;
           const t = along - Math.sqrt(b.r * b.r - off * off); if (t > 0 && t < best) { best = t; hit = b; } }
+        let hc = null; // un autre croiseur sur la ligne de tir, avant l'astre : il est coupé net le long du rayon
+        for (const o of infCru) { if (o === c || o.dead || !o.in) continue;
+          const dx = o.x - nose[0], dy = o.y - nose[1], along = dx * hx + dy * hy, off = Math.abs(dx * hy - dy * hx), rr = o.len * 0.55; if (along + rr <= 0 || off >= rr) continue;
+          const st = o.len / o.gw; for (let t = Math.max(0, along - rr); t < Math.min(best, along + rr); t += st) if (cruCellHit(o, nose[0] + hx * t, nose[1] + hy * t)) { best = t; hc = o; break; } }
         infLasers.push({ x0: nose[0], y0: nose[1], x1: nose[0] + hx * best, y1: nose[1] + hy * best, t0: wt, rgb: c.las, cid: c.id, len: best });
-        if (hit && !hit.star && hit.i !== 0) cruLaserCut(hit.i, nose[0] + hx * best, nose[1] + hy * best, hx, hy); // planète ou lune : coupée net (les étoiles, rien)
+        if (hc) cruSlice(hc, nose[0] + hx * best, nose[1] + hy * best, hx, hy);
+        else if (hit && !hit.star && hit.i !== 0) cruLaserCut(hit.i, nose[0] + hx * best, nose[1] + hy * best, hx, hy); // planète ou lune : coupée net (les étoiles, rien)
       }
     }
   }
@@ -1925,8 +1937,10 @@ function cruFrac(S, ix, iy, spd, nx, ny, b) {
   // éclats : l'écrasé (contre l'astre, il y reste ; au plus 140) et le long des fissures
   const step = Math.max(1, Math.ceil(crushed.length / 140)), sp = [];
   crushed.forEach((q, k) => { if (!(k % step)) { const [vx, vy] = vel(q); sp.push({ x: q.x, y: q.y, vx, vy, col: q.col }); } });
+  const pn0 = particles.length;
   if (sp.length) { if (b && !b.gone && b.i !== undefined) shatter(sp, { x: b.x, y: b.y, r: b.r, vx: b.vx || 0, vy: b.vy || 0 }, !!b.star, bodyColor(b.i), sz, ix, iy, nx, ny, 0);
     else for (const q of sp) { const dx = q.x - ix, dy = q.y - iy, d = hyp(dx, dy) || 1, v = 30 + rnd() * 90 * (0.5 + hard); particles.push({ x: q.x, y: q.y, vx: q.vx + dx / d * v, vy: q.vy + dy / d * v, life: 1.2 + rnd() * 2, max: 3.2, rgb: rnd() < 0.3 ? '255,190,110' : q.col, sz }); } }
+  for (let k = pn0; k < particles.length; k++) particles[k].cru = true; // pixels de croiseur : effacés s'ils ne bougent plus
   const cst = Math.max(1, Math.ceil(crack.length / 120)); crack.forEach((q, k) => { if (k % cst) return; const a = rnd() * Math.PI * 2, v = 10 + rnd() * 40; particles.push({ x: q.x, y: q.y, vx: S.vx + Math.cos(a) * v, vy: S.vy + Math.sin(a) * v, life: 0.6 + rnd() * 1.4, max: 2, rgb: rnd() < 0.4 ? '255,200,130' : q.col, sz }); });
   // 3) morceaux d'un seul tenant, avec leur physique (impulsion décroissante avec la distance, partagée selon la masse ; rotation si
   // elle est excentrée ; rebond contre l'astre)
@@ -1974,23 +1988,23 @@ function infWreckHit(w, hb, hx, hy, nx, ny) {
 function infWreckFlush() { if (infWreckAdd.length) { wrecks.push(...infWreckAdd); infWreckAdd = []; } }
 // traversé avec un bouclier : coupé net en deux le long du passage du vaisseau. Un tout petit éclair blanc ; les bords de la coupe en
 // fusion (blanc, jaune, orange, rouge) qui refroidissent ; les deux carcasses s'écartent lentement
-function cruSlice(c) {
+function cruSlice(c, px = ship.x, py = ship.y, dx = ship.vx, dy = ship.vy) { // coupé le long de la droite passant par (px, py), de direction (dx, dy)
   c.dead = true;
-  const S = cruSrc(c), F = S.F, ca = Math.cos(F.ang), sa = Math.sin(F.ang), sv = hyp(ship.vx, ship.vy) || 1, ux = ship.vx / sv, uy = ship.vy / sv, cs = F.cs;
-  const pts = S.cells.map(q => { const lx = (q.i + 0.5) * cs - F.ox, ly = (q.j + 0.5) * F.csy - F.oy, x = c.x + lx * ca - ly * sa, y = c.y + lx * sa + ly * ca; return { ...q, x, y, sd: (x - ship.x) * uy - (y - ship.y) * ux }; });
+  const S = cruSrc(c), F = S.F, ca = Math.cos(F.ang), sa = Math.sin(F.ang), sv = hyp(dx, dy) || 1, ux = dx / sv, uy = dy / sv, cs = F.cs;
+  const pts = S.cells.map(q => { const lx = (q.i + 0.5) * cs - F.ox, ly = (q.j + 0.5) * F.csy - F.oy, x = c.x + lx * ca - ly * sa, y = c.y + lx * sa + ly * ca; return { ...q, x, y, sd: (x - px) * uy - (y - py) * ux }; });
   const sz = Math.max(0.6, cs * scale * 0.5);
   for (const q of pts) if (Math.abs(q.sd) < cs * 0.75) { const a = Math.random() * Math.PI * 2, v = 8 + Math.random() * 40; // la coupe : des gouttes en fusion
     particles.push({ x: q.x, y: q.y, vx: S.vx + Math.cos(a) * v + ux * 25, vy: S.vy + Math.sin(a) * v + uy * 25, life: 0.6 + Math.random() * 1.4, max: 2, rgb: MOLT[Math.floor(Math.random() * 4)], sz }); }
   [1, -1].forEach(sg => {
     const half = pts.filter(q => q.sd * sg >= cs * 0.75); if (half.length < 10) return;
     const w = cruPiece(half, F, c.id, 1), nx = uy * sg, ny = -ux * sg, away = 6 + 10 * 300 / (half.length + 300);
-    w.vx = S.vx + nx * away + ux * 4; w.vy = S.vy + ny * away + uy * 4; w.w = sg * (0.04 + Math.random() * 0.08) * ((w.x - ship.x) * ux + (w.y - ship.y) * uy > 0 ? 1 : -1);
+    w.vx = S.vx + nx * away + ux * 4; w.vy = S.vy + ny * away + uy * 4; w.w = sg * (0.04 + Math.random() * 0.08) * ((w.x - px) * ux + (w.y - py) * uy > 0 ? 1 : -1);
     wrecks.push(w);
     const edge = []; half.forEach((q, k) => { const d = Math.abs(q.sd); if (d < cs * 3.5) edge.push([k, d / (cs * 3.5), q.col]); });
     for (const [k, f] of edge) w.pix[k][2] = MOLT[Math.min(4, Math.floor(f * 4))];
     infMelt.push({ w, edge, t0: wt, dur: 4 });
   });
-  flashes.push({ x: ship.x, y: ship.y, r: 22, t0: performance.now(), rgb: '255,255,255', dur: 220 }); // un tout petit éclair blanc
+  flashes.push({ x: px, y: py, r: 22, t0: performance.now(), rgb: '255,255,255', dur: 220 }); // un tout petit éclair blanc
   if (!c.gas) cruGas(c, pts);
 }
 function cruMeltTick() { // les bords en fusion refroidissent : du blanc au rouge sombre, puis la couleur de la coque
