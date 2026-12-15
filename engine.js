@@ -120,7 +120,7 @@ function snapshot(L, t) {
   if (D) return withBelts(L.planets.map((p, i) => {
     if (D.gone[i]) return { i, x: 1e7, y: 1e7, vx: 0, vy: 0, r: 0, m: 0, star: !!p.star, gone: true };
     const [x, y, vx, vy] = bodyPos(L, i, t);
-    const r = D.rmax[i] ?? p.r; return { i, x, y, vx, vy, r, m: D.m[i] ?? bodyMass(p), star: !!p.star, bh: !!(D.bh && D.bh[i]), h: p.star ? undefined : D.h[i], w: p.star ? 0 : (p.spin || 0) + ((D.w && D.w[i]) || 0), za: p.star ? zoneOf(L, i, 'az') * r : 0 };
+    const r = D.rmax[i] ?? p.r; return { i, x, y, vx, vy, r, m: D.m[i] ?? bodyMass(p), star: !!p.star, bh: !!(D.bh && D.bh[i]), h: p.star ? undefined : D.h[i], w: p.star ? 0 : (p.spin || 0) + ((D.w && D.w[i]) || 0), za: p.star ? (D.merge && D.merge.s === i && D.merge.za !== undefined ? D.merge.za : zoneOf(L, i, 'az') * r) : 0 }; // (fusion d'étoiles en « Vers l'infini » : zone d'aspiration figée)
   }));
   if (!hasMoons(L)) {
     if (!L._B) L._B = withBelts(L.planets.map((p, i) => ({ i, x: p.x, y: p.y, vx: 0, vy: 0, r: p.r, m: bodyMass(p), star: !!p.star, w: p.star ? 0 : p.spin || 0, za: p.star ? zoneOf(L, i, 'az') * p.r : 0 })));

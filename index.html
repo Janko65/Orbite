@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 413; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 414; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -4064,6 +4064,7 @@ function binaryStep(dt) {
     D.m[heavy.i] = M; delete D.bhAt?.[heavy.i];
     const st = D.st[heavy.i]; st.x = st.x + st.vx * (wt - st.t); st.y = st.y + st.vy * (wt - st.t); st.t = wt; st.vx = (q.cx - st.x) / dt + q.vx; st.vy = (q.cy - st.y) / dt + q.vy; // elle se place au centre de masse
     D.merge = { s: heavy.i, t: 0, vx: q.vx, vy: q.vy, k0: Math.min(1.5, Math.cbrt(1 + q.ma * q.mb / (Math.max(q.ma, q.mb) ** 2))) * (D.sk && D.sk[heavy.i] || 1) };
+    if (infMode) D.merge.za = zoneOf(L, heavy.i, 'az') * (D.rmax[heavy.i] ?? L.planets[heavy.i].r); // « Vers l'infini » : pendant l'explosion, la zone d'aspiration ne s'étend pas (elle reste celle de l'étoile)
     delete D.bin; void ph;
   }
 }

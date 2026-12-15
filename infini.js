@@ -787,13 +787,13 @@ function infDustTick() {
   for (const S of B) {
     if (!S.star || S.gone || S.bh || Math.abs(S.y - ship.y) > 2600) continue;
     const dz = zoneOf(L, S.i, 'dz') * S.r; if (dz <= S.r) continue;
-    const az = Math.max(S.r * 1.05, zoneOf(L, S.i, 'az') * S.r), sg = starSpin(visP(S.i), S.i) < 0 ? -1 : 1;
+    const az = Math.max(S.r * 1.05, S.za || 0), sg = starSpin(visP(S.i), S.i) < 0 ? -1 : 1;
     const a0 = infDustAng[S.i] = (infDustAng[S.i] ?? Math.random() * Math.PI * 2) + sg * 0.06 * DT;
     if (Math.random() < 18 * DT) infDust.push({ s: S.i, a: a0 + (Math.random() < 0.5 ? 0 : Math.PI) + rndR(-0.3, 0.3), rho: rndR(az + (dz - az) * 0.35, dz), v: (dz - az) / rndR(2.5, 6), life: rndR(3, 5), sz: rndR(0.45, 0.8) });
   }
   for (const q of infDust) {
     const S = B[q.s]; if (!S || S.gone) { q.life = 0; continue; }
-    const az = Math.max(S.r * 1.05, zoneOf(L, S.i, 'az') * S.r), sg = starSpin(visP(S.i), S.i) < 0 ? -1 : 1;
+    const az = Math.max(S.r * 1.05, S.za || 0), sg = starSpin(visP(S.i), S.i) < 0 ? -1 : 1;
     q.hot = q.rho < az; q.a += sg * 0.9 * Math.pow(S.r / q.rho, 1.5) * DT; q.rho -= (q.hot ? Math.max(45, q.v * 3) : q.v) * DT; q.life -= DT;
     if (q.rho < S.r) q.life = 0;
   }
