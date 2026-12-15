@@ -1609,7 +1609,7 @@ function infCruSpawn(e) { // vrai : l'apparition a eu lieu (sinon, on réessaie 
   }
   const rnd = mulberry32(e.seed), cnt = rnd() < 0.55 ? 1 : rnd() < 0.67 ? 2 : 3, vis = (H - (bandTop - 25)) / baseScale;
   for (let k = 0; k < cnt; k++) {
-    const big = rnd(), len = big < 0.6 ? 240 + rnd() * 160 : big < 0.9 ? 400 + rnd() * 220 : 620 + rnd() * 200, miss = rnd() < 0.25; // une sortie sur quatre est ratée : là où il tombe, tant pis
+    const big = rnd(), len = big < 0.6 ? 200 + rnd() * 120 : big < 0.9 ? 320 + rnd() * 120 : 440 + rnd() * 100, miss = rnd() < 0.25; // une sortie sur quatre est ratée : là où il tombe, tant pis
     const c = cruNew({ x: 0, y: 0, a: 0, len, m: Math.floor(rnd() * CRU_MODELS.length), pal: Math.floor(rnd() * CRU_PAL.length), v: Math.floor(rnd() * 4), seed: (rnd() * 2 ** 31) | 0, sp: 4 + rnd() * 10, las: CRU_LASER[Math.floor(rnd() * CRU_LASER.length)] }, wt + k * 0.35);
     const hits = () => B.some(o => o && !o.gone && hyp(o.x - c.x, o.y - c.y) < o.r + c.len * 0.6 && c.pts.some(([lx, ly]) => { const [x, y] = cruWorld(c, lx, ly); return hyp(x - o.x, y - o.y) < o.r + 40; }));
     const near = () => infCru.some(o => !o.dead && hyp(o.x - c.x, o.y - c.y) < (o.len + c.len) * 0.55);
@@ -1644,7 +1644,7 @@ function infCruTick() {
     if (infCruPost && infCruPost.n > 0 && wt >= infCruPost.next) {
       const P = infCruPost, cnt = Math.random() < 0.6 ? 1 : 2; P.n--; P.next = wt + 2.5 + Math.random() * 3;
       for (let k = 0; k < cnt; k++) { const r = 250 + Math.random() * 650, an = Math.random() * Math.PI * 2, big = Math.random();
-        infCru.push(cruNew({ x: P.x + Math.cos(an) * r, y: P.y + Math.sin(an) * r * 0.8, a: Math.random() * Math.PI * 2, len: big < 0.6 ? 240 + Math.random() * 160 : big < 0.9 ? 400 + Math.random() * 220 : 620 + Math.random() * 200,
+        infCru.push(cruNew({ x: P.x + Math.cos(an) * r, y: P.y + Math.sin(an) * r * 0.8, a: Math.random() * Math.PI * 2, len: big < 0.6 ? 200 + Math.random() * 120 : big < 0.9 ? 320 + Math.random() * 120 : 440 + Math.random() * 100,
           m: Math.floor(Math.random() * CRU_MODELS.length), pal: Math.floor(Math.random() * CRU_PAL.length), v: Math.floor(Math.random() * 4), seed: (Math.random() * 2 ** 31) | 0, sp: 4 + Math.random() * 10, las: CRU_LASER[Math.floor(Math.random() * CRU_LASER.length)] }, wt + k * 0.4)); }
     }
   } else if (state === 'play') infCruPost = undefined;
@@ -1807,7 +1807,7 @@ function cruImpact(c, b, hx, hy) {
   if (rockGlow(i)) { const Dh = dynBody(i); Dh.heat = Dh.heat || {}; if (!Dh.heat[i]) Dh.heat[i] = { lx: ix - b.x, ly: iy - b.y, t0: wt, full: false }; }
 }
 function cruGas(c, pts) { // le gaz violet foncé, d'autant plus riche que le croiseur est grand
-  const vx0 = Math.cos(c.a) * c.sp, vy0 = Math.sin(c.a) * c.sp, n = Math.round(50 + c.len * 0.12), tot = c.len < 400 ? 0.12 : c.len < 620 ? 0.2 : 0.3;
+  const vx0 = Math.cos(c.a) * c.sp, vy0 = Math.sin(c.a) * c.sp, n = Math.round(50 + c.len * 0.12), tot = c.len < 320 ? 0.12 : c.len < 440 ? 0.2 : 0.3;
   for (let k = 0; k < n; k++) { const q = pts[Math.floor(Math.random() * pts.length)], a = Math.random() * Math.PI * 2, v = 3 + Math.random() * 16;
     particles.push({ x: q.x, y: q.y, vx: vx0 * 0.5 + Math.cos(a) * v, vy: vy0 * 0.5 + Math.sin(a) * v, life: 10 + Math.random() * 6, max: 34, rgb: Math.random() < 0.5 ? '92,44,140' : '118,64,170', sz: 2.4 + Math.random() * 2, g4: tot / n }); }
 }
