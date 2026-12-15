@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 409; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 412; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -2868,6 +2868,7 @@ function boom(pi = -1, why = '') {
     const rk = beltRockAt(ship.x, ship.y, 40);
     bd = rk ? { x: rk.x, y: rk.y, r: rk.r, vx: rk.vx, vy: rk.vy } : null; body = rk ? rgbOf(rk.c) : '141,128,112';
   }
+  if (why === 'croiseur' && typeof infCruBd === 'function') { const o = infCruBd(); if (o) { bd = o; body = o.rgb; } } // la coque du croiseur : une grande surface plate
   const unit = Math.max(1, 1.15 / scale), sz = Math.max(0.45, unit * scale * 0.4);
   let nx = 0, ny = 0, ix = ship.x, iy = ship.y;
   if (bd) { const d = hyp(ship.x - bd.x, ship.y - bd.y) || 1; nx = (ship.x - bd.x) / d; ny = (ship.y - bd.y) / d; ix = bd.x + nx * bd.r; iy = bd.y + ny * bd.r; }
@@ -4478,21 +4479,26 @@ function moveWrecks(fdt) {
   if (!B || !inWorld()) return;
   for (const w of wrecks) {
     const [ax, ay] = gravity(B, w.x, w.y); w.vx += ax * fdt; w.vy += ay * fdt; w.x += w.vx * fdt; w.y += w.vy * fdt; w.ang += w.w * fdt;
+    if (!w.cru && infMode && typeof infCruBoxes === 'function') { const cl = infCruBoxes(); if (cl) infCruWreck(w, cl); } // morceau du vaisseau : il rebondit sur la coque d'un croiseur
+    if (w.imm !== undefined && wt < w.imm) continue; // (morceau de croiseur qui vient de casser : le temps de rebondir)
     const c = Math.cos(w.ang), s = Math.sin(w.ang), rk = beltRockAt(w.x, w.y, w.rc);
     let hb = null, hx = 0, hy = 0;
     for (const b of rk ? [...B, rk] : B) {
       if (b.gone || hyp(w.x - b.x, w.y - b.y) > b.r + w.rc) continue;
-      for (const [lx, ly] of w.pix) { const x = w.x + lx * c - ly * s, y = w.y + lx * s + ly * c; if (hyp(x - b.x, y - b.y) < surfR(b, x - b.x, y - b.y) - 0.3) { hb = b; hx = x; hy = y; break; } }
+      for (const [lx, ly] of w.cp || w.pix) { const x = w.x + lx * c - ly * s, y = w.y + lx * s + ly * c; if (hyp(x - b.x, y - b.y) < surfR(b, x - b.x, y - b.y) - 0.3) { hb = b; hx = x; hy = y; break; } }
       if (hb) break;
     }
     if (!hb) continue;
     const d = hyp(hx - hb.x, hy - hb.y) || 1, nx = (hx - hb.x) / d, ny = (hy - hb.y) / d;
+    if (w.cru && typeof infWreckHit === 'function' && infWreckHit(w, hb, hx, hy, nx, ny)) continue; // morceau de croiseur : il recasse (éparpillé au 3ᵉ choc)
+    if (w.cv) { freeCv(w.cv); w.cv = null; }
     const pts = w.pix.map(([lx, ly, col]) => { const rx = lx * c - ly * s, ry = lx * s + ly * c; return { x: w.x + rx, y: w.y + ry, vx: w.vx - w.w * ry, vy: w.vy + w.w * rx, col }; });
     const star = !!hb.star, body = hb === rk ? rgbOf(rk.c) : bodyColor(hb.i);
     const sr = surfR(hb, nx, ny);
     shatter(pts, { x: hb.x, y: hb.y, r: sr, vx: hb.vx, vy: hb.vy }, star, body, w.sz, hb.x + nx * sr, hb.y + ny * sr, nx, ny, w.body ? 0 : Math.round(110 * pts.length / shipPixelsOf(shipKind).length));
     w.dead = true;
   }
+  if (typeof infWreckFlush === 'function') infWreckFlush();
   wrecks = wrecks.filter(w => !w.dead && w.x > -2000 && w.x < WORLD_W + 2000 && w.y > -2000 && w.y < worldH(L) + 2000);
 }
 
@@ -5356,6 +5362,7 @@ function draw() {
   fade.forEach((a, fs) => { ctx.fillStyle = fs; for (let i = 0; i < a.length; i += 3) dot1(a[i], a[i + 1], a[i + 2]); });
   dust.forEach((a, key) => { if (!a) return; ctx.fillStyle = DUST_FS[key / 5 | 0][key % 5]; ctx.beginPath(); for (let i = 0; i < a.length; i += 3) ctx.rect(a[i] - a[i + 2], a[i + 1] - a[i + 2], a[i + 2] * 2, a[i + 2] * 2); ctx.fill(); });
   for (const w of wrecks) { // épave intacte qui tournoie
+    if (w.g && typeof infWreckDraw === 'function') { infWreckDraw(w); continue; } // morceau de croiseur : son image en cache (rapide)
     const c = Math.cos(w.ang), s = Math.sin(w.ang), qs = w.sz / scale;
     for (const p of w.pix) { if (!p[3]) p[3] = `rgb(${p[2]})`; put(p[3], w.x + p[0] * c - p[1] * s - qs, w.y + p[0] * s + p[1] * c - qs, qs * 2, true); } // l'épave garde ses pixels (c'est l'image du vaisseau)
   }
@@ -5832,6 +5839,7 @@ function frame(now) {
   const holes = B ? B.filter(b => b.bh && !b.gone) : []; // rien ne reste visible dans un trou noir
   if (hitList) for (const b of hitList) { let m = b.r; if (b.h) for (const v of b.h) if (v > m) m = v; b._rm = m; } /* rayon maximal de chaque obstacle : un grain loin de lui n'a pas à calculer sa surface */
   beltRotFix = beltClk * 0.02; grainF++; const ipush = impactPush; impactPush = [];
+  const cruL = infMode && typeof infCruBoxes === 'function' ? infCruBoxes() : null; // les croiseurs : ce qui les percute rebondit sur la coque
   for (const q of particles) {
     if (q.nq === undefined) { q.nq = 1; const pa = q.ring ? 1 : infMode ? GFX.pa * infPaK() : GFX.pa; /* (les débris d’anneaux sont toujours complets, partout) */ if (pa < 1 && q.wait === undefined) { if (Math.random() > pa) { q.life = 0; q.dead = true; continue; } q.fw = 1 / pa; } } // (« Vers l'infini » : bien moins de particules, encore moins à grande vitesse) // réglage « Particules » : une part des nouvelles est écartée dès leur naissance (l'épave du vaisseau est toujours complète)
     if (holes.length && holes.some(h => (q.x - h.x) ** 2 + (q.y - h.y) ** 2 < h.r * h.r * 1.1)) { q.life = 0; q.dead = true; continue; }
@@ -5910,6 +5918,7 @@ function frame(now) {
       q.magma = Math.min(1, q.magma + fdt / 7); q.rgb = magmaRGB(q.magma);
     }
     if (q.grav) { const v2 = q.vx * q.vx + q.vy * q.vy; if (v2 > GRAIN_VMAX * GRAIN_VMAX) { const k = GRAIN_VMAX / Math.sqrt(v2); q.vx *= k; q.vy *= k; } } // garde-fou : jamais de grain lancé à des vitesses absurdes
+    if (cruL) infCruParticle(q, fdt, cruL);
     q.x += q.vx * fdt; q.y += q.vy * fdt; q.life -= fdt;
   }
   beltRotFix = null;
