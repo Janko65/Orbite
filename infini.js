@@ -690,7 +690,8 @@ function infCap() {
 function infEndTick() {
   infCruTick(); // les croiseurs vivent encore après la fin (astres qui les entament, épaves, nouvelles arrivées)
   if (++infEndN % 3) return;
-  const m = 300, yVis = (H - oy) / scale, xl = -ox / scale - m, xr = (W - ox) / scale + m, yt = -oy / scale - m, yb = yVis + m;
+  // (la vue, et toute la scène sans zoom : ce qu'un zoom sort de l'écran existe encore quand on recule)
+  const m = 300, by = baseOy - camY * baseScale, xl = Math.min(-ox / scale, -baseOx / baseScale) - m, xr = Math.max((W - ox) / scale, (W - baseOx) / baseScale) + m, yt = Math.min(-oy / scale, -by / baseScale) - m, yb = Math.max((H - oy) / scale, (H - by) / baseScale) + m;
   for (const q of particles) if (q.x < xl || q.x > xr || q.y < yt || q.y > yb) { q.life = 0; q.dead = true; }
   infCap();
   flyRocks = flyRocks.filter(q => q.x > xl - 600 && q.x < xr + 600 && q.y > yt - 600 && q.y < yb + 600);
@@ -1522,7 +1523,7 @@ function infBadgeDraw() { // la pastille 4D, sous « Gravité » : elle apparaî
 }
 
 // ===== Croiseurs (« Vers l'infini ») =====
-// Au moins une fois par zone, dès la zone 2, 1 à 3 vaisseaux colossaux sortent de la vitesse lumière, n'importe où sur la carte (position et
+// Au moins une fois par zone, dès la zone 2, 1 ou 2 vaisseaux colossaux sortent de la vitesse lumière, n'importe où sur la carte (position et
 // orientation au hasard). Ils sont en pixels, comme le vaisseau du joueur, sans boucliers : un choc protégé (bouclier du joueur)
 // les détruit (il coûte ce bouclier) ; la surpuissance les traverse et les détruit. Sans protection, s'y écraser tue. L'environnement les détruit aussi
 // (astre, étoile, trou noir, ceinture : sortie de vitesse lumière ratée = vaisseau coupé). Détruits, ils éclatent comme le vaisseau
@@ -1585,10 +1586,10 @@ function cruInside(c, x, y, m) { // le point (x, y), élargi de m, touche-t-il l
   return false;
 }
 // apparition : au moins une fois par zone, quand le vaisseau y avance
-function infCruPlan(z) {
+function infCruPlan(z) { // deux croiseurs au plus par zone (mx : au plus par apparition)
   const rnd = mulberry32((infSeed * 977 + z * 2654435761 + 31) | 0), n = 1 + (rnd() < 0.4 ? 1 : 0), ev = [];
   const y0 = infZoneB[z], y1 = infZoneB[z + 1], h = y0 - y1;
-  for (let k = 0; k < n; k++) ev.push({ z, k, y: y0 - h * (0.12 + 0.7 * (k + rnd()) / n), seed: (rnd() * 2 ** 31) | 0, done: false });
+  for (let k = 0; k < n; k++) ev.push({ z, k, mx: n > 1 ? 1 : 2, y: y0 - h * (0.12 + 0.7 * (k + rnd()) / n), seed: (rnd() * 2 ** 31) | 0, done: false });
   return ev;
 }
 // le trajet du vaisseau dans les 4 prochaines secondes (sa vitesse et la gravité) : une apparition ne doit pas le couper de près
@@ -1610,9 +1611,9 @@ function infCruSpawn(e) { // vrai : l'apparition a eu lieu (sinon, on réessaie 
     list.forEach((c, k) => { c.t0 = wt + k * 0.35; c.lasT = c.t0 + 3; infCru.push(c); infCruLog.set(keyOf(k), c); });
     return true;
   }
-  const rnd = mulberry32(e.seed), cnt = rnd() < 0.55 ? 1 : rnd() < 0.67 ? 2 : 3, vis = (H - (bandTop - 25)) / baseScale;
+  const rnd = mulberry32(e.seed), cnt = Math.min(e.mx || 2, rnd() < 0.55 ? 1 : 2), vis = (H - (bandTop - 25)) / baseScale;
   for (let k = 0; k < cnt; k++) {
-    const big = rnd(), len = big < 0.6 ? 200 + rnd() * 120 : big < 0.9 ? 320 + rnd() * 120 : 440 + rnd() * 100, miss = rnd() < 0.25; // une sortie sur quatre est ratée : là où il tombe, tant pis
+    const big = rnd(), len = big < 0.6 ? 200 + rnd() * 110 : big < 0.9 ? 310 + rnd() * 90 : 400 + rnd() * 70, miss = rnd() < 0.25; // une sortie sur quatre est ratée : là où il tombe, tant pis
     const c = cruNew({ x: 0, y: 0, a: 0, len, m: Math.floor(rnd() * CRU_MODELS.length), pal: Math.floor(rnd() * CRU_PAL.length), v: Math.floor(rnd() * 4), seed: (rnd() * 2 ** 31) | 0, sp: 4 + rnd() * 10, las: CRU_LASER[Math.floor(rnd() * CRU_LASER.length)] }, wt + k * 0.35);
     const hits = () => B.some(o => o && !o.gone && hyp(o.x - c.x, o.y - c.y) < o.r + c.len * 0.6 && c.pts.some(([lx, ly]) => { const [x, y] = cruWorld(c, lx, ly); return hyp(x - o.x, y - o.y) < o.r + 40; }));
     const near = () => infCru.some(o => !o.dead && hyp(o.x - c.x, o.y - c.y) < (o.len + c.len) * 0.55);
@@ -1647,7 +1648,7 @@ function infCruTick() {
     if (infCruPost && infCruPost.n > 0 && wt >= infCruPost.next) {
       const P = infCruPost, cnt = Math.random() < 0.6 ? 1 : 2; P.n--; P.next = wt + 2.5 + Math.random() * 3;
       for (let k = 0; k < cnt; k++) { const r = 250 + Math.random() * 650, an = Math.random() * Math.PI * 2, big = Math.random();
-        infCru.push(cruNew({ x: P.x + Math.cos(an) * r, y: P.y + Math.sin(an) * r * 0.8, a: Math.random() * Math.PI * 2, len: big < 0.6 ? 200 + Math.random() * 120 : big < 0.9 ? 320 + Math.random() * 120 : 440 + Math.random() * 100,
+        infCru.push(cruNew({ x: P.x + Math.cos(an) * r, y: P.y + Math.sin(an) * r * 0.8, a: Math.random() * Math.PI * 2, len: big < 0.6 ? 200 + Math.random() * 110 : big < 0.9 ? 310 + Math.random() * 90 : 400 + Math.random() * 70,
           m: Math.floor(Math.random() * CRU_MODELS.length), pal: Math.floor(Math.random() * CRU_PAL.length), v: Math.floor(Math.random() * 4), seed: (Math.random() * 2 ** 31) | 0, sp: 4 + Math.random() * 10, las: CRU_LASER[Math.floor(Math.random() * CRU_LASER.length)] }, wt + k * 0.4)); }
     }
   } else if (state === 'play') infCruPost = undefined;
@@ -1715,6 +1716,7 @@ function infCruTick() {
     for (const o of infCru) { if (o === c || o.dead || !o.in || Math.abs(o.x - c.x) > (o.len + c.len) * 0.55 || Math.abs(o.y - c.y) > (o.len + c.len) * 0.55) continue;
       let px = 0, py = 0, hit = c.pts.some(([lx, ly]) => { [px, py] = cruWorld(c, lx, ly); return cruCellHit(o, px, py); }) || o.pts.some(([lx, ly]) => { [px, py] = cruWorld(o, lx, ly); return cruCellHit(c, px, py); });
       if (!hit) continue;
+      if (cruPair(c, o, px, py)) break; // choc doux : comme contre un astre, les deux coques se fissurent peu à peu
       const [ax, ay] = cruV(c), [bx, by] = cruV(o), rv = hyp(ax - bx, ay - by) + 30;
       cruBreak(c, px, py, rv, 0, 0, null); cruBreak(o, px, py, rv, 0, 0, null); break; }
     if (c.dead) continue;
@@ -2133,6 +2135,41 @@ function cruSoft(c, b, hx, hy) {
   c.w = Math.max(-0.08, Math.min(0.08, (c.w || 0) + (rx * ny - ry * nx) * dv / (c.len * c.len * 0.5)));
   if (c.ck && fresh) cruCkShow(c); return 1;
 }
+// deux croiseurs qui se cognent : vrai si le choc est traité ici (doux). Chacun se fissure au point de contact, ils rebondissent selon
+// leurs masses, et leurs moteurs les ramènent : au fil des chocs, les fissures traversent les coques et les parties touchées se détachent
+function cruPair(c, o, px, py) {
+  const [ax, ay] = cruV(c), [bx, by] = cruV(o), rvx = ax - bx, rvy = ay - by, rv = hyp(rvx, rvy);
+  if (rv >= CRU_SOFT || c.cells.length < 60 || o.cells.length < 60) return false; // rapide, ou trop entamés : ils se brisent
+  if ((wt - c.t0 < CRU_JUMP + 0.4 && !c.ck) || (wt - o.t0 < CRU_JUMP + 0.4 && !o.ck)) return false; // sortis de vitesse lumière l'un sur l'autre
+  let deep = 0; for (const [lx, ly] of c.pts) { const [x, y] = cruWorld(c, lx, ly); if (cruCellHit(o, x, y)) deep++; }
+  if (deep > c.pts.length * 0.16) return false; // déjà encastrés
+  const cl = hyp(c.x - o.x, c.y - o.y) || 1, ux = (c.x - o.x) / cl, uy = (c.y - o.y) / cl; let n = cruNormal(o, px, py);
+  if (!n) { const m = cruNormal(c, px, py); n = m ? [-m[0], -m[1]] : [ux, uy]; } if (n[0] * ux + n[1] * uy < -0.3) n = [ux, uy];
+  const [nx, ny] = n, vn = rvx * nx + rvy * ny; // (n : de o vers c)
+  if (vn >= 0) { if (deep) { c.x += nx * 0.12; c.y += ny * 0.12; o.x -= nx * 0.12; o.y -= ny * 0.12; } return true; } // ils se dégagent
+  const mc = c.cells.length * c.len * c.len, mo = o.cells.length * o.len * o.len, J = -1.35 * vn + 2.5, kc = mo / (mc + mo), ko = 1 - kc;
+  if (!(wt - (c.sfT ?? -1e9) < 0.45 && c.sfO === o.id)) {
+    c.sfT = o.sfT = wt; c.sfO = o.id; o.sfO = c.id; const p = Math.max(rv, 14), cut = [];
+    for (const [q, sx, sy] of [[c, nx, ny], [o, -nx, -ny]]) { const S = cruSrc(q), sz = Math.max(0.6, q.len / q.gw * scale * 0.5), [vx, vy] = cruV(q); q.ckN = (q.ckN || 0) + 1;
+      const k = cruCkHit(q, new Map(q.cells.map(e => [e[0] * 1000 + e[1], e[2]])), S.F, px, py, p, sx, sy); if (k) { S.pre = k; S.ck = q.ck; cut.push([q, S, sx, sy]); } else if (q.ck) cruCkShow(q);
+      cruEmbers(() => ({ x: px, y: py }), vx, vy, 8 + 9 * q.ckN, 22 + rv, sz); cruSoftFx(px, py, sx, sy, vx, vy, rv + 10, q.cells[Math.floor(q.cells.length / 2)][2], sz); }
+    for (const [q, S, sx, sy] of cut) cruBreakPre(q, S, px, py, rv + 6, sx, sy, null);
+  }
+  for (const [q, sg, k] of [[c, 1, kc], [o, -1, ko]]) { if (q.dead) continue; const dv = J * k * sg, rx = px - q.x, ry = py - q.y; q.dvx = (q.dvx || 0) + nx * dv; q.dvy = (q.dvy || 0) + ny * dv;
+    q.w = Math.max(-0.08, Math.min(0.08, (q.w || 0) + (rx * ny - ry * nx) * dv / (q.len * q.len * 0.5))); }
+  return true;
+}
+// un morceau de croiseur cogne la coque d'un autre : il la fissure, et se fissure
+function cruDebrisHit(w, c, x, y, nx, ny, v) { // (n : de la coque vers le morceau)
+  if (wt - (w.sfT ?? -1e9) < 0.45 || w.pix.length < 12) return; w.sfT = wt; w.ckN = (w.ckN || 0) + 1; const p = Math.min(CRU_SOFT, v + 4), sz = w.sz;
+  cruEmbers(() => ({ x, y }), w.vx, w.vy, 4 + 5 * w.ckN + 4 * (w.lv || 0), 15 + v, sz, nx, ny);
+  if (c.cells.length >= 60 && w.pix.length > 60) { const S = cruSrc(c), k = cruCkHit(c, new Map(c.cells.map(e => [e[0] * 1000 + e[1], e[2]])), S.F, x, y, p * 0.7, -nx, -ny); // (une miette ne fissure pas la coque)
+    if (k) { S.pre = k; S.ck = c.ck; cruBreakPre(c, S, x, y, v, -nx, -ny, null); } else if (c.ck) cruCkShow(c); }
+  if (w.pix.length < 25) return;
+  const F = { x: w.x, y: w.y, ang: w.ang, cs: w.cs, csy: w.csy, ox: w.ox, oy: w.oy }, k = cruCkHit(w, new Map(w.g.map(([i, j], n) => [i * 1000 + j, w.pix[n][2]])), F, x, y, p, nx, ny);
+  if (k) { const S = { cells: w.g.map(([i, j], n) => ({ i, j, col: w.pix[n][2] })), F, vx: w.vx, vy: w.vy, w: w.w, cid: w.cru, hits: w.hits || 0, len: w.rc * 2, pre: k, ck: w.ck, lv: w.lv || 0 };
+    w.dead = true; if (w.cv) { freeCv(w.cv); w.cv = null; } infWreckAdd.push(...cruFrac(S, x, y, v, nx, ny, null)); } else if (w.ck) cruCkShow(w);
+}
 function cruBreakPre(c, S, ix, iy, spd, nx, ny, b) { // la fissure a traversé la coque : il cède
   c.dead = true; for (const w of cruFrac(S, ix, iy, spd, nx, ny, b)) wrecks.push(w);
   if (!c.gas) cruGas(c, S.cells.filter((_, k) => k % 4 === 0).map(q => { const [x, y] = cruWorld(c, (q.i + 0.5) * S.F.cs - S.F.ox, (q.j + 0.5) * S.F.csy - S.F.oy); return { x, y }; }));
@@ -2374,6 +2411,7 @@ function infCruWreck(w, list) { // un morceau du vaisseau : il rebondit sur la c
       let rvx = w.vx - o.vx, rvy = w.vy - o.vy; const rl = hyp(rvx, rvy) || 1; const n = cruNormal(c, x, y) || [-rvx / rl, -rvy / rl], [nx, ny] = n, vn = rvx * nx + rvy * ny;
       if (vn < 0) { const tx = rvx - vn * nx, ty = rvy - vn * ny; w.vx = o.vx + tx * 0.8 - vn * nx * 0.3; w.vy = o.vy + ty * 0.8 - vn * ny * 0.3; w.w = w.w * -0.5 + (lx * ny - ly * nx) * vn * 0.002; }
       const cs = c.len / c.gw; w.x += nx * cs * 0.8; w.y += ny * cs * 0.8;
+      if (w.cru && w.g && vn < -6) cruDebrisHit(w, c, x, y, nx, ny, -vn);
       return; }
   }
 }
