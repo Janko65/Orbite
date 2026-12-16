@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 424; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 430; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -129,6 +129,11 @@ function gammaAttach() { // arrimé : le vaisseau suit l'astre (position, vitess
   const D = L._dyn, rot = (D && D.rot && D.rot[bi]) || 0, a = gammaAtt.phi + rot, w = b.w || 0, ux = Math.cos(a), uy = Math.sin(a), rho = Math.max(gammaAtt.rho, surfR(b, ux, uy) + HULL_R - 0.5);
   ship.x = b.x + ux * rho; ship.y = b.y + uy * rho; ship.vx = b.vx - w * uy * rho; ship.vy = b.vy + w * ux * rho; ship.ang = a + gammaAtt.dAng; ship.airT = 0;
 }
+// « Vers l'infini », une fois mort : place au spectacle. Le rendu passe à celui des niveaux (toutes les particules, anneaux complets,
+// gerbes fines, pleine définition) ; si l'appareil peine, il s'allège tout seul (infEndK : 1 → 0,35). En jeu, rien ne change
+let infEnd = false, infEndK = 1, infEndRK = 1; // infEndRK : définition d'avant la mort (remise au « Rejouer »)
+const infLite = () => infMode && !infEnd; // le rendu allégé : seulement pendant la partie
+function infShowOn() { infEnd = true; infEndK = 1; infEndRK = renderK; slowT = 0; slowAvg = 16; if (renderK !== 1) { renderK = 1; resize(); } }
 let infMode = false; // partie « Vers l'infini » (infini.js) : un niveau sans fin, généré au hasard à mesure qu'on monte
 const customPlay = () => !!(testMode || playCtx || lvl >= 40 || infMode) && !homeBg; // niveau de l'éditeur, niveau perso ou niveau 41 et suivants (pas les niveaux 1 à 40)
 const levelTitle = () => infMode ? infTitle() : playCtx ? (L.name || 'Niveau perso') : `Niveau ${lvl + 1}/${LV.length}`;
@@ -219,6 +224,11 @@ checkModifiedLevels();
 let renderK = 1, slowAvg = 16, slowT = 0;
 function renderAdapt(fdt) {
   if (!infMode && renderK !== 1 && (screen !== 'game' || !launched)) { renderK = 1; slowT = 0; slowAvg = 16; resize(); buildTextures(); return; } // niveaux : chaque essai (et tout écran hors partie) repart en pleine définition
+  if (infMode && infEnd && screen === 'game' && !homeTr && !document.hidden) { // après la mort : d'abord moins de particules, et en dernier recours moins de pixels
+    slowAvg += (Math.min(fdt * 1000, 60) - slowAvg) * 0.1; slowT = slowAvg > 24 ? slowT + fdt : 0;
+    if (slowT > 0.8) { slowT = 0; slowAvg = 16; if (infEndK > 0.35) infEndK = Math.max(0.35, infEndK * 0.6); else if (renderK > infEndRK) { renderK = infEndRK; resize(); } }
+    return;
+  }
   if (screen !== 'game' || (infMode ? state !== 'play' : !launched) || homeTr || homeBg || document.hidden) { slowT = 0; return; } // niveaux : aussi après la fin (la matière continue de vivre)
   slowAvg += (fdt * 1000 - slowAvg) * 0.1;
   slowT = slowAvg > 21 ? slowT + fdt : 0;
@@ -745,7 +755,7 @@ const RING_SEG = 320, RING_DR = 0.08; // anneau = dessin en cases (rangées × s
 // débris d'anneaux (niveaux et infini) : chaque case détruite devient RING_PX minuscules rochers, qui ne disparaissent jamais
 // (sauf avalés par une étoile) ; ils ne sont pas éclaircis par le réglage « Particules », et passent avant les autres au plafond
 const RING_PX = 6, RING_PX_SZ = 0.6, RING_DUST_MAX = 60000; // (grains un peu plus fins qu'au début)
-const ringPx = () => infMode ? 2 : RING_PX; // (Infinite : trois fois moins de grains, pour la fluidité)
+const ringPx = () => infLite() || (infEnd && infEndK < 0.5) ? 2 : RING_PX; // (Infinite : trois fois moins de grains, pour la fluidité)
 function ringCells(p) {
   const f = ringForm(p), rows = [];
   for (const [k, al, a, b] of f.bands) for (let r = a; r < b - 1e-6; r += RING_DR) rows.push({ k, al, a: r, b: Math.min(b, r + RING_DR) });
@@ -1738,7 +1748,7 @@ let nameT = -1e9, nameKey = '', recMode = null, testRec = null, testRuns = null;
 function stripFrags(Lx) { if (!Lx) return; if (Lx.planets.some(p => p.frag)) Lx.planets = Lx.planets.filter(p => !p.frag); delete Lx._dyn; }
 function loadLevel(i, obj) {
   if (shipReroll) { shipReroll = false; shipKind = randomShip(); } // « Aléatoire » : vaisseau détruit à l'essai précédent → un nouveau
-  infMode = false; SHIP_GK = 1; SHIP_GK_SKIP = -1; SHIP_GK_STAR = 0; SHIP_GK_BODY = null; cancelJobs(); if (!obj) setLastMode('niveaux'); stripFrags(L); homeBg = false;
+  infMode = infEnd = false; SHIP_GK = 1; SHIP_GK_SKIP = -1; SHIP_GK_STAR = 0; SHIP_GK_BODY = null; cancelJobs(); if (!obj) setLastMode('niveaux'); stripFrags(L); homeBg = false;
   shipPixelsOf(shipKind); // pixels du vaisseau préparés dès le chargement : rien à calculer au moment du choc
   if (hudCv.width !== cv.width || hudCv.height !== cv.height) { hudCv.width = cv.width; hudCv.height = cv.height; hudCv.getContext('2d').clearRect(0, 0, 1, 1); } // calque du fondu de fin prêt d'avance
   { const key = (obj ? 'p' : 'o') + i + ':' + ((obj || LV[i] || {}).name || ''); if (key !== nameKey || screen !== 'game') { nameT = sweepT = performance.now(); introPending = !obj && i === 40 && !tuto41Seen(); } nameKey = key; }
@@ -1760,6 +1770,7 @@ function loadLevel(i, obj) {
   mission = missionInit(); departed = false; elapsed = 0; result = null; scouting = false; stepA = 0; stepAT = 0; starA = 1;
   selPlanet = -1; taps = []; plan = null; showHelp = false; helpRes = null;
   auto = null; simFlight = false; curTh = null; tip = null; predHit = -1; ringHoles = {}; beltGone = {}; flyRocks = [];
+  if (typeof crackReset === 'function') crackReset();
   state = 'play'; stateT = 0;
   buildTextures();
   if (!obj) try { localStorage.setItem('orbite-niveau', String(i)); } catch (e) {}
@@ -1825,7 +1836,7 @@ function endZones() {
 function lose(why, pi = -1) {
   if (infMode && infRewind) return; // (le temps remonte déjà)
   const rw = infMode && state === 'play' && typeof infRewindArm === 'function' && infRewindArm(); // 4ᵉ dimension : la mort a lieu, puis le temps remonte
-  if (infMode && state === 'play' && !rw) infLost();
+  if (infMode && state === 'play' && !rw) { infLost(); infShowOn(); } // (mort pour de bon : le rendu passe à celui des niveaux)
   if (!testMode && !infMode && state === 'play') { const k = levelSig(L); fails[k] = (fails[k] || 0) + 1; try { localStorage.setItem('orbite-echecs', JSON.stringify(fails)); } catch (e) {} }
   if (shipRandom && !homeBg && ['speed', 'angle', 'star', 'belt', 'aspire'].includes(why)) shipReroll = true; // vaisseau détruit : un autre au prochain essai
   if (why === 'aspire') suckShip(pi); // aspiré : entraîné pour de bon dans l'étoile, sans pulvérisation
@@ -2862,6 +2873,18 @@ function shatter(pts, bd, star, body, sz, ix, iy, nx, ny, dustN) {
   }
   flashes.push({ x: ix, y: iy, r: 26 + sp * 0.25, t0: performance.now(), rgb: star ? body : '255,255,255' }); // l'instant du contact
 }
+// niveaux (et « Vers l'infini » à la mort) : le vaisseau s'écrase sur un astre, et le choc projette une gerbe de pixels très fins (la roche de l'astre, à ses couleurs)
+// qui retombent, et un voile de particules plus fines encore, rapides, qui s'estompent en vol ; plus le choc est fort, plus il y en a
+function impactSpray(i, b, ix, iy, nx, ny, spd) {
+  const rnd = Math.random, k = Math.min(1, spd / 260), tx = -ny, ty = nx, rvx = ship.vx - b.vx, rvy = ship.vy - b.vy, vt = rvx * tx + rvy * ty; // (vt : glissement du vaisseau le long du sol, la gerbe penche de ce côté)
+  const hw = 4 + spd * 0.05, body = bodyColor(i), n = Math.round(140 + 360 * k), put = (v, spr, o) => {
+    const u = (rnd() + rnd() - 1) * hw, px = ix + tx * u + nx * (0.8 + rnd()), py = iy + ty * u + ny * (0.8 + rnd()), a = u / hw * 0.7 + (rnd() - 0.5) * spr, c = Math.cos(a), s = Math.sin(a);
+    particles.push({ x: px, y: py, vx: b.vx + (nx * c + tx * s) * v + tx * vt * 0.25, vy: b.vy + (ny * c + ty * s) * v + ty * vt * 0.25, grav: true, ...o }); };
+  for (let q = 0; q < n; q++) { const d = b.r - 1 - rnd() * Math.min(b.r * 0.3, 10), a = Math.atan2(ny, nx) + (rnd() - 0.5) * 0.3; // pixels fins : ils retombent et restent posés
+    put((12 + spd * 0.75 * rnd()) * (0.35 + rnd()), 1.1, { life: Infinity, max: 1, rgb: texPixel(i, Math.cos(a) * d, Math.sin(a) * d) || body, sz: 0.4 + rnd() * 0.4, slide: true }); }
+  for (let q = 0; q < n * 1.2; q++) { const hot = rnd() < 0.3, life = 0.5 + rnd() * 1.6; // particules fines : rapides, elles s'estompent
+    put((30 + spd * 1.3 * rnd()) * (0.4 + rnd()), 1.5, { life, max: life, rgb: hot ? (rnd() < 0.5 ? '255,214,150' : '255,150,70') : body, sz: 0.25 + rnd() * 0.3 }); }
+}
 function boom(pi = -1, why = '') {
   let star = (why === 'star' || why === 'aspire') && pi >= 0, body = pi >= 0 ? bodyColor(pi) : null, bd = pi >= 0 ? B[pi] : null;
   if (why === 'belt') { // ceinture : le choc se fait sur le caillou le plus proche, traité comme un petit astre
@@ -2926,7 +2949,8 @@ function boom(pi = -1, why = '') {
     if (shipMoves) pushBody(pi, ix, iy, ship.vx, ship.vy, SHIP_IMPACT_M * (rest.length ? hit.length / pts.length : 1)); // l'élan transmis dépend de la masse de l'astre (toujours un peu déviée) : d'autant plus que le vaisseau s'est pulvérisé et allait vite
     if (heatOf(pi) >= 0.5) spawnBigBlobs(pi, ix, iy, nx, ny, spd); // astre en fusion : le magma s'en arrache
     dig(pi, Math.atan2(ny, nx), Math.min(L.planets[pi].r * 0.35, 1.5 + spd * 0.06), 6 + spd * 0.08, ship.vx, ship.vy, spd);
-    if (infMode && typeof infPlanetCrack === 'function') infPlanetCrack(pi, ix, iy, nx, ny, spd); // « Vers l'infini » : la roche se fendille (et, très violent, des morceaux s'en détachent)
+    if (typeof infPlanetCrack === 'function') infPlanetCrack(pi, ix, iy, nx, ny, spd); // la roche se fendille (et, violent, des morceaux s'en détachent)
+    if (!infLite()) impactSpray(pi, b, ix, iy, nx, ny, spd); // niveaux : gerbe de pixels et de particules fines
     if (rockGlow(pi)) { const Dh = dynBody(pi); Dh.heat = Dh.heat || {}; if (!Dh.heat[pi]) Dh.heat[pi] = { lx: ix - b.x, ly: iy - b.y, t0: wt, full: false }; } // roche percutée : le point d'impact rougeoit (3 fois moins qu'une magmatique)
   }
   if (why === 'belt' && L.belts && L.belts.length) knockBelt(ship.x, ship.y, ship.vx, ship.vy); // le choc décroche des cailloux de la ceinture
@@ -3701,7 +3725,7 @@ let flyRocks = [];
 // éclair que lors d'un choc entre astres (halo en anneau + cœur blanc), à la taille de l'impact (taille du caillou, vitesse)
 // « Vers l'infini » : impacts des cailloux deux fois moins forts (cratère, poussée, éclair, gerbe) ; beaucoup d'impacts rapprochés
 // sur un même astre le font chauffer (voir infRockHeat dans infini.js)
-const rockK = () => infMode ? 0.5 : 1;
+const rockK = () => infLite() ? 0.5 : 1;
 function rockHitFx(o, x, y, nx, ny, rv, rs, cRock) {
   if (infMode) infRockHeat(o.i, x, y);
   const rgbRock = rockRGB(cRock), kI = rockK();
@@ -4278,7 +4302,7 @@ function spiralOf(S, i, x, y) {
 const stripAng = (S, o, a) => { const sp = spiralOf(S, o.i, o.x, o.y); return a + (starSpin(visP(S.i), S.i) < 0 ? -1 : 1) * sp.dl; };
 // grains qui s'échappent d'un astre (ou d'une étoile légère) dans le sens de la spirale
 function shed(b, S, n, c, fast) {
-  if (infMode) n = Math.min(Math.floor(n * 0.4 + Math.random()), Math.max(0, 1300 - tideCount)); // « Vers l'infini » : bien moins de matière (fluidité)
+  if (infLite()) n = Math.min(Math.floor(n * 0.4 + Math.random()), Math.max(0, 1300 - tideCount)); // « Vers l'infini » : bien moins de matière (fluidité)
   n = Math.min(n, Math.max(0, TIDE_MAX - tideCount)); if (n <= 0) return;
   const ux = b.x - S.x, uy = b.y - S.y, ul = hyp(ux, uy) || 1, sg = starSpin(visP(S.i), S.i) < 0 ? -1 : 1, tx = -uy / ul * sg, ty = ux / ul * sg;
   for (let k = 0; k < n; k++) { // la matière part presque en orbite autour de l'étoile (dans son sens de rotation) : elle tourne avant de tomber
@@ -5430,7 +5454,7 @@ function draw() {
   }
   if (infMode) infDrawDust();
   if (infMode && infDefi && !homeTrHide()) infGhostDraw(Math.max(1, 1.15 / scale)); // le fantôme continue sa route, même après notre mort
-  if (infMode) { infCruDraw(); infCrackDraw(); infPortalDraw(); } // croiseurs, lasers ; 4ᵉ dimension : le mini portail d'où ressort le vaisseau (sous lui)
+  if (infMode) infCruDraw(); infCrackDraw(); if (infMode) infPortalDraw(); // croiseurs, lasers ; 4ᵉ dimension : le mini portail d'où ressort le vaisseau (sous lui)
   if (!ship.dead && !homeTrHide()) { const u = Math.max(1, 1.15 / scale) * (ship.suck && B[ship.suck.s] ? 0.25 + 0.75 * Math.max(0, Math.min(1, (ship.suck.rho - B[ship.suck.s].r) / Math.max(1, ship.suck.rho0 - B[ship.suck.s].r))) : 1); if (infMode) infDrawWorld(u); drawRocket(ship.x, ship.y, ship.ang, u, infMode ? 0 : shipDarkness(B, ship.x, ship.y)); if (ship.wear > 0) drawShipWear(ship.x, ship.y, ship.ang, u, ship.wear); }
   ctx.restore();
   if (infMode) infWarpDraw(); // onde de choc du vaisseau (mode infini)
@@ -5846,12 +5870,12 @@ function frame(now) {
   beltRotFix = beltClk * 0.02; grainF++; const ipush = impactPush; impactPush = [];
   const cruL = infMode && typeof infCruBoxes === 'function' ? infCruBoxes() : null; // les croiseurs : ce qui les percute rebondit sur la coque
   for (const q of particles) {
-    if (q.nq === undefined) { q.nq = 1; const pa = q.ring ? 1 : infMode ? GFX.pa * infPaK() : GFX.pa; /* (les débris d’anneaux sont toujours complets, partout) */ if (pa < 1 && q.wait === undefined) { if (Math.random() > pa) { q.life = 0; q.dead = true; continue; } q.fw = 1 / pa; } } // (« Vers l'infini » : bien moins de particules, encore moins à grande vitesse) // réglage « Particules » : une part des nouvelles est écartée dès leur naissance (l'épave du vaisseau est toujours complète)
+    if (q.nq === undefined) { q.nq = 1; const pa = q.ring ? 1 : infMode ? GFX.pa * (infEnd ? infEndK : infPaK()) : GFX.pa; /* (les débris d’anneaux sont toujours complets, partout) */ if (pa < 1 && q.wait === undefined) { if (Math.random() > pa) { q.life = 0; q.dead = true; continue; } q.fw = 1 / pa; } } // (« Vers l'infini » : bien moins de particules, encore moins à grande vitesse) // réglage « Particules » : une part des nouvelles est écartée dès leur naissance (l'épave du vaisseau est toujours complète)
     if (holes.length && holes.some(h => (q.x - h.x) ** 2 + (q.y - h.y) ** 2 < h.r * h.r * 1.1)) { q.life = 0; q.dead = true; continue; }
     for (const ip of ipush) { const dx = q.x - ip.x, dy = q.y - ip.y, d2 = dx * dx + dy * dy; if (d2 < ip.R * ip.R) { const d = Math.sqrt(d2) || 1, f = ip.f * (1 - d / ip.R) * (0.6 + 0.8 * Math.random()); q.vx += dx / d * f; q.vy += dy / d * f; q.sl = undefined; q.rt = 0; } } // choc tout proche : soufflé (et son repos recommence)
     if (q.sl !== undefined) { // grain endormi sur un astre : il le suit ; tout est recalculé une image sur 8 (cratère creusé dessous, astre qui bouge autrement…)
       if (q.cru && (q.rt = (q.rt || 0) + fdt) > 1.5) { q.life = q.max = 1; q.sl = undefined; q.cru = false; } // pixel de croiseur posé : il s'efface comme la poussière d'anneau
-      if (q.ring && (q.rt = (q.rt || 0) + fdt) > (infMode ? 1.5 : 2.5)) { q.life = q.max = infMode ? 1 : 1.5; q.sl = undefined; } // poussière d'anneau posée depuis 2,5 s (1,5 s en Infinite) : elle s'efface en 1,5 s (1 s) — moins de grains au fil du temps
+      if (q.ring && (q.rt = (q.rt || 0) + fdt) > (infLite() ? 1.5 : 2.5)) { q.life = q.max = infLite() ? 1 : 1.5; q.sl = undefined; } // poussière d'anneau posée depuis 2,5 s (1,5 s en Infinite) : elle s'efface en 1,5 s (1 s) — moins de grains au fil du temps
       const b = B && B[q.sl];
       if (b && !b.gone && ((grainF + (q.sid ?? (q.sid = Math.random() * 8 | 0))) & 7)) { q.vx = b.vx; q.vy = b.vy; q.x += b.vx * fdt; q.y += b.vy * fdt; if (q.magma !== undefined && q.magma < 1) { q.magma = Math.min(1, q.magma + fdt / 7); q.rgb = magmaRGB(q.magma); } continue; }
       q.sl = undefined;
@@ -5903,7 +5927,7 @@ function frame(now) {
       }
       if (q.ae) { const S = B[q.tide]; if (!S || S.gone || hyp(q.x - S.x, q.y - S.y) < S.r) q.life = 0; q.x += q.vx * fdt; q.y += q.vy * fdt; continue; } // pixel du halo : il ne touche rien, il finit dans l'étoile
       if (bigBlobs.length) for (const g of bigBlobs) { const dx = g.x - q.x, dy = g.y - q.y, d2 = Math.max(dx * dx + dy * dy, g.r * g.r), f = g.m / (d2 * Math.sqrt(d2)) * fdt; q.vx += f * dx; q.vy += f * dy; } // mini gravité des grosses bulles
-      const rk = q.slide && !(infMode && q.ring) ? beltRockAt(q.x, q.y) : null; // les débris rebondissent et glissent aussi sur les cailloux des ceintures (pas la poussière d'anneau en Infinite : moins de calculs)
+      const rk = q.slide && !(infLite() && q.ring) ? beltRockAt(q.x, q.y) : null; // les débris rebondissent et glissent aussi sur les cailloux des ceintures (pas la poussière d'anneau en Infinite : moins de calculs)
       for (const b of rk ? [rk] : hitList) {
         if (q.free !== undefined && b.i === q.free) continue;
         const dx = q.x - b.x, dy = q.y - b.y, d2 = dx * dx + dy * dy, rm = b._rm ?? b.r;
