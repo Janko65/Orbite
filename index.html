@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 438; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 439; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -62,7 +62,7 @@ let playCtx = null;    // partie d'un niveau perso : {kind: 'mine' (mes créatio
 // niveaux perso (créations du joueur, niveaux reçus) gardés sur l'appareil
 const persoKey = k => k === 'mine' ? 'orbite-perso' : 'orbite-recus';
 function persoList(k) { try { const a = JSON.parse(localStorage.getItem(persoKey(k)) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
-function persoSave(k, arr) { try { localStorage.setItem(persoKey(k), JSON.stringify(arr, (key, v) => key === '_B' || key === '_dyn' ? undefined : key === 'planets' && Array.isArray(v) ? v.filter(p => !p.frag) : v)); } catch (e) {} }
+function persoSave(k, arr) { try { localStorage.setItem(persoKey(k), JSON.stringify(arr, (key, v) => key[0] === '_' ? undefined : key === 'planets' && Array.isArray(v) ? v.filter(p => !p.frag) : v)); return true; } catch (e) { return false; } }
 // Gamma (hors niveaux 1 à 40) : après 4 s dans la zone de décomposition d'une étoile, une jauge bleu ciel se remplit. Posé sur un astre,
 // un bouton à gauche passe les commandes en bleu : la poussée Gamma (grosse flamme bleue) pousse l'astre lui-même, le met en mouvement
 // ou en rotation (ou les freine). Dès qu'on s'en sert, la jauge se vide en quelques secondes ; « Éjection » lâche ensuite l'astre.
@@ -268,7 +268,7 @@ function resize() {
   bgStars = [];
   for (let i = 0; i < 160; i++) bgStars.push({ x: Math.random() * W, y: Math.random() * H, a: 0.15 + Math.random() * 0.45, s: Math.random() < 0.15 ? 1.6 : 1 });
   if (L) { buildTextures(); buildSky(); }
-  if (screen === 'editor') editorLayout();
+  if (screen === 'editor') { editorLayout(); edTextures(); }
 }
 
 // ===== Astres réalistes (textures procédurales) =====
@@ -704,7 +704,7 @@ function drawGlobe(p, i, x, y, ang) {
   let mp = globeMaps[i];
   if (!mp || mp.r !== p.r) {
     if (mp) freeCv(mp.c);
-    const c = wrapMap(p, p.r * scale * dpr, texSeed(i));
+    const c = wrapMap(p, texR(p), texSeed(i));
     mp = globeMaps[i] = { c, S: c.height, r: p.r };
   }
   const S = mp.S, W2 = mp.c.width, r = p.r, k = 2 * r / S; // la surface défile perpendiculairement à l'axe, sans déformer le dessin
@@ -718,7 +718,10 @@ function drawGlobe(p, i, x, y, ang) {
   sh.addColorStop(0, 'rgba(255,255,255,0.08)'); sh.addColorStop(0.75, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,0.3)');
   ctx.fillStyle = sh; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
 }
+// rayon (en pixels) du dessin d'un astre ; dans l'éditeur, plafonné : zoomé à fond, une image géante dépasserait la mémoire du téléphone et l'astre ne s'afficherait plus
+const texR = p => screen === 'editor' ? Math.min(p.r * scale * dpr, 640) : p.r * scale * dpr;
 function buildTextures() {
+  if (screen === 'editor') { edTextures(true); return; }
   for (const c of textures) freeCv(c); for (const c of nightTex) freeCv(c); for (const m of globeMaps) if (m) freeCv(m.c); // (les anciens dessins : tous remplacés)
   globeMaps = []; texQCur = {};
   textures = L.planets.map((p0, i) => { if (infMode && !infNear(i)) return null; const p = p0.star ? liveStarP(i) : visP(i); return paintBody(p, p.r * scale * dpr, texSeed(i)); });
@@ -1763,6 +1766,7 @@ function cancelJobs() {
 }
 
 let introPending = false; // tutoriel des nouveautés à montrer au lancement du niveau 41
+let testFlight = null;
 let nameT = -1e9, nameKey = '', recMode = null, testRec = null, testRuns = null; // recMode : enregistrement du vol du joueur (éditeur) // nom du niveau affiché en fondu à l'entrée
 // morceaux nés d'une planète coupée en deux : propres à la partie en cours
 function stripFrags(Lx) { if (!Lx) return; if (Lx.planets.some(p => p.frag)) Lx.planets = Lx.planets.filter(p => !p.frag); delete Lx._dyn; }
@@ -1870,6 +1874,7 @@ function lose(why, pi = -1) {
 }
 function win() {
   const fuelPct = fuel / L.fuel * 100;
+  if (testMode) testFlight = { used: L.fuel - fuel, t: elapsed }; // (éditeur : gaz et temps de ce vol)
   const got = [true, fuelPct >= 50, elapsed <= L.time];
   if (playCtx) { // étoiles d'un niveau perso : gardées avec le niveau
     const list = persoList(playCtx.kind), lv = list[playCtx.i];
@@ -5382,7 +5387,7 @@ function draw() {
   const ba = badgeAlpha();
   if (ba > 0 && state === 'play') {
     const per = {};
-    L.steps.forEach((st, i) => { if (i >= mission.step && st.type !== 'zone') (per[st.p] = per[st.p] || []).push(st.type === 'orbit' ? `${i + 1}↻` : String(i + 1)); });
+    L.steps.forEach((st, i) => { if (i >= mission.step && st.p !== undefined) (per[st.p] = per[st.p] || []).push(st.type === 'orbit' ? `${i + 1}↻` : String(i + 1)); });
     for (const [pi, labels] of Object.entries(per)) {
       const b = B[pi]; if (!b) continue;
       const txt = labels.join(' · '), fs = 13 / scale;
@@ -5393,6 +5398,11 @@ function draw() {
       ctx.fillStyle = '#000'; ctx.fillText(txt, b.x, b.y + 0.5 / scale);
       ctx.globalAlpha = 1;
     }
+  }
+  if (ba > 0 && state === 'play' && cruLv()) { // les croiseurs à détruire : leur numéro d'objectif
+    for (const c of infCru) { if (c.dead || !c.in) continue; const i = L.steps.findIndex((st, k) => k >= mission.step && st.type === 'cru' && (st.c === undefined || st.c === c.k)); if (i < 0) continue;
+      const r = 12 / scale; ctx.globalAlpha = ba; ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.beginPath(); ctx.arc(c.x, c.y, r, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#000'; ctx.font = `700 ${13 / scale}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(i + 1), c.x, c.y + 0.5 / scale); ctx.globalAlpha = 1; }
   }
   // astre touché : son nom écrit dedans, sans article (« la Lune » → « Lune »), sous le numéro d'objectif s'il y en a un
   if (selPlanet >= 0 && B[selPlanet]) {
@@ -5808,7 +5818,7 @@ function draw() {
     const nL = Math.max(0, L.steps.length - stepA), nV = Math.min(2, nL) + (nL - Math.min(2, nL)) * starA, md = (playCtx ? L.stars : medals[lvl]) || [false, false, false];
     const starTxt = `${md[1] ? '★' : '☆'} Gaz ≥ 50 %   ${md[2] ? '★' : '☆'} Chrono ≤ ${L.time} s`;
     ctx.font = `400 13px ${FONT}`;
-    const txtOf = l => { let t = `${l.i < mission.step ? '✓' : (l.i + 1) + '.'} ${stepText(L, l.st)}`; if (l.st.type === 'orbit' && l.i === mission.step && mission.orbA) t += ` (${fmt(Math.min(l.st.n, Math.abs(mission.orbA) / (Math.PI * 2)))}/${l.st.n})`; return t; };
+    const txtOf = l => { let t = `${l.i < mission.step ? '✓' : (l.i + 1) + '.'} ${stepText(L, l.st)}`; if (l.st.type === 'orbit' && l.i === mission.step && mission.orbA) t += ` (${fmt(Math.min(l.st.n, Math.abs(mission.orbA) / (Math.PI * 2)))}/${l.st.n})`; else if (l.st.type === 'hold' && l.i === mission.step && mission.zoneT > 0) t += ` (${Math.floor(mission.zoneT)}/${l.st.t})`; else if (l.st.type === 'cru' && l.st.c === undefined && l.st.n > 1 && l.i === mission.step && mission.cruN) t += ` (${mission.cruN} au total)`; return t; };
     const room = !departed && state === 'play' ? W - 124 : W - 16, tw = Math.min(room - 20, Math.max(starA > 0 ? 210 : 0, ...lines.map(l => ctx.measureText(txtOf(l)).width)));
     const ph = Math.max(0, nV * 18 + starA * 18), pa = Math.min(1, lines.reduce((a, l) => a + l.a, 0) + starA);
     if (pa > 0.01 && ph > 2) {
@@ -5905,6 +5915,7 @@ function frame(now) {
   const fdt = fdtR * (infMode && infRewind && infRewind.ph === 'death' ? infRwSlow() : 1); // (4ᵉ dimension : après l'impact, le temps ralentit)
   acc += fdt; if (!(infMode && infRewind && infRewind.ph === 'back')) beltClk += fdt;
   renderAdapt(fdtR);
+  if (screen === 'editor') { acc = 0; stateT += fdt; if (wakeWant) keepAwake(false); editorDraw(); return; } // l'éditeur ne montre que son niveau : rien de la partie d'avant n'est calculé ni dessiné
   let n = 0;
   if (screen === 'home' && homeTr) homeTrStep();
   if (screen === 'home' && !homeBg && !homeTr && !document.querySelector('.modal')) startHomeBg(); // l'accueil relance un niveau de fond tout neuf

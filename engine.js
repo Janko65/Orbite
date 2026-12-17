@@ -243,6 +243,7 @@ function physStep(B, s, th, h) {
 
 // ===== Objectifs de mission =====
 // {type:'zone', x, y, r} rester ZONE_TIME s ; {type:'land', p} se poser sur l'astre p ; {type:'orbit', p, n} faire n tours de l'astre p
+const NO_PILOT = new Set(['hit', 'feed', 'cru', 'kill', 'hold', 'speed', 'graze']); // objectifs que le pilote automatique ne sait pas jouer
 const missionInit = () => ({ step: 0, zoneT: 0, orbA: 0, orbPrev: null, done: false });
 
 function missionTick(L, B, m, s, dt, landedOn) {
@@ -256,6 +257,16 @@ function missionTick(L, B, m, s, dt, landedOn) {
   } else if (o.type === 'hit' || o.type === 'feed') { // un astre percuté par un autre élément ; une étoile qui avale quelque chose
     const D = L._dyn, cnt = (D && (o.type === 'hit' ? D.hitN : D.fedN) || {})[o.p] || 0;
     if (m.base === undefined) m.base = m.step === 0 ? 0 : cnt; ok = cnt > m.base; // (ce qui arrive après le début de cet objectif)
+  } else if (o.type === 'cru') { // détruire un croiseur : celui choisi (c), ou n au total (ceux déjà détruits comptent, une seule fois par objectif)
+    const K = L._cruK || {}; let need = 0; if (o.c === undefined) for (let i = 0; i <= m.step; i++) { const q = L.steps[i]; if (q.type === 'cru' && q.c === undefined) need += q.n || 1; }
+    m.cruN = Object.keys(K).length; ok = o.c !== undefined ? !!K[o.c] : m.cruN >= need;
+  } else if (o.type === 'kill') { ok = !!(L._dyn && L._dyn.gone[o.p]); // détruire un astre : il n'existe plus
+  } else if (o.type === 'hold') { // rester en vol t secondes d'affilée, sans toucher le sol
+    if (s.airT > 0) { m.zoneT += dt; ok = m.zoneT >= o.t; } else m.zoneT = 0;
+  } else if (o.type === 'speed') { ok = hyp(s.vx, s.vy) >= o.v; // atteindre une vitesse
+  } else if (o.type === 'graze') { // frôler un astre à moins de d mètres, sans le toucher : validé quand on s'en éloigne à nouveau
+    const p = B[aliasOf(L, o.p)]; if (p && !p.gone) { const dx = s.x - p.x, dy = s.y - p.y, g = hyp(dx, dy) - surfR(p, dx, dy) - HULL_R;
+      if (!(s.airT > 0)) m.gz = undefined; else if (g > o.d + 30) m.gz = 1; else if (m.gz && g <= o.d) { if (m.gz > 1 && g > m.gzG) ok = true; m.gz = 2; m.gzG = g; } else if (m.gz === 2) ok = true; }
   } else if (o.type === 'orbit') {
     const op = aliasOf(L, o.p), p = B[op], a = Math.atan2(s.y - p.y, s.x - p.x);
     if (s.airT > 0 && hyp(s.x - p.x, s.y - p.y) < influence(B, op).soi) {
@@ -265,15 +276,20 @@ function missionTick(L, B, m, s, dt, landedOn) {
     ok = Math.abs(m.orbA) >= Math.PI * 2 * o.n;
   }
   if (ok) {
-    m.step++; m.zoneT = 0; m.orbA = 0; m.orbPrev = null; m.base = undefined;
+    m.step++; m.zoneT = 0; m.orbA = 0; m.orbPrev = null; m.base = undefined; m.gz = undefined;
     if (m.step >= L.steps.length) m.done = true;
   }
 }
 
 function stepText(L, o) {
   if (o.type === 'zone') return `Rester ${ZONE_TIME} s dans la zone`;
+  if (o.type === 'cru') { const all = (L.cru || []).length; return o.c !== undefined ? `Détruire le croiseur ${o.c + 1}` : (o.n || 1) < 2 ? 'Détruire un croiseur' : o.n >= all ? `Détruire les ${o.n} croiseurs` : `Détruire ${o.n} croiseurs`; }
+  if (o.type === 'hold') return `Rester en vol ${o.t} s`;
+  if (o.type === 'speed') return `Atteindre ${o.v} m/s`;
   const p = L.planets[o.p];
   if (!p) return '?';
+  if (o.type === 'kill') return 'Détruire ' + bodyName(p);
+  if (o.type === 'graze') return `Frôler ${bodyName(p)} à moins de ${o.d} m`;
   if (o.type === 'land') return (o.p === L.start.p ? 'Revenir se poser sur ' : 'Se poser sur ') + bodyName(p);
   if (o.type === 'hit') return 'Percuter ' + bodyName(p);
   if (o.type === 'feed') return 'Nourrir ' + bodyName(p);
@@ -340,7 +356,7 @@ function missionControl(L, B, s, m, P0, ws) {
   while (ws.i < wps.length && hyp(wps[ws.i][0] - s.x, wps[ws.i][1] - s.y) < 70) ws.i++;
   if (ws.i < wps.length) return steer(B, s, wps[ws.i][0], wps[ws.i][1], P.vmax, P);
   if (o.type === 'zone') return steer(B, s, o.x, o.y, 0, P);
-  if (o.type === 'hit' || o.type === 'feed') return null; // (le solveur ne sait pas jouer ces objectifs)
+  if (NO_PILOT.has(o.type)) return null; // (le solveur ne sait pas jouer ces objectifs)
   if (o.type === 'land') {
     const p = B[o.p], a = Math.atan2(s.y - p.y, s.x - p.x);
     if (p.w) return steerGround(B, s, p, a, P.land, P); // astre qui tourne en roue : se caler sur son sol avant de descendre
@@ -370,7 +386,7 @@ function stepCloseness(L, B, m, s) {
   const o = L.steps[m.step];
   if (!o) return 1;
   if (o.type === 'zone') return 1 / (1 + Math.max(0, hyp(s.x - o.x, s.y - o.y) - o.r) / 200);
-  if (o.type === 'hit' || o.type === 'feed') return 0;
+  if (NO_PILOT.has(o.type)) return 0;
   const p = B[o.p], d = hyp(s.x - p.x, s.y - p.y);
   if (o.type === 'land') return 0.9 / (1 + Math.max(0, d - p.r) / 200);
   return 0.5 / (1 + Math.max(0, d - influence(B, o.p).soi) / 200) + 0.45 * Math.min(1, Math.abs(m.orbA) / (2 * Math.PI * o.n));
