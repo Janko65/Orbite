@@ -1556,7 +1556,7 @@ function infBadgeDraw() { // la pastille 4D, sous « Gravité » : elle apparaî
 // du joueur (des morceaux restent) et libèrent un gaz violet foncé : le traverser remplit un peu la jauge 4D (selon leur taille).
 // Alignés sur une planète ou une lune, ils peuvent la frapper d'un bref laser : elle se consume lentement jusqu'à une texture morte
 // (le laser peut toucher le joueur). Tirage à part : le reste du monde ne change pas ; en défi, seulement si le défi le prévoit.
-const CRU_JUMP = 1.1, CRU_GW = 112; // durée de la sortie de vitesse lumière (s) ; cases du dessin dans la longueur
+const CRU_JUMP = 0.55, CRU_LEAVE = 1.1, CRU_GW = 112; // durées de l'arrivée (sortie de vitesse lumière) et du départ (s) ; cases du dessin dans la longueur
 const CRU_MODELS = [ // u : 0 (arrière) → 1 (nez) ; v : -1 → 1 (flancs) ; wr : largeur / longueur
   { n: 'destroyer', wr: 0.42, in: (u, v) => Math.abs(v) <= 1 - u * 0.97 && !(u < 0.05 && Math.abs(v) > 0.8), tower: [0.08, 0.26, 0.2], eng: 3 },
   { n: 'croiseur', wr: 0.2, in: (u, v) => { const a = Math.abs(v); return a <= (u > 0.8 ? 0.55 * (1 - (u - 0.8) / 0.2 * 0.85) : 0.55) || (a >= 0.68 && u > 0.04 && u < 0.46) || (a < 0.2 && u > 0.2 && u < 0.6); }, tower: [0.3, 0.44, 0.16], eng: 4 },
@@ -1835,7 +1835,7 @@ function infCruDraw() {
     const age = wt - c.t0; if (age < 0) continue;
     ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.a);
     if (c.out) { // départ en vitesse lumière : il s'étire et file droit devant, en accélérant
-      const f = Math.min(1, (wt - c.tOut) / (CRU_JUMP * 0.75)), g = f ** 3, st = 1 + 2.4 * g, fw = c.len * 7 * g; if (f >= 1) { ctx.restore(); continue; }
+      const f = Math.min(1, (wt - c.tOut) / (CRU_LEAVE * 0.75)), g = f ** 3, st = 1 + 2.4 * g, fw = c.len * 7 * g; if (f >= 1) { ctx.restore(); continue; }
       ctx.globalAlpha = Math.min(1, (1 - f) * 2.2); ctx.imageSmoothingEnabled = false; ctx.drawImage(c.cv, -c.len / 2 + fw, -c.wd / 2, c.len * st, c.wd);
       ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.3 * g * (1 - f); ctx.drawImage(c.cv, -c.len / 2 + fw * 0.4, -c.wd / 2, c.len * st * 1.5, c.wd); ctx.restore(); continue;
     }
@@ -1876,8 +1876,8 @@ function infCruSetBurn(list) { // retour dans le temps : une planète consumée 
 }
 function infCruLens() { // la lentille d'une sortie de vitesse lumière : à la forme du croiseur (une chaîne de petites lentilles le long
   const out = [];                // de sa coque, chacune de la largeur de la tranche), sans bord visible
-  for (const c of infCru) { if (c.dead) continue; const age = c.out ? CRU_JUMP * 1.1 - (wt - c.tOut) : wt - c.t0; if (age < 0 || age > CRU_JUMP + 0.4) continue;
-    const e = age / CRU_JUMP, k = e < 0.55 ? Math.sin(e / 0.55 * Math.PI / 2) : Math.max(0, 1 - (age - 0.55 * CRU_JUMP) / (0.45 * CRU_JUMP + 0.4)); if (k < 0.01) continue;
+  for (const c of infCru) { if (c.dead) continue; const J = c.out ? CRU_LEAVE : CRU_JUMP, tl = J * 0.364, age = c.out ? J * 1.1 - (wt - c.tOut) : wt - c.t0; if (age < 0 || age > J + tl) continue;
+    const e = age / J, k = e < 0.55 ? Math.sin(e / 0.55 * Math.PI / 2) : Math.max(0, 1 - (age - 0.55 * J) / (0.45 * J + tl)); if (k < 0.01) continue;
     const n = 7, ca = Math.cos(c.a), sa = Math.sin(c.a);
     for (let q = 0; q < n; q++) { const i = Math.min(c.gw - 1, Math.floor((q + 0.5) / n * c.gw)), hw = c.colHW[i]; if (hw <= 0) continue;
       const lx = ((i + 0.5) / c.gw - 0.5) * c.len, x = c.x + lx * ca, y = c.y + lx * sa;
@@ -2272,9 +2272,9 @@ function cruLevelInit() { // au chargement d'un niveau (et à chaque nouvel essa
 }
 function cruHyper(c) { // vrai : il est en train de partir (ou parti) en vitesse lumière
   if (!c.out) { if (wt < c.tOut || !c.in || c.suck) return false; c.out = true; c.in = false; return true; }
-  if (wt - c.tOut < CRU_JUMP) return true;
+  if (wt - c.tOut < CRU_LEAVE) return true;
   if (!(c.lv2.back > 0)) { c.dead = true; c.gone = true; c.away = true; return true; } // (parti, pas détruit)
-  c.out = false; c.x = c.lv2.x; c.y = c.lv2.y; c.a = c.lv2.a; c.dvx = c.dvy = c.w = 0; c.t0 = c.tOut + CRU_JUMP + c.lv2.back; c.tOut = c.t0 + CRU_JUMP + c.lv2.out; c.lasT = c.t0 + CRU_JUMP + c.lv2.lt; return true; // il reviendra, dans l'état où il est parti
+  c.out = false; c.x = c.lv2.x; c.y = c.lv2.y; c.a = c.lv2.a; c.dvx = c.dvy = c.w = 0; c.t0 = c.tOut + CRU_LEAVE + c.lv2.back; c.tOut = c.t0 + CRU_JUMP + c.lv2.out; c.lasT = c.t0 + CRU_JUMP + c.lv2.lt; return true; // il reviendra, dans l'état où il est parti
 }
 // deux croiseurs qui se cognent : vrai si le choc est traité ici (doux). Chacun se fissure au point de contact, ils rebondissent selon
 // leurs masses, et leurs moteurs les ramènent : au fil des chocs, les fissures traversent les coques et les parties touchées se détachent
