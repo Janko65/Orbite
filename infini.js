@@ -673,10 +673,10 @@ function infPaint(i) {
 // laisser des dizaines de milliers de grains à calculer et faire tomber l'image)
 let infEndN = 0;
 // plafonds des particules : 1500 pour la matière (débris), 8500 à part pour la poussière d'anneaux
-const infRingCap = () => infEnd ? 24000 : INF_RING_CAP0;
+const infRingCap = () => infEnd ? 16000 : INF_RING_CAP0;
 const INF_RING_CAP0 = 8500, INF_DEBRIS_CAP0 = 1500; // poussière d'anneau en infini (2 grains par case : un grand anneau entier en donne environ 7 000) ; débris
 function infCap() {
-  const INF_RING_CAP = infRingCap(), INF_DEBRIS_CAP = infEnd ? Math.round(12000 * infEndK) : INF_DEBRIS_CAP0; // (après la mort : bien plus de matière)
+  const INF_RING_CAP = infRingCap(), INF_DEBRIS_CAP = infEnd ? Math.round(8000 * infEndK) : INF_DEBRIS_CAP0; // (après la mort : bien plus de matière)
   let n = 0, r = 0; for (const q of particles) if (!q.dead) { if (q.ring) r++; else n++; }
   for (let k = 0; k < particles.length && n > INF_DEBRIS_CAP; k++) { const q = particles[k]; if (q.dead || q.ring) continue; q.life = 0; q.dead = true; n--; }
   if (r <= INF_RING_CAP) return;
@@ -691,11 +691,26 @@ function infCap() {
 function infEndTick() {
   infCruTick(); // les croiseurs vivent encore après la fin (astres qui les entament, épaves, nouvelles arrivées)
   if (++infEndN % 3) return;
-  // (la vue, et toute la scène sans zoom : ce qu'un zoom sort de l'écran existe encore quand on recule)
-  const m = 300, by = baseOy - camY * baseScale, xl = Math.min(-ox / scale, -baseOx / baseScale) - m, xr = Math.max((W - ox) / scale, (W - baseOx) / baseScale) + m, yt = Math.min(-oy / scale, -by / baseScale) - m, yb = Math.max((H - oy) / scale, (H - by) / baseScale) + m;
+  // la zone gardée (infEndBox), et rien d'autre : ce qui en sort est supprimé (particules, épaves, croiseurs, astres…)
+  if (!infEndBox) return;
+  const Z = infEndBox, m = 0, by = baseOy - camY * baseScale, xl = (Z.x - baseOx) / baseScale - m, xr = (Z.x + Z.w - baseOx) / baseScale + m, yt = (Z.y - by) / baseScale - m, yb = (Z.y + Z.h - by) / baseScale + m;
   for (const q of particles) if (q.x < xl || q.x > xr || q.y < yt || q.y > yb) { q.life = 0; q.dead = true; }
   infCap();
-  flyRocks = flyRocks.filter(q => q.x > xl - 600 && q.x < xr + 600 && q.y > yt - 600 && q.y < yb + 600);
+  flyRocks = flyRocks.filter(q => q.x > xl - 60 && q.x < xr + 60 && q.y > yt - 60 && q.y < yb + 60);
+  infCull(xl, xr, yt, yb, 0, true);
+}
+// supprime pour de bon ce qui est sorti du cadre donné (monde), avec une marge m : astres (tout un système à la fois : un astre reste
+// tant qu'un des siens, en orbite autour de lui, est encore là), croiseurs, épaves, bulles. end : partie finie
+function infGone(i) { const D = L._dyn; D.gone[i] = true; delete D.st[i]; freeCv(textures[i]); freeCv(nightTex[i]); if (globeMaps[i]) freeCv(globeMaps[i].c); textures[i] = null; nightTex[i] = null; globeMaps[i] = null; }
+function infCull(xl, xr, yt, yb, m, end) {
+  if (!launched || infRewind) return; const D = L._dyn || (L._dyn = newDyn()), out = new Set();
+  B.forEach((b, i) => { if (b.gone) return; const e = infExt(b) + (b.star ? b.r * 4 : 0) + m; if (b.y - e > yb || b.x + e < xl || b.x - e > xr || b.y + e < yt) out.add(i); });
+  for (let ch = true; ch;) { ch = false; L.planets.forEach((p, j) => { if (p.orbit && B[j] && !B[j].gone && !D.st[j] && !out.has(j) && out.has(p.orbit.p)) { out.delete(p.orbit.p); ch = true; } }); }
+  for (const i of out) infGone(i);
+  if (out.size) { invalidate(L); B = snapshot(L, wt); }
+  for (const c of infCru) { const r = c.len * 0.55 + m + (end ? 40 : 0); if (c.in && !c.dead && (c.y - r > yb || c.x + r < xl || c.x - r > xr || c.y + r < yt)) { c.dead = true; c.gone = true; } }
+  wrecks = wrecks.filter(w => { const r = (w.rc || 20) + m; return w.y - r < yb && w.x + r > xl && w.x - r < xr && w.y + r > yt; });
+  bigBlobs = bigBlobs.filter(q => q.y - q.r - m < yb && q.x + q.r + m > xl && q.x - q.r - m < xr && q.y + q.r + m > yt);
 }
 function infAfterTick() {
   infCruTick(); // les croiseurs (même après la mort du joueur : le monde continue)
@@ -762,16 +777,17 @@ function infAfterTick() {
   const D = launched ? (L._dyn || (L._dyn = newDyn())) : null;
   // tout ce qui est sorti de l'écran par le bas n'existe plus (astres, particules)
   // bas de la vue réelle (zoom et déplacement compris) : on n'efface que ce qui est nettement en dessous, jamais un astre encore visible
-  const yVis = (H - oy) / scale, yGone = Math.max(yVis, ship.y + (H - (bandTop - 25)) / baseScale) + 900;
+  const yVis = (H - oy) / scale, yGone = Math.max(yVis, ship.y + (H - (bandTop - 25)) / baseScale) + 120; // (juste sous l'écran)
   { // hors de la vue (avec une marge), les particules sont effacées : moins de calculs, surtout à grande vitesse
-    const m = 300, xl = -ox / scale - m, xr = (W - ox) / scale + m, yt = -oy / scale - 1500, yb = yVis + m;
+    const m = 300, xl = -ox / scale - m, xr = (W - ox) / scale + m, yt = -oy / scale - 1500, yb = yVis + 60;
     for (const q of particles) if (q.x < xl || q.x > xr || q.y < yt || q.y > yb) { q.life = 0; q.dead = true; }
-    flyRocks = flyRocks.filter(q => q.x > xl - 600 && q.x < xr + 600 && q.y > yt && q.y < yb + 600); // rochers projetés partis loin de la vue
+    flyRocks = flyRocks.filter(q => q.x > xl - 600 && q.x < xr + 600 && q.y > yt && q.y < yb + 60); // rochers projetés partis loin de la vue
   }
   infCap(); // plafond : les plus anciennes partent
+  if (D) infCull(-2600, WORLD_W + 2600, -1e9, yGone, 0, false); // tout ce qui est passé sous l'écran (ou parti sur les côtés)
   B.forEach((b, i) => {
     if (b.gone) return;
-    if (D && (b.y - infExt(b) - (b.star ? b.r * 4 : 0) > yGone || b.x < -3000 || b.x > WORLD_W + 3000)) { D.gone[i] = true; /* (une étoile : son halo compte) */ delete D.st[i]; freeCv(textures[i]); freeCv(nightTex[i]); if (globeMaps[i]) freeCv(globeMaps[i].c); textures[i] = null; nightTex[i] = null; globeMaps[i] = null; return; }
+    if (D && (b.y - infExt(b) - (b.star ? b.r * 4 : 0) > yGone + 900 || b.x < -3000 || b.x > WORLD_W + 3000)) { D.gone[i] = true; /* (une étoile : son halo compte) */ delete D.st[i]; freeCv(textures[i]); freeCv(nightTex[i]); if (globeMaps[i]) freeCv(globeMaps[i].c); textures[i] = null; nightTex[i] = null; globeMaps[i] = null; return; }
     if (!textures[i] && infNear(i)) infPaint(i);
   });
 }
@@ -1487,6 +1503,7 @@ function infRewindStep(fdt) {
   invalidate(L); B = snapshot(L, wt); infRwPaint();
   if (h.sc) infRwApply(h.sc, 0, true); infHist = []; infTrap = null; // la scène repart telle qu'elle était
   state = 'play'; stateT = 0; msg = ''; touches.clear();
+  infCamY = null; view = { z: 1, px: 0, py: 0 }; pinch = null; gamePtrs.clear(); endPan = null; endTap = null; // la vue est calée sur le vaisseau
   if (!infPortal) infPortal = { x: ship.x, y: ship.y, t0: performance.now() - 700 };
   infPortal.x = ship.x; infPortal.y = ship.y; infPortal.tr = performance.now(); infPortal.tc = performance.now() + 500; // il en sort, puis le portail se referme
   banner('Retour 5 s en arrière', 'gamma');
@@ -1677,8 +1694,8 @@ function infCruTick() {
     if (infCruPost === undefined) infCruPost = Math.random() < 0.2 ? { n: 2 + Math.floor(Math.random() * 3), next: wt + 1.5 + Math.random() * 2, x: ship.x, y: ship.y } : null;
     if (infCruPost && infCruPost.n > 0 && wt >= infCruPost.next) {
       const P = infCruPost, cnt = Math.random() < 0.6 ? 1 : 2; P.n--; P.next = wt + 2.5 + Math.random() * 3;
-      for (let k = 0; k < cnt; k++) { const r = 250 + Math.random() * 650, an = Math.random() * Math.PI * 2, big = Math.random();
-        infCru.push(cruNew({ x: P.x + Math.cos(an) * r, y: P.y + Math.sin(an) * r * 0.8, a: Math.random() * Math.PI * 2, len: big < 0.6 ? 200 + Math.random() * 110 : big < 0.9 ? 310 + Math.random() * 90 : 400 + Math.random() * 70,
+      for (let k = 0; k < cnt; k++) { const r = 250 + Math.random() * 650, an = Math.random() * Math.PI * 2, big = Math.random(), Z = infEndBox, by = baseOy - camY * baseScale, kx = v => Z ? Math.max((Z.x - baseOx) / baseScale + 60, Math.min((Z.x + Z.w - baseOx) / baseScale - 60, v)) : v, ky = v => Z ? Math.max((Z.y - by) / baseScale + 60, Math.min((Z.y + Z.h - by) / baseScale - 60, v)) : v; // (dans la zone qu'on voit)
+        infCru.push(cruNew({ x: kx(P.x + Math.cos(an) * r), y: ky(P.y + Math.sin(an) * r * 0.8), a: Math.random() * Math.PI * 2, len: big < 0.6 ? 200 + Math.random() * 110 : big < 0.9 ? 310 + Math.random() * 90 : 400 + Math.random() * 70,
           m: Math.floor(Math.random() * CRU_MODELS.length), pal: Math.floor(Math.random() * CRU_PAL.length), v: Math.floor(Math.random() * 4), seed: (Math.random() * 2 ** 31) | 0, sp: 4 + Math.random() * 10, las: CRU_LASER[Math.floor(Math.random() * CRU_LASER.length)] }, wt + k * 0.4)); }
     }
   } else if (state === 'play') infCruPost = undefined;

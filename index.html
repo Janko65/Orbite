@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 433; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 435; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -133,7 +133,11 @@ function gammaAttach() { // arrimé : le vaisseau suit l'astre (position, vitess
 // gerbes fines, pleine définition) ; si l'appareil peine, il s'allège tout seul (infEndK : 1 → 0,35). En jeu, rien ne change
 let infEnd = false, infEndK = 1, infEndRK = 1; // infEndRK : définition d'avant la mort (remise au « Rejouer »)
 const infLite = () => infMode && !infEnd; // le rendu allégé : seulement pendant la partie
-function infShowOn() { infCamY = null; infEnd = true; infEndK = 1; infEndRK = renderK; slowT = 0; slowAvg = 16; if (renderK !== 1) { renderK = 1; resize(); } }
+function infShowOn() { // la vue ne bouge pas ; on garde l'écran et 10 % autour (infEndBox) : tout ce qui est en dehors est supprimé, pour garder un maximum d'images par seconde
+  infCamY = null; infEnd = true; infEndK = 1; infEndRK = renderK; slowT = 0; slowAvg = 16;
+  infEndBox = { x: -W * INF_END_M, y: -H * INF_END_M, w: W * (1 + 2 * INF_END_M), h: H * (1 + 2 * INF_END_M) };
+}
+const INF_END_M = 0.1, INF_END_Z = 1 / (1 + 2 * INF_END_M); let infEndBox = null; // zone gardée après la mort (en pixels de la vue normale) ; INF_END_Z : dézoom qui la montre en entier
 const cruLv = () => !infMode && !!L && !!L.cru && L.cru.length > 0 && screen === 'game' && typeof infCruTick === 'function'; // niveau de l'éditeur avec des croiseurs
 let infMode = false; // partie « Vers l'infini » (infini.js) : un niveau sans fin, généré au hasard à mesure qu'on monte
 const customPlay = () => !!(testMode || playCtx || lvl >= 40 || infMode) && !homeBg; // niveau de l'éditeur, niveau perso ou niveau 41 et suivants (pas les niveaux 1 à 40)
@@ -226,9 +230,9 @@ let renderK = 1, slowAvg = 16, slowT = 0;
 function renderAdapt(fdt) {
   if (!infMode && renderK !== 1 && (screen !== 'game' || !launched)) { renderK = 1; slowT = 0; slowAvg = 16; resize(); buildTextures(); return; } // niveaux : chaque essai (et tout écran hors partie) repart en pleine définition
   if (infMode && infEnd && screen === 'game' && !homeTr && !document.hidden) { // après la mort : d'abord moins de particules, et en dernier recours moins de pixels
-    slowAvg += (Math.min(fdt * 1000, 60) - slowAvg) * 0.1; slowT = slowAvg > 24 ? slowT + fdt : 0;
+    slowAvg += (Math.min(fdt * 1000, 60) - slowAvg) * 0.1; slowT = slowAvg > 20 ? slowT + fdt : 0;
     if (gamePtrs.size) slowT = 0; // (pas de changement de netteté pendant un geste)
-    if (slowT > 0.8) { slowT = 0; slowAvg = 16; if (infEndK > 0.35) infEndK = Math.max(0.35, infEndK * 0.6); else if (renderK > infEndRK) { renderK = infEndRK; resize(); } }
+    if (slowT > 0.5) { slowT = 0; slowAvg = 16; if (infEndK > 0.35) infEndK = Math.max(0.35, infEndK * 0.6); else if (renderK > 0.65 && renderK >= infEndRK) { renderK *= 0.8; resize(); } }
     return;
   }
   if (screen !== 'game' || (infMode ? state !== 'play' : !launched) || homeTr || homeBg || document.hidden) { slowT = 0; return; } // niveaux : aussi après la fin (la matière continue de vivre)
@@ -2262,6 +2266,7 @@ cv.addEventListener('pointerdown', e => {
       return;
     }
   }
+  if (infMode && infRewind && state !== 'play') return; // le temps remonte (4D) : la vue suit le vaisseau, aucun geste ne la déplace
   if (state !== 'play') { // fin de partie : deux doigts = zoom et déplacement ; un appui court = boutons (ou les masquer / réafficher)
     gamePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try { cv.setPointerCapture(e.pointerId); } catch (err) {}
@@ -2325,13 +2330,13 @@ cv.addEventListener('pointermove', e => {
     if (homeDrag.on) { const q = homeDrag.p0 - dx / W; homeP = q < 0 ? q * 0.3 : q > 1 ? 1 + (q - 1) * 0.3 : q; } // au-delà des bords : ça résiste
     return;
   }
-  if (infMode && state !== 'play' && screen === 'game' && e.pointerType === 'touch' && !gamePtrs.has(e.pointerId)) { // doigt déjà posé au moment de la mort : il compte aussi
+  if (infMode && infEnd && state !== 'play' && screen === 'game' && e.pointerType === 'touch' && !gamePtrs.has(e.pointerId)) { // doigt déjà posé au moment de la mort : il compte aussi
     gamePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (gamePtrs.size >= 2) { endTap = null; endPan = null; pinchStart(); } else endPan = { id: e.pointerId, x: e.clientX, y: e.clientY, px: view.px, py: view.py, on: false }; }
   const g = gamePtrs.get(e.pointerId); if (g) { g.x = e.clientX; g.y = e.clientY; if (pinch && gamePtrs.size >= 2 && (!departed || state !== 'play')) pinchMove(); }
   if (endPan && endPan.id === e.pointerId && !pinch && (state !== 'play' || scouting)) { // fin de partie ou repérage : la carte suit le doigt
     const dx = e.clientX - endPan.x, dy = e.clientY - endPan.y;
     if (!endPan.on && hyp(dx, dy) > 12) { endPan.on = true; if (infMode) { endPan.x = e.clientX; endPan.y = e.clientY; return; } } // (« Vers l'infini » : le glissé part de là, sans à-coup)
-    if (endPan.on && infMode) { infCamHold(); view.px = endPan.px + dx; view.py = endPan.py + dy; if (infViewClamp()) { endPan.px = view.px - dx; endPan.py = view.py - dy; } return; }
+    if (endPan.on && infMode) { if (!infEnd) return; infCamHold(); view.px = endPan.px + dx; view.py = endPan.py + dy; if (infViewClamp()) { endPan.px = view.px - dx; endPan.py = view.py - dy; } return; }
     if (endPan.on) { const z = view.z, lim = W * Math.max(1, z); view.px = Math.max(-lim, Math.min(lim, endPan.px + dx)); view.py = Math.max(-H * Math.max(1, z), Math.min(H * Math.max(1, z), endPan.py + dy)); }
   }
   const t = touches.get(e.pointerId); if (t) { t.x = e.clientX; t.y = e.clientY; }
@@ -2368,7 +2373,7 @@ const release = e => {
       if (k >= 0) endAction(k); else endHide = !endHide;
     }
   }
-  if (infMode && state !== 'play') { // « Vers l'infini », après la mort : un doigt levé, les autres reprennent la vue là où elle est, sans saut
+  if (infMode && infEnd && state !== 'play') { // « Vers l'infini », après la mort : un doigt levé, les autres reprennent la vue là où elle est, sans saut
     if (!gamePtrs.delete(e.pointerId)) return; infTexT = performance.now();
     if (gamePtrs.size >= 2) pinchStart();
     else { pinch = null; if (gamePtrs.size === 1) { const [[id, q]] = gamePtrs; endPan = { id, x: q.x, y: q.y, px: view.px, py: view.py, on: true }; } }
@@ -5185,7 +5190,7 @@ function computeCamBase() {
 const camTarget = () => infMode ? ship.y - (bandTop - 25 - baseOy) / baseScale /* « Vers l'infini » : le vaisseau tout en bas, même au décollage */ : Math.max(0, Math.min(Math.max(0, worldH(L) - WORLD_H) + camBase, worldH(L) > WORLD_H ? ship.y - WORLD_H * 0.6 + camBase : camBase - Math.max(0, camStartY - ship.y)));
 function updateCam() {
   const now = performance.now(), dt = Math.min(0.1, (now - camLast) / 1000); camLast = now;
-  if (infMode) camY = infCamY !== null && state !== 'play' ? infCamY : camTarget(); // « Vers l'infini » : caméra calée sur le vaisseau (sans retard qui le ferait glisser et trembler)
+  if (infMode) camY = infCamY !== null && infEnd ? infCamY : camTarget(); // « Vers l'infini » : caméra calée sur le vaisseau (sans retard qui le ferait glisser et trembler)
   else if (worldH(L) <= WORLD_H) camY += (camTarget() - camY) * Math.min(1, dt * 4);
   else {
     const a = (now - sweepT) / 1000 / SWEEP;
@@ -5205,16 +5210,16 @@ function updateCam() {
 // vue avant le lancement : zoom (1 à 4) et déplacement à deux doigts
 let endPan = null, view = { z: 1, px: 0, py: 0 }, pinch = null, tapUndo = null, endTap = null, endHide = false, endVis = 1, endVisT = 0;
 const gamePtrs = new Map();
-// « Vers l'infini », après la mort : dès qu'on touche la vue, la caméra ne suit plus l'épave (infCamY) ; on peut aller partout où la scène
-// reste à l'écran, et les limites ne décalent pas le geste (il est repris d'où il en est)
+// « Vers l'infini », après la mort : dès qu'on touche la vue, la caméra ne suit plus l'épave (infCamY) ; on se déplace dans la
+// zone gardée (infEndBox), et les limites ne décalent pas le geste (il est repris d'où il en est)
 let infCamY = null, infTexT = 0;
 function infCamHold() { if (infCamY === null) infCamY = camY; infTexT = performance.now(); }
 function infViewClamp() {
-  const z = Math.max(1, view.z), x = Math.max(-W * z, Math.min(W, view.px)), y0 = view.py, x0 = view.px, y = Math.max(-H * z, Math.min(H, view.py)); view.px = x; view.py = y; return x !== x0 || y !== y0;
+  const z = view.z, Z = infEndBox, x0 = view.px, y0 = view.py, x = Math.max(W - (Z.x + Z.w) * z, Math.min(-Z.x * z, x0)), y = Math.max(H - (Z.y + Z.h) * z, Math.min(-Z.y * z, y0)); view.px = x; view.py = y; return Math.abs(x - x0) > 0.01 || Math.abs(y - y0) > 0.01;
 }
 // astres redessinés nets à la nouvelle échelle : un seul par image, et seulement ceux qu'on voit, une fois les doigts levés
 function infRetex() {
-  if (!infMode || !infEnd || screen !== 'game' || gamePtrs.size || performance.now() - infTexT < 180 || !B) return;
+  if (!infMode || !infEnd || infCamY === null || screen !== 'game' || gamePtrs.size || performance.now() - infTexT < 180 || !B) return;
   for (const b of B) { const t = textures[b.i]; if (!t || b.gone || b.bh) continue; const r = b.r * 1.3;
     if (ox + (b.x + r) * scale < 0 || ox + (b.x - r) * scale > W || oy + (b.y + r) * scale < 0 || oy + (b.y - r) * scale > H) continue;
     const want = Math.max(8, Math.min(1200, L.planets[b.i].r * scale * dpr * 2)); if (t.width > want * 0.85 && t.width < want * 2.5) continue;
@@ -5224,17 +5229,17 @@ function infRetex() {
 }
 let infTexLast = -1, infTexW = 0;
 function pinchStart() {
-  if (infMode && state !== 'play') infCamHold();
+  if (infMode && infEnd) infCamHold();
   const [a, b] = [...gamePtrs.values()], mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
   pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, wx: (mx - ox) / scale, wy: (my - oy) / scale, z: view.z };
 }
 function pinchMove() {
   const [a, b] = [...gamePtrs.values()], mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-  const z = Math.max(state !== 'play' ? 0.55 : 1, Math.min(4, pinch.z * (Math.hypot(a.x - b.x, a.y - b.y) || 1) / pinch.d)); // fin de partie : on peut dézoomer un peu plus que la vue de base
+  const z = Math.max(infMode && infEnd ? INF_END_Z : state !== 'play' && !infMode ? 0.55 : 1, Math.min(4, pinch.z * (Math.hypot(a.x - b.x, a.y - b.y) || 1) / pinch.d)); // fin de partie : on peut dézoomer un peu plus que la vue de base
   view.z = z; // le point du monde pris entre les doigts reste sous les doigts
   view.px = mx - baseOx * z - pinch.wx * baseScale * z;
   view.py = my - (baseOy - camY * baseScale) * z - pinch.wy * baseScale * z;
-  if (infMode && state !== 'play') { infTexT = performance.now(); if (infViewClamp()) pinchStart(); return; }
+  if (infMode && infEnd) { infTexT = performance.now(); if (infViewClamp()) pinchStart(); return; }
   const lk = infMode ? 0.35 : 1, lim = W * Math.max(1, z) * lk; view.px = Math.max(-lim, Math.min(lim, view.px)); view.py = Math.max(-H * Math.max(1, z) * lk, Math.min(H * Math.max(1, z) * lk, view.py)); // (« Vers l'infini » : la vue ne s'éloigne pas, pour rester fluide)
 }
 
@@ -5912,7 +5917,7 @@ function frame(now) {
   if ((screen === 'game') !== wakeWant) keepAwake(screen === 'game');
   infRetex(); moveWrecks(fdt); moveBigBlobs(fdt); moveFlyRocks(fdt); moveSparks(fdt);
   const starsHere = !!(B && B.some(b => b.star && !b.gone)); // une étoile : les débris qui l'approchent seront happés
-  const hitList = B && bigBlobs.length ? B.concat(bigBlobs) : B, capOf = new Map(); // obstacles des débris, et portée du canal de chaque étoile : une fois par image, pas par grain
+  const live = B && infMode ? B.filter(b => !b.gone) : B, hitList = live && bigBlobs.length ? live.concat(bigBlobs) : live, capOf = new Map(); // obstacles des débris, et portée du canal de chaque étoile : une fois par image, pas par grain
   if (starsHere) for (const S of B) if (S.star && !S.gone) capOf.set(S, Math.max(S.r * 3, zoneOf(L, S.i, 'dz') * S.r));
   if (starsHere && screen === 'game') auraEmit(fdt);
   const holes = B ? B.filter(b => b.bh && !b.gone) : []; // rien ne reste visible dans un trou noir
@@ -5932,7 +5937,7 @@ function frame(now) {
     }
     if (q.wait > 0) { q.wait -= fdt; continue; } // pixel encore accroché à l'épave : il part quand l'onde de choc l'atteint
     if (!q.grav && !q.rgb && B && screen === 'game') { // gaz du réacteur : il s'écrase sur l'astre et file le long de sa surface (décollage, atterrissage)
-      for (const b of B) {
+      for (const b of live) {
         if (b.star) continue;
         const dx = q.x - b.x, dy = q.y - b.y, d2 = dx * dx + dy * dy, br = b.h ? surfR(b, dx, dy) : b.r;
         if (d2 >= br * br) continue;
@@ -5945,10 +5950,10 @@ function frame(now) {
     }
     if (q.dust && B) { q.vx *= 1 - Math.min(1, 2.2 * fdt); q.vy *= 1 - Math.min(1, 2.2 * fdt); } // la poussière soulevée ralentit vite
     if (q.grav && B) { // débris d'anneaux : gravité des astres, et ils s'écrasent à leur surface
-      let [ax, ay] = q.ae ? auraPull(q) : q.ov !== undefined ? [0, 0] : grainGravity(B, q.x, q.y);
+      let [ax, ay] = q.ae ? auraPull(q) : q.ov !== undefined ? [0, 0] : grainGravity(live, q.x, q.y);
       if (q.free !== undefined && B[q.free]) { const o = B[q.free], dx = o.x - q.x, dy = o.y - q.y, d2 = Math.max(1, dx * dx + dy * dy), g = o.m / (d2 * Math.sqrt(d2)); ax -= g * dx; ay -= g * dy; }
       q.vx += ax * fdt; q.vy += ay * fdt;
-      if (q.tide === undefined && starsHere) for (const S of B) { // gouttes de magma, roches, poussières qui passent trop près : happées par le canal
+      if (q.tide === undefined && starsHere) for (const S of live) { // gouttes de magma, roches, poussières qui passent trop près : happées par le canal
         if (!S.star || S.gone) continue;
         const cap = capOf.get(S) ?? Math.max(S.r * 3, zoneOf(L, S.i, 'dz') * S.r);
         if ((q.x - S.x) ** 2 + (q.y - S.y) ** 2 < cap * cap) { q.tide = S.i; q.tb = 0; q.c = quantRGB(q.magma !== undefined && q.magma < 0.6 ? '255,170,80' : q.rgb || '200,180,160'); delete q.magma; tideCount++; break; }

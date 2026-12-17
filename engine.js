@@ -114,11 +114,12 @@ function stabilityOf(L, names = i => '#' + i) {
   }
   return { ok: true, margin: worst };
 }
+const GONE_B = [];
 function snapshot(L, t) {
   const withBelts = B => { B.belts = (L.belts || []).map((b, k) => [b, (L._lb && L._lb[k]) || {}]).filter(([b]) => B[b.p]).map(([b, lk]) => ({ p: b.p, x: B[b.p].x, y: B[b.p].y, r: b.r, w: b.w, e: b.e || 1, tilt: (b.tilt || 0) * Math.PI / 180, vc: lk.vc ?? b.vc ?? 0, rs: lk.rs ?? b.rs ?? 1 })); return B; }; // lk : retouche visuelle (couleurs, taille des rochers)
   const D = L._dyn;
   if (D) return withBelts(L.planets.map((p, i) => {
-    if (D.gone[i]) return { i, x: 1e7, y: 1e7, vx: 0, vy: 0, r: 0, m: 0, star: !!p.star, gone: true };
+    if (D.gone[i]) { const k = i * 2 + (p.star ? 1 : 0); return GONE_B[k] || (GONE_B[k] = { i, x: 1e7, y: 1e7, vx: 0, vy: 0, r: 0, m: 0, star: !!p.star, gone: true }); } // (objet réutilisé : rien à recalculer)
     const [x, y, vx, vy] = bodyPos(L, i, t);
     const r = D.rmax[i] ?? p.r; return { i, x, y, vx, vy, r, m: D.m[i] ?? bodyMass(p), star: !!p.star, bh: !!(D.bh && D.bh[i]), h: p.star ? undefined : D.h[i], w: p.star ? 0 : (p.spin || 0) + ((D.w && D.w[i]) || 0), za: p.star ? (D.merge && D.merge.s === i && D.merge.za !== undefined ? D.merge.za : zoneOf(L, i, 'az') * r) : 0 }; // (fusion d'étoiles en « Vers l'infini » : zone d'aspiration figée)
   }));
