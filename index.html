@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 471; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 472; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -387,7 +387,7 @@ function skyFree() { // les fonds qui ne servent plus : ni affiché, ni en fondu
   if (typeof infHist !== 'undefined') for (const h of infHist) if (h.g && h.g.sky) live.add(h.g.sky.cv);
   skyAll = skyAll.filter(c => { if (live.has(c)) return true; freeCv(c); return false; });
 }
-const skyKey = () => { const k = dawn ? dawn.key : (curLook && curLook.sky) || (L && L.sky); return k === 'hasard' ? skyRand : k; };
+const skyKey = () => { const k0 = dawn ? dawn.key : (!infMode && curLook && curLook.sky) || (L && L.sky), k = k0 === 'hasard' ? skyRand : k0; return infMode && SKY[k] && SKY[k].nv ? (SKY[skyRand] && !SKY[skyRand].nv ? skyRand : 'voie') : k; }; // « Vers l'infini » : jamais les fonds des niveaux 61 à 80 (la Ruche, la Faille…)
 // la Faille et les épaves, longues à peindre : gardées d'un essai à l'autre du même niveau
 const skyKeep = () => ['faille', 'epaves'].includes(skyKey()) ? [lvl, skyKey(), W, H, dpr].join() : '';
 function newSky() { if (!homeBg && !infMode && skyCv && skyCv.keep && skyCv.keep === skyKeep()) return; skySeed = (Math.random() * 1e9) | 0; const ks = Object.keys(SKY).filter(k => !(infMode && SKY[k].nv)); skyRand = ks[Math.floor(Math.random() * ks.length)]; buildSky(); }
@@ -1461,7 +1461,7 @@ function shadeAny(Bs, x, y, self = null) { // dans l'ombre d'au moins une étoil
   for (const S of Bs) {
     if (!S.star || S.bh || S.gone) continue;
     const dx = S.x - x, dy = S.y - y, l2 = dx * dx + dy * dy;
-    for (const p of Bs) { if (p.star || p.ns || p.gone) continue; let t = ((p.x - x) * dx + (p.y - y) * dy) / l2; t = Math.max(0, Math.min(1, t)); const cx = x + dx * t - p.x, cy = y + dy * t - p.y; if (cx * cx + cy * cy < (p.r + 12) * (p.r + 12)) return true; }
+    for (const p of Bs) { if (p.star || p.gone) continue; let t = ((p.x - x) * dx + (p.y - y) * dy) / l2; t = Math.max(0, Math.min(1, t)); const cx = x + dx * t - p.x, cy = y + dy * t - p.y; if (cx * cx + cy * cy < (p.r + 12) * (p.r + 12)) return true; }
     if (typeof cruBlocks === 'function' && (infCru.length || wrecks.length) && cruBlocks(x, y, S.x, S.y, self, true)) return true;
   }
   return false;
@@ -1472,7 +1472,7 @@ function shadowAt(Bs, x, y) {
   for (const S of Bs) {
     if (!S.star || S.bh || S.gone) continue; any = true;
     const dx = S.x - x, dy = S.y - y, l2 = dx * dx + dy * dy; let blocked = false;
-    for (const p of Bs) { if (p.star || p.ns) continue; let t = ((p.x - x) * dx + (p.y - y) * dy) / l2; t = Math.max(0, Math.min(1, t)); const cx = x + dx * t - p.x, cy = y + dy * t - p.y; if (cx * cx + cy * cy < p.r * p.r) { blocked = true; break; } }
+    for (const p of Bs) { if (p.star || p.gone) continue; let t = ((p.x - x) * dx + (p.y - y) * dy) / l2; t = Math.max(0, Math.min(1, t)); const cx = x + dx * t - p.x, cy = y + dy * t - p.y; if (cx * cx + cy * cy < p.r * p.r) { blocked = true; break; } }
     if (!blocked && !cruBlocks(x, y, S.x, S.y)) return false;
   }
   return any;
@@ -1481,6 +1481,7 @@ function drawShadows(Bs) {
   const stars = Bs.filter(shines);
   if (!stars.length) return;
   const shCru = typeof cruShadowPolys === 'function' ? cruShadowPolys() : []; // croiseurs présents : leurs silhouettes
+  const shGroups = []; { const m = new Map(); for (const P of shCru) { let a = m.get(P.own); if (!a) { m.set(P.own, a = []); shGroups.push(a); } a.push(P); } }
   // masques à basse résolution (réglable : haute 1/4, moyenne 1/6, basse 1/8) : l'agrandissement adoucit encore les bords
   const shL = SH_LEVELS[GFX.sh] || SH_LEVELS.haute, SH_DRAW = shL[1];
   const [acc, tmp, msk, lit, lacc, inter] = shadowCv, Q = 1 / shL[0], cw = Math.ceil(ctx.canvas.width * Q), ch = Math.ceil(ctx.canvas.height * Q), tf = new DOMMatrix([Q, 0, 0, Q, 0, 0]).multiply(ctx.getTransform());
@@ -1489,7 +1490,7 @@ function drawShadows(Bs) {
   { // masques réutilisés seulement si rien n'a bougé du tout (scène figée) ; sinon recalculés à chaque image : les ombres suivent exactement
     const m = ctx.getTransform();
     let k = cw + 'x' + ch + ':' + [m.a, m.b, m.c, m.d, m.e, m.f].join(',');
-    for (const p of Bs) if (!p.ns) k += (p.gone ? 'g' : '') + p.x + ',' + p.y + ',' + p.r + (p.h ? ',' + p.h.join(',') : '') + ';';
+    for (const p of Bs) k += (p.gone ? 'g' : '') + p.x + ',' + p.y + ',' + p.r + (p.h ? ',' + p.h.join(',') : '') + ';';
     for (const S of stars) { const P = L.planets[S.i]; k += liveRGB(S.i, P).join(',') + '/' + liveLum(S.i, P) + ';'; }
     for (const P of shCru) k += 'c' + P.key + ';';
     if (k === shadowMemo.k) { shadowComposite(acc, lacc, cw, ch, 0, 0); shAcc = [cw, ch]; return; }
@@ -1555,12 +1556,18 @@ function drawShadows(Bs) {
       tc.setTransform(1, 0, 0, 1, 0, 0); tc.globalAlpha = 1; tc.globalCompositeOperation = 'source-over'; tc.clearRect(0, 0, cw, ch); tc.setTransform(tf); tc.fillStyle = '#fff';
       g = tc;
       for (const p of Bs) {
-        if (p.star || p.gone || p.ns) continue;
+        if (p.star || p.gone) continue; // (les petites lunes de décor aussi)
         const fd = fades[p.i]; if (fd < 0.02) continue;
         tc.globalAlpha = fd < 0.999 ? fd : 1; // astre qui s'enfonce dans un autre : son ombre s'efface
         tc.beginPath(); cone(p, S, off); tc.fill();
       }
-      if (shCru.length) { tc.globalAlpha = 1; const sx0 = S.x, sy0 = S.y; for (const P of shCru) { const cx = P.cx, cy = P.cy, dx = cx - sx0, dy = cy - sy0, d = Math.hypot(dx, dy) || 1; tc.beginPath(); polyCone(P.pts, sx0 - dy / d * off, sy0 + dx / d * off); tc.fill(); } } // croiseurs : leur ombre, comme celle d'un astre
+      if (shCru.length) { // croiseurs et morceaux : leur ombre, comme celle d'un astre ; chacun retiré de sa propre ombre (pas de dents sur lui-même)
+        if (cruShC.width !== cw || cruShC.height !== ch) { cruShC.width = cw; cruShC.height = ch; } const k2 = cruShC.getContext('2d'), sx0 = S.x, sy0 = S.y;
+        for (const grp of shGroups) { k2.setTransform(1, 0, 0, 1, 0, 0); k2.globalCompositeOperation = 'source-over'; k2.clearRect(0, 0, cw, ch); k2.setTransform(tf); k2.fillStyle = '#fff'; g = k2;
+          for (const P of grp) { k2.beginPath(); polyCone(P.pts, sx0, sy0); k2.fill(); } // (depuis le centre de l'étoile, le même à chaque tirage : des bords nets, sans dents là où plusieurs ombres se croisent)
+          k2.globalCompositeOperation = 'destination-out'; for (const P of grp) { k2.beginPath(); P.pts.forEach((q, n) => n ? k2.lineTo(q[0], q[1]) : k2.moveTo(q[0], q[1])); k2.closePath(); k2.fill(); }
+          tc.save(); tc.setTransform(1, 0, 0, 1, 0, 0); tc.globalAlpha = 1; tc.drawImage(cruShC, 0, 0); tc.restore(); }
+        g = tc; }
       g = mc; tc.globalAlpha = 1;
       mc.setTransform(1, 0, 0, 1, 0, 0); mc.globalCompositeOperation = 'lighter'; mc.globalAlpha = 1 / SH_DRAW; mc.drawImage(tmp, 0, 0);
       mc.globalAlpha = 1; mc.globalCompositeOperation = 'source-over';
@@ -1588,7 +1595,7 @@ function drawShadows(Bs) {
 const shadowMemo = { k: '' };
 // grains d'anneaux décrochés (mode Niveaux) : tracés sur un calque à part, puis estompés là où le masque d'obscurité des ombres
 // est posé ; à l'ombre, on les distingue beaucoup moins. shAcc : taille du masque de cette image (null : pas d'ombre)
-let shAcc = null; const ringCv = document.createElement('canvas');
+let shAcc = null; const ringCv = document.createElement('canvas'), cruShC = document.createElement('canvas');
 // calque des objets (débris, coques de croiseurs) : ils prennent l'obscurité des ombres (mode Niveaux), comme les astres
 const objCv = document.createElement('canvas'); let objLast = null;
 function objLayerBegin(bb, swap = true) { // bb : [x0, y0, x1, y1] (monde) : la zone où l'on va dessiner (seule celle-ci est vidée puis posée)
@@ -2159,7 +2166,7 @@ function shadowCaster() {
   if (!S) return -1;
   const dx = S.x - ship.x, dy = S.y - ship.y, l2 = dx * dx + dy * dy;
   for (const p of B) {
-    if (p.star || p.ns) continue;
+    if (p.star || p.gone) continue;
     const t = Math.max(0, Math.min(1, ((p.x - ship.x) * dx + (p.y - ship.y) * dy) / l2)), cx = ship.x + dx * t - p.x, cy = ship.y + dy * t - p.y;
     if (cx * cx + cy * cy < p.r * p.r) return p.i;
   }
@@ -3219,7 +3226,7 @@ function shipPixelsOf(kind) {
 // le reste (souvent la tête) part d'un bloc en tournoyant (épave, wrecks) jusqu'à son propre choc. Les pixels gardent leur couleur,
 // subissent la gravité et s'écrasent sur les astres (comme les débris d'anneaux) ; dans une étoile, ils prennent sa couleur et s'évanouissent
 let wrecks = [];
-function shatter(pts, bd, star, body, sz, ix, iy, nx, ny, dustN) {
+function shatter(pts, bd, star, body, sz, ix, iy, nx, ny, dustN, pi = -1) { // pi : l'astre percuté (sa poussière prend les couleurs de sa roche)
   const bvx = bd ? bd.vx : 0, bvy = bd ? bd.vy : 0;
   let sp = 0; for (const q of pts) sp += hyp(q.vx - bvx, q.vy - bvy); sp /= Math.max(1, pts.length);
   for (const q of pts) {
@@ -3244,7 +3251,7 @@ function shatter(pts, bd, star, body, sz, ix, iy, nx, ny, dustN) {
       const pa = base + (Math.random() - 0.5) * 2 * span, px = bd.x + Math.cos(pa) * (bd.r + 0.6), py = bd.y + Math.sin(pa) * (bd.r + 0.6);
       const a = pa + (Math.random() - 0.5) * 1.1, v = 10 + Math.random() * (20 + sp * 0.35), d = hyp(px - ix, py - iy);
       particles.push({ x: px, y: py, vx: bvx + Math.cos(a) * v + tvx * 0.2, vy: bvy + Math.sin(a) * v + tvy * 0.2, wait: Math.min(0.25, d / 120),
-        life: Infinity, max: 1, rgb: body, sz: sz * (0.8 + Math.random() * 0.5), grav: true, slide: true }); // reste posée jusqu'à la partie suivante
+        life: Infinity, max: 1, rgb: (pi >= 0 && texPixel(pi, Math.cos(pa) * (bd.r - 1 - Math.random() * Math.min(bd.r * 0.3, 8)), Math.sin(pa) * (bd.r - 1 - Math.random() * Math.min(bd.r * 0.3, 8)))) || body, sz: sz * (0.8 + Math.random() * 0.5), grav: true, slide: true }); // reste posée jusqu'à la partie suivante (à la couleur de la roche, là où elle est arrachée)
     }
   }
   flashes.push({ x: ix, y: iy, r: 26 + sp * 0.25, t0: performance.now(), rgb: star ? body : '255,255,255' }); // l'instant du contact
@@ -3259,7 +3266,7 @@ function impactSpray(i, b, ix, iy, nx, ny, spd) {
   for (let q = 0; q < n; q++) { const d = b.r - 1 - rnd() * Math.min(b.r * 0.3, 10), a = Math.atan2(ny, nx) + (rnd() - 0.5) * 0.3; // pixels fins : ils retombent et restent posés
     put((12 + spd * 0.75 * rnd()) * (0.35 + rnd()), 1.1, { life: Infinity, max: 1, rgb: texPixel(i, Math.cos(a) * d, Math.sin(a) * d) || body, sz: 0.4 + rnd() * 0.4, slide: true }); }
   for (let q = 0; q < n * 1.2; q++) { const hot = rnd() < 0.3, life = 0.5 + rnd() * 1.6; // particules fines : rapides, elles s'estompent
-    put((30 + spd * 1.3 * rnd()) * (0.4 + rnd()), 1.5, { life, max: life, rgb: hot ? (rnd() < 0.5 ? '255,214,150' : '255,150,70') : body, sz: 0.25 + rnd() * 0.3 }); }
+    put((30 + spd * 1.3 * rnd()) * (0.4 + rnd()), 1.5, { life, max: life, rgb: hot ? (rnd() < 0.5 ? '255,214,150' : '255,150,70') : (texPixel(i, (ix - b.x) * (0.97 - rnd() * 0.1), (iy - b.y) * (0.97 - rnd() * 0.1)) || body), sz: 0.25 + rnd() * 0.3 }); }
 }
 function boom(pi = -1, why = '') {
   let star = (why === 'star' || why === 'aspire') && pi >= 0, body = pi >= 0 ? bodyColor(pi) : null, bd = pi >= 0 ? B[pi] : null;
@@ -3302,7 +3309,7 @@ function boom(pi = -1, why = '') {
       if (!rest.length) hit = pts;
     }
   }
-  shatter(hit, bd, star, body, sz, ix, iy, nx, ny, Math.round(110 * hit.length / pts.length));
+  shatter(hit, bd, star, body, sz, ix, iy, nx, ny, Math.round(110 * hit.length / pts.length), pi >= 0 && why !== 'belt' ? pi : -1);
   const scx = rest.flat().reduce((a, q) => a + q.x, 0) / Math.max(1, rest.flat().length), scy = rest.flat().reduce((a, q) => a + q.y, 0) / Math.max(1, rest.flat().length);
   for (const part of rest) { // chaque morceau intact s'envole : il garde l'élan le long de la surface, est repoussé par le choc et tournoie
     let cx = 0, cy = 0; for (const q of part) { cx += q.x; cy += q.y; } cx /= part.length; cy /= part.length;

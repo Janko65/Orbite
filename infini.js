@@ -1734,7 +1734,7 @@ function cruCasters() {
 }
 function cruShadowPolys() { // pour le dessin des ombres : la silhouette de chacun, en coordonnées du monde
   const out = []; for (const q of cruCasters()) { const ca = Math.cos(q.a), sa = Math.sin(q.a), pts = q.hull.map(([lx, ly]) => [q.x + lx * ca - ly * sa, q.y + lx * sa + ly * ca]);
-    out.push({ pts, cx: q.x, cy: q.y, key: q.x.toFixed(1) + ',' + q.y.toFixed(1) + ',' + q.a.toFixed(3) + ',' + q.hull.length }); }
+    out.push({ pts, cx: q.x, cy: q.y, own: q.o, key: q.x.toFixed(1) + ',' + q.y.toFixed(1) + ',' + q.a.toFixed(3) + ',' + q.hull.length }); }
   return out;
 }
 function cruBlocks(x, y, sx, sy, self = null, look = false) { // le segment (x, y) → (sx, sy) (vers une étoile) passe-t-il par un croiseur (ou un morceau, pour l'apparence : look) autre que self ?

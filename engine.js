@@ -183,7 +183,7 @@ function inShadow(B, x, y) {
     let blocked = false;
     const dx = S.x - x, dy = S.y - y, l2 = dx * dx + dy * dy;
     for (const p of B) {
-      if (p.star || p.ns) continue; // ns : petit astre de décor, sans ombre
+      if (p.star || p.gone) continue; // (les petits astres de décor font aussi de l'ombre)
       let t = ((p.x - x) * dx + (p.y - y) * dy) / l2; t = Math.max(0, Math.min(1, t));
       const cx = x + dx * t - p.x, cy = y + dy * t - p.y;
       if (cx * cx + cy * cy < p.r * p.r) { blocked = true; break; }
