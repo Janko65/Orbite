@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 466; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 471; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -1001,8 +1001,22 @@ function drawRings(p, x, y, front, i, hp) {
   if (front) { if (hp) profPath(x, y, hp, 0); else { ctx.beginPath(); ctx.arc(x, y, p.r, 0, Math.PI * 2); } ctx.clip(); }
   ctx.translate(x, y); ctx.rotate(f.tilt); ctx.scale(1, f.flat);
   if (front) { const R = Math.max(...f.bands.map(b => b[3])) * p.r * 1.1; ctx.beginPath(); ctx.rect(-R, 0, 2 * R, R); ctx.clip(); }
-  for (const q of ringPaths(p, i, holes)) { ctx.globalAlpha = q.al; ctx.fillStyle = shade(c, q.k); ctx.fill(q.path); }
+  const paths = ringPaths(p, i, holes);
+  for (const q of paths) { ctx.globalAlpha = q.al; ctx.fillStyle = shade(c, q.k); ctx.fill(q.path); }
   ctx.restore();
+  // dans l'ombre de son astre (mode Niveaux) : la partie des anneaux derrière lui, vue de l'étoile, s'assombrit nettement
+  if (!infMode && B && !p.star && screen !== 'editor') for (const S of B) {
+    if (!S || !S.star || S.gone || S.bh) continue;
+    const dx = x - S.x, dy = y - S.y, d = Math.hypot(dx, dy); if (d <= p.r * 1.05) continue;
+    const base = Math.atan2(dy, dx), b = Math.asin(Math.min(1, p.r / d)), far = 6000;
+    const T1 = [x + Math.cos(base + Math.PI / 2) * p.r, y + Math.sin(base + Math.PI / 2) * p.r], T2 = [x + Math.cos(base - Math.PI / 2) * p.r, y + Math.sin(base - Math.PI / 2) * p.r];
+    ctx.save(); ctx.beginPath(); ctx.moveTo(T1[0], T1[1]); ctx.lineTo(T1[0] + Math.cos(base + b) * far, T1[1] + Math.sin(base + b) * far); ctx.lineTo(T2[0] + Math.cos(base - b) * far, T2[1] + Math.sin(base - b) * far); ctx.lineTo(T2[0], T2[1]); ctx.closePath(); ctx.clip();
+    if (front) { if (hp) profPath(x, y, hp, 0); else { ctx.beginPath(); ctx.arc(x, y, p.r, 0, Math.PI * 2); } ctx.clip(); }
+    ctx.translate(x, y); ctx.rotate(f.tilt); ctx.scale(1, f.flat);
+    if (front) { const R = Math.max(...f.bands.map(b => b[3])) * p.r * 1.1; ctx.beginPath(); ctx.rect(-R, 0, 2 * R, R); ctx.clip(); }
+    ctx.fillStyle = '#05060a'; for (const q of paths) { ctx.globalAlpha = q.al * 0.7; ctx.fill(q.path); }
+    ctx.restore();
+  }
 }
 // coordonnées du point (px, py) dans le plan des anneaux de l'astre p situé en (x, y)
 function ringLocal(p, x, y, px, py) {
@@ -1442,9 +1456,31 @@ const shadowCv = [0, 1, 2, 3, 4, 5].map(() => document.createElement('canvas')),
 const GFX = (() => { const d = { sh: 'haute', pa: 1, de: 'fin' }; try { return Object.assign(d, JSON.parse(localStorage.getItem('orbite-gfx') || '{}')); } catch (e) { return d; } })();
 const SH_LEVELS = { haute: [4, 5], moyenne: [6, 3], basse: [8, 1] }; // ombres : [résolution du calque (1/n), tirages pour la pénombre]
 const saveGfx = () => { try { localStorage.setItem('orbite-gfx', JSON.stringify(GFX)); } catch (e) {} }; // SH_SAMPLES : ombre calculée pour le jeu (inchangée) ; SH_DRAW : tirages pour le dessin
+// à l'ombre ? Les astres (inShadow), et aussi les croiseurs : chaque étoile doit être cachée par l'un ou l'autre
+function shadeAny(Bs, x, y, self = null) { // dans l'ombre d'au moins une étoile (astre ou croiseur) ? (pour savoir s'il faut assombrir un objet)
+  for (const S of Bs) {
+    if (!S.star || S.bh || S.gone) continue;
+    const dx = S.x - x, dy = S.y - y, l2 = dx * dx + dy * dy;
+    for (const p of Bs) { if (p.star || p.ns || p.gone) continue; let t = ((p.x - x) * dx + (p.y - y) * dy) / l2; t = Math.max(0, Math.min(1, t)); const cx = x + dx * t - p.x, cy = y + dy * t - p.y; if (cx * cx + cy * cy < (p.r + 12) * (p.r + 12)) return true; }
+    if (typeof cruBlocks === 'function' && (infCru.length || wrecks.length) && cruBlocks(x, y, S.x, S.y, self, true)) return true;
+  }
+  return false;
+}
+function shadowAt(Bs, x, y) {
+  if (typeof cruBlocks !== 'function' || !infCru.length) return inShadow(Bs, x, y);
+  let any = false;
+  for (const S of Bs) {
+    if (!S.star || S.bh || S.gone) continue; any = true;
+    const dx = S.x - x, dy = S.y - y, l2 = dx * dx + dy * dy; let blocked = false;
+    for (const p of Bs) { if (p.star || p.ns) continue; let t = ((p.x - x) * dx + (p.y - y) * dy) / l2; t = Math.max(0, Math.min(1, t)); const cx = x + dx * t - p.x, cy = y + dy * t - p.y; if (cx * cx + cy * cy < p.r * p.r) { blocked = true; break; } }
+    if (!blocked && !cruBlocks(x, y, S.x, S.y)) return false;
+  }
+  return any;
+}
 function drawShadows(Bs) {
   const stars = Bs.filter(shines);
   if (!stars.length) return;
+  const shCru = typeof cruShadowPolys === 'function' ? cruShadowPolys() : []; // croiseurs présents : leurs silhouettes
   // masques à basse résolution (réglable : haute 1/4, moyenne 1/6, basse 1/8) : l'agrandissement adoucit encore les bords
   const shL = SH_LEVELS[GFX.sh] || SH_LEVELS.haute, SH_DRAW = shL[1];
   const [acc, tmp, msk, lit, lacc, inter] = shadowCv, Q = 1 / shL[0], cw = Math.ceil(ctx.canvas.width * Q), ch = Math.ceil(ctx.canvas.height * Q), tf = new DOMMatrix([Q, 0, 0, Q, 0, 0]).multiply(ctx.getTransform());
@@ -1455,6 +1491,7 @@ function drawShadows(Bs) {
     let k = cw + 'x' + ch + ':' + [m.a, m.b, m.c, m.d, m.e, m.f].join(',');
     for (const p of Bs) if (!p.ns) k += (p.gone ? 'g' : '') + p.x + ',' + p.y + ',' + p.r + (p.h ? ',' + p.h.join(',') : '') + ';';
     for (const S of stars) { const P = L.planets[S.i]; k += liveRGB(S.i, P).join(',') + '/' + liveLum(S.i, P) + ';'; }
+    for (const P of shCru) k += 'c' + P.key + ';';
     if (k === shadowMemo.k) { shadowComposite(acc, lacc, cw, ch, 0, 0); shAcc = [cw, ch]; return; }
     shadowMemo.k = k;
   }
@@ -1494,6 +1531,16 @@ function drawShadows(Bs) {
     for (const q of back) g.lineTo(q[0], q[1]);
     g.closePath();
   };
+  // ombre d'une silhouette polygonale convexe (croiseur) : bords tangents vus de la source, puis sa face cachée
+  const polyCone = (P, sx, sy) => {
+    const n = P.length; if (n < 3) return; let cx = 0, cy = 0; for (const q of P) { cx += q[0]; cy += q[1]; } cx /= n; cy /= n; const base = Math.atan2(cy - sy, cx - sx), A = P.map(q => { const a = Math.atan2(q[1] - sy, q[0] - sx) - base; return Math.atan2(Math.sin(a), Math.cos(a)); });
+    let i1 = 0, i2 = 0; for (let k = 1; k < n; k++) { if (A[k] > A[i1]) i1 = k; if (A[k] < A[i2]) i2 = k; }
+    const far = 20000, T1 = P[i1], T2 = P[i2], e1 = Math.hypot(T1[0] - sx, T1[1] - sy) || 1, e2 = Math.hypot(T2[0] - sx, T2[1] - sy) || 1;
+    const walk = st => { const out = []; for (let k = i2; ; k = (k + st + n) % n) { out.push(P[k]); if (k === i1) break; } return out; };
+    const wa = walk(1), wb = walk(-1), mid = w => { const q = w[w.length >> 1]; return Math.hypot(q[0] - sx, q[1] - sy); }, back = mid(wa) > mid(wb) ? wa : wb;
+    g.moveTo(T1[0], T1[1]); g.lineTo(T1[0] + (T1[0] - sx) / e1 * far, T1[1] + (T1[1] - sy) / e1 * far); g.lineTo(T2[0] + (T2[0] - sx) / e2 * far, T2[1] + (T2[1] - sy) / e2 * far);
+    for (const q of back) g.lineTo(q[0], q[1]); g.closePath();
+  };
   stars.forEach((S, si) => {
     const share = starWeight(S) / wsum, P = L.planets[S.i];
     // 1) ombre de cette étoile (0 → 1), tirée depuis plusieurs points de son disque : pénombre diffuse
@@ -1513,6 +1560,7 @@ function drawShadows(Bs) {
         tc.globalAlpha = fd < 0.999 ? fd : 1; // astre qui s'enfonce dans un autre : son ombre s'efface
         tc.beginPath(); cone(p, S, off); tc.fill();
       }
+      if (shCru.length) { tc.globalAlpha = 1; const sx0 = S.x, sy0 = S.y; for (const P of shCru) { const cx = P.cx, cy = P.cy, dx = cx - sx0, dy = cy - sy0, d = Math.hypot(dx, dy) || 1; tc.beginPath(); polyCone(P.pts, sx0 - dy / d * off, sy0 + dx / d * off); tc.fill(); } } // croiseurs : leur ombre, comme celle d'un astre
       g = mc; tc.globalAlpha = 1;
       mc.setTransform(1, 0, 0, 1, 0, 0); mc.globalCompositeOperation = 'lighter'; mc.globalAlpha = 1 / SH_DRAW; mc.drawImage(tmp, 0, 0);
       mc.globalAlpha = 1; mc.globalCompositeOperation = 'source-over';
@@ -1541,6 +1589,25 @@ const shadowMemo = { k: '' };
 // grains d'anneaux décrochés (mode Niveaux) : tracés sur un calque à part, puis estompés là où le masque d'obscurité des ombres
 // est posé ; à l'ombre, on les distingue beaucoup moins. shAcc : taille du masque de cette image (null : pas d'ombre)
 let shAcc = null; const ringCv = document.createElement('canvas');
+// calque des objets (débris, coques de croiseurs) : ils prennent l'obscurité des ombres (mode Niveaux), comme les astres
+const objCv = document.createElement('canvas'); let objLast = null;
+function objLayerBegin(bb, swap = true) { // bb : [x0, y0, x1, y1] (monde) : la zone où l'on va dessiner (seule celle-ci est vidée puis posée)
+  if (infMode || !shAcc || !bb) return null;
+  const cw0 = ctx.canvas.width, ch0 = ctx.canvas.height; if (objCv.width !== cw0 || objCv.height !== ch0) { objCv.width = cw0; objCv.height = ch0; objLast = null; }
+  const m = ctx.getTransform(), X0 = Math.max(0, Math.floor(bb[0] * m.a + m.e) - 4), Y0 = Math.max(0, Math.floor(bb[1] * m.d + m.f) - 4), X1 = Math.min(cw0, Math.ceil(bb[2] * m.a + m.e) + 4), Y1 = Math.min(ch0, Math.ceil(bb[3] * m.d + m.f) + 4);
+  if (X1 <= X0 || Y1 <= Y0) return null;
+  const g = objCv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+  g.clearRect(X0, Y0, X1 - X0, Y1 - Y0);
+  g.setTransform(m); const keep = ctx; if (swap) ctx = g; return { keep, g, r: [X0, Y0, X1 - X0, Y1 - Y0] };
+}
+function objLayerEnd(o) {
+  if (!o) return; ctx = o.keep;
+  const g = o.g, [cw, ch] = shAcc, [x, y, w, h] = o.r, kx = cw / objCv.width, ky = ch / objCv.height;
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-atop'; g.globalAlpha = SH_MAX; g.imageSmoothingEnabled = true;
+  g.drawImage(shadowCv[0], x * kx, y * ky, w * kx, h * ky, x, y, w, h); g.restore(); // l'obscurité des ombres, seulement sur ce qui est dessiné
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over'; ctx.drawImage(objCv, x, y, w, h, x, y, w, h); ctx.restore();
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.clearRect(x, y, w, h); g.restore(); // (le calque reste vide)
+}
 function shadowComposite(acc, lacc, cw, ch, de, df) { // pose les masques (lumière colorée, puis obscurité) sur la scène
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true;
   ctx.globalCompositeOperation = 'screen'; ctx.drawImage(lacc, 0, 0, cw, ch, de, df, ctx.canvas.width, ctx.canvas.height);
@@ -2035,6 +2102,7 @@ let nameT = -1e9, nameKey = '', recMode = null, testRec = null, testRuns = null;
 // morceaux nés d'une planète coupée en deux : propres à la partie en cours
 function stripFrags(Lx) { if (!Lx) return; if (Lx.planets.some(p => p.frag)) Lx.planets = Lx.planets.filter(p => !p.frag); delete Lx._dyn; }
 function loadLevel(i, obj) {
+  if (typeof cruTexGen !== 'undefined') cruTexGen++; // (textures de croiseurs en attente : abandonnées)
   if (shipReroll) { shipReroll = false; shipKind = randomShip(); } // « Aléatoire » : vaisseau détruit à l'essai précédent → un nouveau
   infMode = infEnd = false; SHIP_GK = 1; SHIP_GK_SKIP = -1; SHIP_GK_STAR = 0; SHIP_GK_BODY = null; cancelJobs(); if (!obj) setLastMode('niveaux'); stripFrags(L); homeBg = false;
   shipPixelsOf(shipKind); // pixels du vaisseau préparés dès le chargement : rien à calculer au moment du choc
@@ -2882,7 +2950,7 @@ function tick() {
     else th = steer(B0, ship, ap[auto.i][0], ap[auto.i][1], auto.i < ap.length - 1 ? auto.P.vmax : 0, auto.P);
   }
   if (fuel <= 0) th = null;
-  shadowNow = !infMode && inShadow(B0, ship.x, ship.y); // « Vers l'infini » : pas d'ombre
+  shadowNow = !infMode && shadowAt(B0, ship.x, ship.y); // « Vers l'infini » : pas d'ombre
   const thG = th; // la poussée Gamma marche aussi dans l'ombre
   if (shadowNow) th = null; // dans l'ombre : gaz coupés
   gammaTh = gammaOn ? thG : null; if (gammaOn) th = null; // commandes bleues : la poussée Gamma pousse l'astre, pas le vaisseau
@@ -5748,6 +5816,13 @@ function draw() {
     if (al >= 1) { if (q.fsr !== q.rgb || !q.fs) { q.fsr = q.rgb; q.fs = `rgb(${q.rgb || '255,255,255'})`; } put(q.fs, q.x - qs, q.y - qs, qs * 2); continue; }
     { const fs = rgbaFS(q.rgb || '255,255,255', Math.round(al * 24) / 24); let a = fade.get(fs); if (!a) fade.set(fs, a = []); a.push(q.x, q.y, qs); } /* grain qui s'estompe : regroupé par couleur et opacité */
   }
+  let objL = null; { // débris (vaisseau, croiseurs) : sur un calque, assombri là où tombent les ombres
+    let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; const ex = (x, y, r) => { if (x - r < x0) x0 = x - r; if (y - r < y0) y0 = y - r; if (x + r > x1) x1 = x + r; if (y + r > y1) y1 = y + r; };
+    fade.forEach(a => { for (let i = 0; i < a.length; i += 3) ex(a[i], a[i + 1], a[i + 2]); }); for (const a of dust) if (a) for (let i = 0; i < a.length; i += 3) ex(a[i], a[i + 1], a[i + 2]);
+    for (const [, a] of opaque) for (let i = 0; i < a.length; i += 3) ex(a[i], a[i + 1], a[i + 2]); for (const w of wrecks) ex(w.x, w.y, (w.rc || 30) + 4);
+    let dark = false; if (x1 > x0) { for (const w of wrecks) if (shadeAny(B, w.x, w.y, w)) { dark = true; break; } // rien à l'ombre : pas de calque
+      if (!dark) { let n = 0; for (const q of particles) { if (q.tide !== undefined || q.x < x0 || q.x > x1 || q.y < y0 || q.y > y1) continue; if (++n > 40) break; if (shadeAny(B, q.x, q.y)) { dark = true; break; } } } }
+    if (dark) objL = objLayerBegin([Math.max(x0, cvx0), Math.max(y0, cvy0), Math.min(x1, cvx1), Math.min(y1, cvy1)]); } // (débris (vaisseau, croiseurs) : sur un calque, assombri là où tombent les ombres
   fade.forEach((a, fs) => { ctx.fillStyle = fs; for (let i = 0; i < a.length; i += 3) dot1(a[i], a[i + 1], a[i + 2]); });
   dust.forEach((a, key) => { if (!a) return; ctx.fillStyle = DUST_FS[key / 5 | 0][key % 5]; ctx.beginPath(); for (let i = 0; i < a.length; i += 3) ctx.rect(a[i] - a[i + 2], a[i + 1] - a[i + 2], a[i + 2] * 2, a[i + 2] * 2); ctx.fill(); });
   for (const w of wrecks) { // épave intacte qui tournoie
@@ -5756,6 +5831,7 @@ function draw() {
     for (const p of w.pix) { if (!p[3]) p[3] = `rgb(${p[2]})`; put(p[3], w.x + p[0] * c - p[1] * s - qs, w.y + p[0] * s + p[1] * c - qs, qs * 2, true); } // l'épave garde ses pixels (c'est l'image du vaisseau)
   }
   for (const [key, a] of opaque) { const sq = key.endsWith('|'); gid++; ctx.fillStyle = sq ? key.slice(0, -1) : key; for (let i = 0; i < a.length; i += 3) { const r = a[i + 2] / 2; if (sq) ctx.fillRect(a[i], a[i + 1], a[i + 2], a[i + 2]); else if (!dup(a[i] + r, a[i + 1] + r)) dot1(a[i] + r, a[i + 1] + r, r); } }
+  objLayerEnd(objL);
   if (rg.size) {
     const cw0 = ctx.canvas.width, ch0 = ctx.canvas.height; if (ringCv.width !== cw0 || ringCv.height !== ch0) { ringCv.width = cw0; ringCv.height = ch0; }
     const rc = ringCv.getContext('2d'), tf0 = ctx.getTransform();
@@ -5909,7 +5985,7 @@ function draw() {
     const r = validBtn().w / 2; ctx.beginPath(); ctx.arc(ctrl.x, ctrl.y, r, 0, Math.PI * 2); ctx.fillStyle = 'rgba(20,60,100,0.85)'; ctx.fill(); ctx.strokeStyle = '#87cefa'; ctx.lineWidth = 2; ctx.stroke();
     ctx.fillStyle = '#e6f7ff'; ctx.font = `700 ${Math.round(r * 0.36)}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('Éjection', ctrl.x, ctrl.y);
   }
-  const shadowed = state === 'play' && !infMode && inShadow(B, ship.x, ship.y);
+  const shadowed = state === 'play' && !infMode && shadowAt(B, ship.x, ship.y);
   ctx.globalAlpha = shadowed ? 0.3 : 1;
   if (!(gammaOn && gammaFired && state === 'play')) { shipPath(ctx, ctrl.x, ctrl.y, ctrlUp() ? -Math.PI / 2 : ship.ang, ctrl.r * 0.22); ctx.fillStyle = '#fff'; ctx.fill(); }
   ctx.globalAlpha = 1;
