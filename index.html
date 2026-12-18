@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 454; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 455; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -229,9 +229,11 @@ checkModifiedLevels();
 // « Vers l'infini » : si les images arrivent trop lentement (moyenne au-dessus de 21 ms pendant plus d'une seconde), le jeu se dessine
 // avec moins de pixels (définition ×0,8 à chaque cran, jusqu'à 1 pixel par point) ; retour à la normale en quittant le mode
 let renderK = 1, slowAvg = 16, slowT = 0;
-// mode Niveaux : jamais de baisse de définition. Si les images ralentissent, ce sont les grains d'anneaux décrochés qui se font plus rares :
-// au-delà de ringCapLv grains, les plus anciens s'effacent doucement. Le plafond baisse quand ça rame et remonte quand tout va bien
-const RING_LV_MAX = 8000, RING_LV_MIN = 2000; let ringCapLv = RING_LV_MAX, ringOkT = 0;
+// mode Niveaux : jamais de baisse de définition. Un anneau qui se décroche donne au plus RING_LV_HI grains ; ensuite le plafond descend
+// doucement jusqu'à RING_LV_LO en RING_LV_T secondes (les grains ont le temps de s'éparpiller), et au-delà les plus anciens s'effacent.
+// Si les images ralentissent, ringPerf réduit ce plafond (il remonte quand tout va bien)
+const RING_LV_HI = 20000, RING_LV_LO = 12500, RING_LV_T = 20; let ringPerf = 1, ringOkT = 0, ringRelT = -1e9;
+const ringCapNow = () => ringPerf * (RING_LV_LO + (RING_LV_HI - RING_LV_LO) * Math.max(0, 1 - (performance.now() / 1000 - ringRelT) / RING_LV_T));
 function renderAdapt(fdt) {
   if (!infMode && renderK !== 1 && (screen !== 'game' || !launched)) { renderK = 1; slowT = 0; slowAvg = 16; resize(); buildTextures(); return; } // niveaux : chaque essai (et tout écran hors partie) repart en pleine définition
   if (infMode && infEnd && screen === 'game' && !homeTr && !document.hidden) { // après la mort : d'abord moins de particules, et en dernier recours moins de pixels
@@ -244,8 +246,8 @@ function renderAdapt(fdt) {
   slowAvg += (fdt * 1000 - slowAvg) * 0.1;
   slowT = slowAvg > 21 ? slowT + fdt : 0;
   if (!infMode) { // niveaux : moins de grains d'anneaux plutôt que moins de pixels
-    if (slowT > 0.6) { slowT = 0; slowAvg = 16; ringOkT = 0; ringCapLv = Math.max(RING_LV_MIN, Math.round(ringCapLv * 0.7)); }
-    else if (slowAvg < 18 && ringCapLv < RING_LV_MAX && (ringOkT += fdt) > 3) { ringOkT = 0; ringCapLv = Math.min(RING_LV_MAX, Math.round(ringCapLv * 1.15)); }
+    if (slowT > 0.6) { slowT = 0; slowAvg = 16; ringOkT = 0; ringPerf = Math.max(0.15, ringPerf * 0.7); }
+    else if (slowAvg < 18 && ringPerf < 1 && (ringOkT += fdt) > 3) { ringOkT = 0; ringPerf = Math.min(1, ringPerf * 1.15); }
     return;
   }
   const full = Math.min(window.devicePixelRatio || 1, 2);
@@ -4215,6 +4217,7 @@ function ringReleaseStep() {
   for (const k in D.ringRel) {
     const i = +k, e = D.ringRel[k], p = visP(i), b = bodyNow(i), f = ringForm(p), rows = ringCells(p), da = Math.PI * 2 / RING_SEG, holes = ringHoles[i] || (ringHoles[i] = new Set());
     const c = Math.cos(f.tilt), sn = Math.sin(f.tilt), base = ringColor(p), m = D.gone[i] ? 0 : D.m[i] ?? bodyMass(p), out = Math.max(...rows.map(r => r.b)) * p.r;
+    if (!infMode && e.N === undefined) { e.N = Math.max(1, Math.min(ringPx(), RING_LV_HI / Math.max(1, rows.length * RING_SEG - holes.size))); ringRelT = performance.now() / 1000; } // niveaux : au plus 20 000 grains
     if (infMode && e.N === undefined) { let nr = 0; for (const q of particles) if (q.ring && !q.dead) nr++; e.N = Math.max(2, Math.min(ringPx(), Math.floor((infRingCap() - nr) / Math.max(1, rows.length * RING_SEG - holes.size)))); } // autant de grains partout, dans la limite permise : aucune partie ne manque
     const R = D.gone[i] ? Infinity : (wt - e.t0) * out * 0.7 + 3, fx = b.x + e.fx, fy = b.y + e.fy; // l'onde fait le tour en ~3 s (tout, d'un coup, si l'astre n'est plus)
     let left = 0;
@@ -4226,7 +4229,7 @@ function ringReleaseStep() {
         if (dd > R) { left++; continue; }
         holes.add(id);
         const kx = wx - fx, ky = wy - fy, kl = hyp(kx, ky) || 1;
-        for (let n = 0, N = e.N ?? ringPx(); n < N; n++) { // (plusieurs pixels par case en infini, chacun à sa place dans la case)
+        for (let n = 0, N = e.N === undefined ? ringPx() : Math.floor(e.N) + (Math.random() < e.N % 1 ? 1 : 0); n < N; n++) { // (plusieurs pixels par case en infini, chacun à sa place dans la case)
           const aj = (sg + Math.random()) * da, rr = r0 + (Math.random() - 0.5) * RING_DR * p.r, lx = rr * Math.cos(aj), ly = rr * Math.sin(aj) * f.flat, vlx = -Math.sin(aj) * v, vly = Math.cos(aj) * v * f.flat;
           const kv = e.kick * Math.max(0, 1 - dd / (out * 1.2)) * (0.5 + Math.random()); // près du choc : soufflé vers l'extérieur
           particles.push({ x: b.x + lx * c - ly * sn, y: b.y + lx * sn + ly * c, vx: b.vx + vlx * c - vly * sn + kx / kl * kv, vy: b.vy + vlx * sn + vly * c + ky / kl * kv, life: Infinity, max: 1, rgb, sz: RING_PX_SZ, grav: true, slide: true, ring: true, ov: infMode && ly > 0 && !D.gone[i] ? i : undefined }); // (ov : il passe devant l'astre, sans s'y écraser)
@@ -6305,7 +6308,7 @@ function frame(now) {
   tideCount = 0; seamCount = 0; dustCount = 0; for (const q of particles) { if (q.tide !== undefined) tideCount++; if (q.seam) seamCount++; else if (q.mdust !== undefined) dustCount++; }
   if (!infMode) { // niveaux : au-delà du plafond, les grains d'anneaux les plus anciens s'effacent doucement (1 à 2 s)
     let nr = 0; for (const q of particles) if (q.ring && q.life === Infinity) nr++;
-    let ex = nr - ringCapLv; if (ex > 0) for (const q of particles) { if (q.ring && q.life === Infinity) { q.life = q.max = 1 + Math.random(); if (--ex <= 0) break; } }
+    let ex = nr - Math.round(ringCapNow()); if (ex > 0) for (const q of particles) { if (q.ring && q.life === Infinity) { q.life = q.max = 1 + Math.random(); if (--ex <= 0) break; } }
   }
   if (particles.length > 16000) { // plafond : les débris d'anneaux gardent jusqu'à RING_DUST_MAX places, les autres 16000 (les plus anciens partent)
     let nr = 0; for (const q of particles) if (q.ring) nr++;
