@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 456; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 459; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -1960,18 +1960,25 @@ function shipPath(c, x, y, ang, r) {
 const VOICES = { ORION: '#9ad8ff', YSRA: '#ffe2a0', VORN: '#ff7a68', KAEL: '#8ef0b8', 'L’IMPÉRATRICE': '#d8a0ff', 'SIGNAL INCONNU': '#b8c0cc', ARCHIVE: '#e8c890', TOUS: '#ffffff' };
 let storyCard = 0, radio = null, radioQ = [], radioStep = -1; // storyCard : instant d'affichage de la carte (0 : aucune)
 const storyOf = () => !infMode && !homeBg && !testMode && !playCtx && curLook && curLook.story || null;
+const radioOf = () => { // niveau de l'éditeur ou niveau perso : ses messages radio (pendant un objectif, ou une fois réussi ; après le dernier : à la victoire)
+  if (infMode || homeBg || !(testMode || playCtx) || !L || !Array.isArray(L.radio) || !L.radio.length) return null;
+  const n = L.steps.length, r = [], ew = [];
+  for (const m of L.radio) { if (!m || !m.txt || !m.txt.trim()) continue; const k = m.w === 'a' ? m.n : m.n - 1; (k >= n ? ew : r).push([k, m.who || 'RADIO', m.txt.trim(), m.dl || 0, m.c]); }
+  return r.length || ew.length ? { r, ew } : null;
+};
 function wrapText(txt, w) { // coupe un texte en lignes (police courante)
   const out = []; for (const par of txt.split('\n')) { let ln = ''; for (const m of par.split(' ')) { const t = ln ? ln + ' ' + m : m; if (ln && ctx.measureText(t).width > w) { out.push(ln); ln = m; } else ln = t; } out.push(ln); } return out;
 }
 function storyClose() { storyCard = 0; sweepT = performance.now(); nameT = -1e9; }
 function storyTick() { // messages radio : au début de chaque objectif (le premier, au décollage), puis à la victoire
-  const S = storyOf(); if (!S || screen !== 'game') { radio = null; radioQ = []; return; }
-  const now = performance.now(), s2 = curLook.sky2;
+  const S = storyOf() || radioOf(); if (!S || screen !== 'game') { radio = null; radioQ = []; return; }
+  const now = performance.now(), s2 = curLook && curLook.sky2;
   if (s2 && !dawn && departed && mission.step >= s2[0]) { dawn = { i: s2[2], t0: now, old: skyCv, key: s2[1] }; buildSky(); } // l'aube
   if (departed && state !== 'lost' && radioStep < mission.step) {
     radioStep = mission.step; radioQ = []; const won = state === 'won' || mission.done;
-    for (const [k, who, txt, dl] of S.r || []) if (k === radioStep && !won) radioQ.push({ who, txt, at: now + (dl || 0) * 1000 });
+    for (const [k, who, txt, dl, col] of S.r || []) if (k === radioStep && !won) radioQ.push({ who, txt, col, at: now + (dl || 0) * 1000 });
     if (won && S.e) radioQ.push({ who: S.e[0], txt: S.e[1], at: now + 900, end: true });
+    if (won && S.ew) S.ew.forEach(([, who, txt, dl, col], j) => radioQ.push({ who, txt, col, at: now + 900 + (dl || 0) * 1000, end: j === S.ew.length - 1 }));
     if (radio) radio.t1 = Math.min(radio.t1, now + 250); // le message d'avant laisse la place
   }
   if (state === 'lost') radioQ = [];
@@ -1981,7 +1988,7 @@ function storyTick() { // messages radio : au début de chaque objectif (le prem
 function drawRadio() {
   storyTick(); if (!radio) return;
   const now = performance.now(), a = Math.min(1, (now - radio.t0) / 250) * Math.max(0, Math.min(1, (radio.t1 + 300 - now) / 300)); if (a <= 0.01) return;
-  const col = VOICES[radio.who] || '#ffffff', bw = Math.min(W - 24, 380), x = (W - bw) / 2; ctx.save();
+  const col = radio.col || VOICES[radio.who] || '#ffffff', bw = Math.min(W - 24, 380), x = (W - bw) / 2; ctx.save();
   ctx.font = `500 13px ${FONT}`; const ls = wrapText(radio.txt, bw - 30), h = 30 + ls.length * 17, y = safeTop + 106; // sous les objectifs en cours
   ctx.globalAlpha = a; ctx.fillStyle = 'rgba(6,9,14,0.62)'; ctx.beginPath(); ctx.roundRect(x, y, bw, h, 10); ctx.fill(); ctx.fillStyle = col; ctx.beginPath(); ctx.roundRect(x, y, 3, h, 2); ctx.fill();
   ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.font = `700 11px ${FONT}`; ctx.fillText(radio.who, x + 14, y + 14);
@@ -2021,7 +2028,7 @@ function loadLevel(i, obj) {
   if (hudCv.width !== cv.width || hudCv.height !== cv.height) { hudCv.width = cv.width; hudCv.height = cv.height; hudCv.getContext('2d').clearRect(0, 0, 1, 1); } // calque du fondu de fin prêt d'avance
   { const key = (obj ? 'p' : 'o') + i + ':' + ((obj || LV[i] || {}).name || ''); if (key !== nameKey || screen !== 'game') { nameT = sweepT = performance.now(); introPending = !obj && i === 40 && !tuto41Seen(); storyCard = -1; } nameKey = key; }
   lvl = i; L = obj || LV[i]; stripFrags(L); computeCamBase(); if (worldH(L) <= WORLD_H) camY = camBase;
-  curLook = !obj && typeof LOOKS !== 'undefined' && LEVELS[i] && LV[i] && LV[i].name === LEVELS[i].name ? LOOKS[i] || null : null; visCache = []; dawn = null; storyCard = storyCard === -1 && storyOf() && storyOf().i ? performance.now() : 0; radio = null; radioQ = []; radioStep = -1;
+  curLook = !obj && typeof LOOKS !== 'undefined' && LEVELS[i] && LV[i] && LV[i].name === LEVELS[i].name ? LOOKS[i] || null : null; visCache = []; dawn = null; radioStep = -1; radio = null; radioQ = []; storyCard = storyCard === -1 && storyOf() && storyOf().i ? performance.now() : 0; radio = null; radioQ = []; radioStep = -1;
   Object.defineProperty(L, '_lb', { value: curLook && curLook.b || null, writable: true, configurable: true, enumerable: false }); // ceintures retouchées (lues par le moteur)
   Object.defineProperty(L, '_lz', { value: curLook && curLook.z || null, writable: true, configurable: true, enumerable: false }); // zones d'étoiles ajoutées (hors empreinte)
   newSky();
@@ -2054,6 +2061,7 @@ const LOSS = {
   shadow: ['Coincé dans l’ombre', ''],
   aspire: ['Aspiré par l’étoile !', 'Sa zone d’aspiration ne pardonne pas'],
   croiseur: ['Écrasé sur un croiseur !', ''],
+  epave: ['Écrasé sur une épave de croiseur !', ''],
   laser: ['Désintégré par un laser !', ''],
 };
 // nom de l'astre dans les messages (nom donné dans l'éditeur, sinon nom d'origine ; étoiles colorées : leur type)
@@ -2108,7 +2116,7 @@ function lose(why, pi = -1) {
   if (!testMode && !infMode && state === 'play') { const k = levelSig(L); fails[k] = (fails[k] || 0) + 1; try { localStorage.setItem('orbite-echecs', JSON.stringify(fails)); } catch (e) {} }
   if (shipRandom && !homeBg && ['speed', 'angle', 'star', 'belt', 'aspire'].includes(why)) shipReroll = true; // vaisseau détruit : un autre au prochain essai
   if (why === 'aspire') suckShip(pi); // aspiré : entraîné pour de bon dans l'étoile, sans pulvérisation
-  else if (why === 'speed' || why === 'angle' || why === 'star' || why === 'belt' || why === 'croiseur' || why === 'laser') boom(pi, why);
+  else if (why === 'speed' || why === 'angle' || why === 'star' || why === 'belt' || why === 'croiseur' || why === 'epave' || why === 'laser') boom(pi, why);
   if (why === 'out' && infMode) ship.dead = true; // « Vers l'infini » : perdu dans l'espace pour de bon (il ne revient plus, plus de trajectoire)
   [msg, sub] = LOSS[why];
   if (why === 'shadow') pi = shadowCaster();
@@ -3178,6 +3186,7 @@ function boom(pi = -1, why = '') {
     const rk = beltRockAt(ship.x, ship.y, 40);
     bd = rk ? { x: rk.x, y: rk.y, r: rk.r, vx: rk.vx, vy: rk.vy } : null; body = rk ? rgbOf(rk.c) : '141,128,112';
   }
+  if (why === 'epave' && typeof infWreckBd !== 'undefined' && infWreckBd) { bd = infWreckBd; body = infWreckBd.rgb; }
   if (why === 'croiseur' && typeof infCruBd === 'function') { const o = infCruBd(); if (o) { bd = o; body = o.rgb; } } // la coque du croiseur : une grande surface plate
   const unit = Math.max(1, 1.15 / scale), sz = Math.max(0.45, unit * scale * 0.4);
   let nx = 0, ny = 0, ix = ship.x, iy = ship.y;
@@ -5779,14 +5788,19 @@ function draw() {
     ctx.fillStyle = g; ctx.beginPath(); ctx.arc(f.x, f.y, f.r * 1.6, 0, Math.PI * 2); ctx.fill();
   }
 
-  if (gammaOn && gammaScrew > 0 && !ship.dead) { // vis d'arrimage : elle s'enfonce dans l'astre juste sous le vaisseau (et remonte au lâcher)
+  if (gammaOn && gammaScrew > 0 && !ship.dead) { // ancre Gamma : une courte tige descend sous le vaisseau et plante une petite ancre dans l'astre ;
+    // une fois plantée, un anneau bleu bat au point d'ancrage (le vaisseau et l'astre sont liés). Elle remonte au lâcher
     const u = Math.max(1, 1.15 / scale), nx = Math.cos(ship.ang), ny = Math.sin(ship.ang), e = gammaScrew * gammaScrew * (3 - 2 * gammaScrew);
-    const L3 = u * HULL_R * 1.7, wd = u * HULL_R * 0.24, top = u * HULL_R * 0.35, depth = top + L3 * e; // le long de l'axe, du dessous du vaisseau vers le sol
+    const top = u * HULL_R * 0.3, tip = top + u * HULL_R * 0.75 * e, wd = u * HULL_R * 0.07, aw = u * HULL_R * 0.28; // le long de l'axe, du dessous du vaisseau vers le sol
     ctx.save(); ctx.translate(ship.x, ship.y); ctx.rotate(Math.atan2(-ny, -nx));
-    ctx.beginPath(); ctx.moveTo(top, -wd); ctx.lineTo(depth - wd * 1.4, -wd); ctx.lineTo(depth, 0); ctx.lineTo(depth - wd * 1.4, wd); ctx.lineTo(top, wd); ctx.closePath();
-    const g = ctx.createLinearGradient(0, -wd, 0, wd); g.addColorStop(0, '#6c7480'); g.addColorStop(0.45, '#e8edf2'); g.addColorStop(1, '#59606a'); ctx.fillStyle = g; ctx.fill();
-    ctx.strokeStyle = 'rgba(40,45,55,0.85)'; ctx.lineWidth = Math.max(0.8, wd * 0.28); const pitch = wd * 1.1, ph = (gammaScrew * 9) % 1 * pitch; // filets : ils défilent quand elle tourne
-    for (let x = top + ph; x < depth - wd * 1.3; x += pitch) { ctx.beginPath(); ctx.moveTo(x, -wd); ctx.lineTo(x + pitch * 0.6, wd); ctx.stroke(); }
+    const anchor = () => { ctx.beginPath(); ctx.moveTo(top, 0); ctx.lineTo(tip, 0); // la tige, puis l'ancre : une barre et deux crochets
+      ctx.moveTo(tip - aw * 0.75, -aw * 0.6); ctx.lineTo(tip - aw * 0.75, aw * 0.6);
+      ctx.moveTo(tip - aw, -aw); ctx.quadraticCurveTo(tip, -aw, tip, 0); ctx.quadraticCurveTo(tip, aw, tip - aw, aw); };
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    anchor(); ctx.strokeStyle = 'rgba(15,22,34,0.9)'; ctx.lineWidth = Math.max(2.2, wd * 4.2); ctx.stroke(); // contour sombre : lisible sur un astre clair
+    anchor(); ctx.strokeStyle = '#8fd4ff'; ctx.lineWidth = Math.max(1.1, wd * 2); ctx.stroke();
+    if (gammaScrew >= 1 && !gammaOut) { const ph = (performance.now() / 900) % 1; ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = `rgba(90,200,255,${0.75 * (1 - ph)})`; ctx.lineWidth = Math.max(1, u * 1.2); ctx.beginPath(); ctx.arc(tip, 0, aw * (0.6 + 1.6 * ph), 0, Math.PI * 2); ctx.stroke(); }
     ctx.restore();
   }
   if (gammaOk() && !ship.dead) { // poussée Gamma : une grosse flamme bleue
@@ -5891,7 +5905,7 @@ function draw() {
   if (shadowed) banner(gammaOn || gammaReady() ? 'Dans l’ombre : gaz coupés, Gamma possible' : 'Dans l’ombre : commandes coupées', 'warn');
   { const t = (performance.now() - assistMsgT) / 1000; // « Stabilisation effectuée » : bref
     if (t >= 0 && t < 2.2) banner('Stabilisation effectuée', 'stab', t < 1.7 ? 1 : 1 - (t - 1.7) / 0.5); }
-  if (state === 'play' && gammaOn) banner(gammaOut ? 'Retrait de la vis' : gammaScrew < 1 ? 'Arrimage…' : !gammaFired ? 'Commandes Gamma' : gamma > 0 ? 'Poussée Gamma active' : 'Gamma épuisé · Éjection', 'gamma');
+  if (state === 'play' && gammaOn) banner(gammaOut ? 'Retrait de l’ancre' : gammaScrew < 1 ? 'Arrimage…' : !gammaFired ? 'Commandes Gamma' : gamma > 0 ? 'Poussée Gamma active' : 'Gamma épuisé · Éjection', 'gamma');
   else if (gammaReady() && !(infMode && infRecycleOn())) banner('Gamma prêt', 'gamma'); // (réservoir vide en infini : le bouton est devenu le recyclage)
   for (const t of touches.values()) {
     ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1.5;

@@ -258,6 +258,8 @@ function fixLevel(Lv, opening) {
   if (Lv.belts) { Lv.belts = Lv.belts.filter(b => P[b.p]); for (const b of Lv.belts) b.r = Math.max(b.r, Math.round(P[b.p].r + 30)); if (!Lv.belts.length) delete Lv.belts; }
   if (Lv.cru && !Lv.cru.length) delete Lv.cru;
   for (const s of Lv.steps) if (s.type === 'cru' && s.c === undefined && Lv.cru) s.n = Math.max(1, Math.min(Lv.cru.length, s.n || 1));
+  for (const c of Lv.cru || []) for (const k of ['ts', 'te']) if (c[k] && !(c[k] >= 1 && c[k] < Lv.steps.length)) delete c[k];
+  if (Lv.radio) for (const m of Lv.radio) m.n = Math.max(1, Math.min(Math.max(1, Lv.steps.length), m.n || 1)); // messages radio : objectif qui existe encore // arrivée / départ liés à un objectif qui n'existe plus
   const n0 = Lv.steps.length; if (Lv.steps.some(s => !stepOk(Lv, s))) Lv.steps = Lv.steps.filter(s => stepOk(Lv, s));
   if (ED.sel && !opening && !selValid(Lv, ED.sel)) ED.sel = null;
   return n0 - Lv.steps.length;
@@ -667,7 +669,7 @@ function panelBelt(body, k) {
 
 // --- Croiseurs ---
 const CRU_MAX = 8;
-const cruNote = c => [c.las ? 'laser' : '', c.t0 > 0 ? `arrive à ${c.t0} s` : 'déjà là', c.out > 0 ? 'repart' : ''].filter(Boolean).join(' · ');
+const cruNote = c => [c.las ? 'laser' : '', c.ts > 0 ? `arrive après l’objectif ${c.ts}` : c.t0 > 0 ? `arrive à ${c.t0} s` : 'déjà là', c.out > 0 || c.te > 0 ? 'repart' : ''].filter(Boolean).join(' · ');
 function addCru(at) {
   const Lv = EL(); if ((Lv.cru || []).length >= CRU_MAX) { edToast(`${CRU_MAX} croiseurs au plus par niveau`); return; }
   const [cx, cy] = at || [(W / 2 - ox) / scale, ((ED.top + ED.mapBottom) / 2 - oy) / scale], m = Math.floor(Math.random() * CRU_MODELS.length), [px, py] = at || freeSpot(Lv, cx, cy, 110);
@@ -696,10 +698,16 @@ function panelCru(body, k) {
   body.append(sec('cruLas', 'Tir laser', c.las ? `toutes les ${c.li} s` : 'non',
     toggle('Laser', c.las, 'droit devant ; il tue, et coupe les astres', on => { c.las = on; changed(false); renderPanel(); }),
     ...(c.las ? [pick('Couleur', ['Rouge', 'Vert', 'Orange', 'Bleu'], 'lc'), sl('Premier tir', 0, 30, 0.5, 'lt', v => `${v} s`), sl('Cadence', 1, 30, 0.5, 'li', v => `${Math.max(1, v)} s`)] : [])));
-  body.append(sec('cruHyp', 'Vitesse lumière', c.t0 > 0 || c.out > 0 ? 'oui' : 'non',
-    sl('Arrivée', 0, 60, 0.5, 't0', v => v ? `à ${v} s` : 'déjà là', true), sl('Repart', 0, 60, 0.5, 'out', v => v ? `après ${v} s` : 'jamais', true),
-    ...(c.out > 0 ? [sl('Revient', 0, 60, 0.5, 'back', v => v ? `${v} s plus tard` : 'jamais')] : []),
-    el('div', { class: 'hint' }, 'Temps comptés à partir du décollage. Il revient toujours à sa place de départ, dans l’état où il était.')));
+  const nS = Lv.steps.length, objOpts = (cur, first) => [el('option', { value: 0, selected: !cur }, first), ...Array.from({ length: Math.max(0, nS - 1) }, (_, n) => el('option', { value: n + 1, selected: cur === n + 1 }, `Après l’objectif ${n + 1}`))];
+  const when = (label, key, first) => el('div', { class: 'row' }, el('label', {}, label), el('select', { onchange: e => { const v = +e.target.value; if (v) c[key] = v; else delete c[key]; if (key === 'te' && v) c.out = 0; changed(false); renderPanel(); } }, objOpts(c[key] || 0, first)));
+  body.append(sec('cruHyp', 'Vitesse lumière', c.ts > 0 || c.t0 > 0 || c.out > 0 || c.te > 0 ? 'oui' : 'non',
+    ...(nS > 1 ? [when('Arrive', 'ts', 'Selon le temps')] : []),
+    sl(c.ts > 0 ? 'Délai' : 'Arrivée', 0, 60, 0.5, 't0', c.ts > 0 ? (v => v ? `${v} s après` : 'aussitôt') : (v => v ? `à ${v} s` : 'déjà là'), true),
+    ...(nS > 1 ? [when('Repart', 'te', 'Selon le temps')] : []),
+    ...(c.te > 0 ? [] : [sl(nS > 1 ? 'Au bout de' : 'Repart', 0, 60, 0.5, 'out', v => v ? `${v} s après son arrivée` : 'jamais', true)]),
+    ...(c.out > 0 || c.te > 0 ? [sl('Revient', 0, 60, 0.5, 'back', v => v ? `${v} s plus tard` : 'jamais')] : []),
+    ...(c.ts > 0 || c.t0 > 0 ? [toggle('Préavis', !!c.warn, 'son emplacement d’arrivée clignote 3,5 s avant', on => { if (on) c.warn = true; else delete c.warn; changed(false); renderPanel(); })] : []),
+    el('div', { class: 'hint' }, c.ts > 0 ? 'Il arrive quand l’objectif choisi est atteint (et le délai écoulé). Il revient toujours à sa place de départ, dans l’état où il était.' : 'Temps comptés à partir du décollage. Il revient toujours à sa place de départ, dans l’état où il était.')));
   body.append(el('div', { class: 'hint' }, 'Sur la carte : glisse-le pour le déplacer, poignée ⟳ pour l’orienter. Le solveur ne voit pas les croiseurs : essaie le niveau toi-même.'));
   body.append(el('div', { class: 'row', style: 'margin-top:4px' }, el('button', { style: 'flex:1', onclick: () => dupCru(k) }, '⧉ Dupliquer'), el('button', { class: 'dan', style: 'flex:1', onclick: () => removeCru(k) }, 'Supprimer')));
 }
@@ -716,10 +724,10 @@ function drawEdCru(Lv, sel) {
     const q = cruPreview(c), on = sel && sel.kind === 'cru' && sel.i === k, w = cruW(c), a = c.a * Math.PI / 180;
     ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(a);
     if (c.las) { ctx.strokeStyle = `rgba(${CRU_LASER[c.lc || 0]},${on ? 0.7 : 0.35})`; ctx.lineWidth = 1.5 / scale; ctx.setLineDash([7 / scale, 6 / scale]); ctx.beginPath(); ctx.moveTo(c.len / 2, 0); ctx.lineTo(c.len / 2 + 2600, 0); ctx.stroke(); ctx.setLineDash([]); }
-    ctx.globalAlpha = c.t0 > 0 ? 0.6 : 1; ctx.imageSmoothingEnabled = false; ctx.drawImage(q.cv, -c.len / 2, -w / 2, c.len, w); ctx.globalAlpha = 1;
-    if (on || c.t0 > 0) { ctx.strokeStyle = on ? '#ffd60a' : 'rgba(255,255,255,.4)'; ctx.lineWidth = (on ? 2 : 1.2) / scale; if (!on) ctx.setLineDash([5 / scale, 5 / scale]); const e = 5 / scale; ctx.strokeRect(-c.len / 2 - e, -w / 2 - e, c.len + 2 * e, w + 2 * e); ctx.setLineDash([]); }
+    ctx.globalAlpha = c.t0 > 0 || c.ts > 0 ? 0.6 : 1; ctx.imageSmoothingEnabled = false; ctx.drawImage(q.cv, -c.len / 2, -w / 2, c.len, w); ctx.globalAlpha = 1;
+    if (on || c.t0 > 0 || c.ts > 0) { ctx.strokeStyle = on ? '#ffd60a' : 'rgba(255,255,255,.4)'; ctx.lineWidth = (on ? 2 : 1.2) / scale; if (!on) ctx.setLineDash([5 / scale, 5 / scale]); const e = 5 / scale; ctx.strokeRect(-c.len / 2 - e, -w / 2 - e, c.len + 2 * e, w + 2 * e); ctx.setLineDash([]); }
     ctx.restore();
-    if (c.t0 > 0 || c.out > 0) { ctx.font = `600 ${11 / scale}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText([c.t0 > 0 ? `⇢ ${c.t0} s` : '', c.out > 0 ? `⇠ ${c.out} s` : ''].filter(Boolean).join('  '), c.x, c.y + Math.max(w / 2, c.len / 2 * Math.abs(Math.sin(a))) + 16 / scale); }
+    if (c.t0 > 0 || c.out > 0 || c.ts > 0 || c.te > 0) { ctx.font = `600 ${11 / scale}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText([c.ts > 0 ? `⇢ obj. ${c.ts}${c.t0 > 0 ? ` + ${c.t0} s` : ''}` : c.t0 > 0 ? `⇢ ${c.t0} s` : '', c.te > 0 ? `⇠ obj. ${c.te}` : c.out > 0 ? `⇠ ${c.out} s` : ''].filter(Boolean).join('  '), c.x, c.y + Math.max(w / 2, c.len / 2 * Math.abs(Math.sin(a))) + 16 / scale); }
   });
 }
 function cruAt(Lv, x, y, tol) { for (let k = (Lv.cru || []).length - 1; k >= 0; k--) { const c = Lv.cru[k], a = c.a * Math.PI / 180, dx = x - c.x, dy = y - c.y; if (Math.abs(dx * Math.cos(a) + dy * Math.sin(a)) < c.len / 2 + tol && Math.abs(-dx * Math.sin(a) + dy * Math.cos(a)) < cruW(c) / 2 + tol) return k; } return -1; }
@@ -929,6 +937,24 @@ function panelSteps(body) {
     el('button', { class: 'tile', onclick: () => add({ type: 'speed', v: 100 }) }, el('b', {}, '💨'), 'Vitesse'),
     el('button', { class: 'tile', onclick: () => add({ type: 'hold', t: 20 }) }, el('b', {}, '⏱'), 'En vol')));
   if (!(Lv.cru || []).length) body.append(el('div', { class: 'hint' }, 'Pour l’objectif « Croiseur », pose d’abord un croiseur (onglet Astres).'));
+  panelRadio(body);
+}
+// messages radio : pendant un objectif (dès qu'il commence) ou une fois réussi (après le dernier : à la victoire)
+const RADIO_MAX = 20, RADIO_LEN = 240;
+function panelRadio(body) {
+  const Lv = EL(), R = Lv.radio || [], nS = Math.max(1, Lv.steps.length);
+  const kids = R.map((m, k) => el('div', { class: 'step', style: 'flex-wrap:wrap' },
+    el('select', { style: 'flex:1', onchange: e => { m.w = e.target.value; edited(); } }, [['p', 'Pendant'], ['a', 'Après']].map(([v, t]) => el('option', { value: v, selected: m.w === v }, t))),
+    el('select', { style: 'flex:1.3', onchange: e => { m.n = +e.target.value; edited(); } }, Array.from({ length: nS }, (_, q) => el('option', { value: q + 1, selected: m.n === q + 1 }, `l’objectif ${q + 1}`))),
+    el('button', { class: 'dan', onclick: () => { R.splice(k, 1); if (!R.length) delete Lv.radio; edited(); renderPanel(); } }, '×'),
+    el('div', { class: 'row', style: 'width:100%;gap:6px' },
+      el('input', { type: 'text', value: m.who, maxlength: 24, placeholder: 'Nom', style: `flex:1;min-width:0;font-weight:700;color:${m.c}`, oninput: e => { m.who = e.target.value; }, onchange: e => { m.who = e.target.value.trim().slice(0, 24) || 'RADIO'; e.target.value = m.who; edited(); } }),
+      el('input', { type: 'color', value: m.c, oninput: e => { m.c = e.target.value; e.target.previousSibling.style.color = m.c; }, onchange: () => edited() })),
+    el('textarea', { maxlength: RADIO_LEN, placeholder: 'Message', style: 'width:100%;min-height:64px;font:16px system-ui,-apple-system,sans-serif;color:#fff;background:#1c1c20;border:1px solid rgba(255,255,255,.25);padding:8px;border-radius:10px;box-sizing:border-box', oninput: e => { m.txt = e.target.value; }, onchange: e => { m.txt = e.target.value.slice(0, RADIO_LEN); edited(); } }, m.txt),
+    el('div', { style: 'width:100%' }, slider('Délai', 0, 30, 0.5, m.dl || 0, v => v ? `${v} s après` : 'aussitôt', v => { m.dl = v; edited(); }))));
+  body.append(sec('radio', 'Messages radio', R.length ? `${R.length}` : 'aucun', ...kids,
+    el('button', { disabled: R.length >= RADIO_MAX, onclick: () => { (Lv.radio = Lv.radio || []).push({ w: 'p', n: 1, dl: 0, who: 'ORION', c: '#9ad8ff', txt: '' }); edited(); renderPanel(); } }, '＋ Message radio'),
+    el('div', { class: 'hint' }, '« Pendant » : dès que l’objectif commence. « Après » : une fois réussi (après le dernier : à la victoire). Un message vide n’est pas diffusé.')));
 }
 function focusZone(k) {
   const s = EL().steps[k], sx = ox + s.x * scale, sy = oy + s.y * scale;
@@ -1324,7 +1350,7 @@ function renamePerso(kind, i) {
 const b64e = s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const b64d = s => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
 // ce qui part avec le niveau : tout sauf la solution
-const sharePayload = l => JSON.parse(JSON.stringify({ name: l.name || 'Niveau perso', h: l.h, sky: l.sky, planets: l.planets, start: l.start, steps: l.steps, belts: l.belts, cru: l.cru, fuel: l.fuel, time: l.time }, (k, v) => k[0] === '_' ? undefined : v));
+const sharePayload = l => JSON.parse(JSON.stringify({ name: l.name || 'Niveau perso', h: l.h, sky: l.sky, planets: l.planets, start: l.start, steps: l.steps, belts: l.belts, cru: l.cru, radio: l.radio, fuel: l.fuel, time: l.time }, (k, v) => k[0] === '_' ? undefined : v));
 
 function shareMenu(l) {
   if (!isReady(l)) {
@@ -1413,6 +1439,8 @@ function sanitizeLevel(o) {
   if (o.sky === 'hasard' || (typeof SKY !== 'undefined' && SKY[o.sky])) lv.sky = o.sky;
   if (Array.isArray(o.belts) && o.belts.length) lv.belts = o.belts.slice(0, 10).map(b => { const q = { p: int(b.p, n), r: num(b.r, 10, 3000), w: num(b.w, 2, 400) }; if (b.e !== undefined && +b.e < 1) q.e = num(b.e, 0.3, 1); if (b.tilt) q.tilt = num(b.tilt, -90, 90); if (+b.vc) q.vc = num(b.vc, 0, 1); if (b.rs !== undefined && +b.rs !== 1) q.rs = num(b.rs, 0.5, 2.5); return q; });
   if (Array.isArray(o.cru) && o.cru.length) lv.cru = o.cru.slice(0, CRU_MAX).map(c => ({ x: num(c.x, -5000, 6000), y: num(c.y, -5000, 7000), a: num(c.a, -180, 180), len: num(c.len, 120, 470), m: int(c.m, CRU_MODELS.length), pal: int(c.pal, CRU_PAL.length), ...(c.sk === undefined ? {} : { sk: int(c.sk, CRU_SKIN.length) }), sp: num(c.sp, 0, 60), t0: num(c.t0, 0, 60), out: num(c.out, 0, 60), back: num(c.back, 0, 60), las: c.las === true, lc: int(c.lc, CRU_LASER.length), lt: num(c.lt, 0, 30), li: num(c.li, 1, 30), ...(c.ts ? { ts: int(c.ts, 12) } : {}), ...(c.te ? { te: int(c.te, 12) } : {}), ...(c.w ? { w: num(c.w, -0.5, 0.5) } : {}), ...(c.warn === true ? { warn: true } : {}), ...(c.mort === true ? { mort: true } : {}), ...(typeof c.nom === 'string' && c.nom ? { nom: c.nom.slice(0, 24) } : {}) })); // (mise en scène des niveaux 61 à 80)
+  if (Array.isArray(o.radio) && o.radio.length) lv.radio = o.radio.slice(0, RADIO_MAX).filter(m => m && typeof m.txt === 'string' && m.txt.trim()).map(m => ({ w: m.w === 'a' ? 'a' : 'p', n: Math.round(num(m.n, 1, 10)), dl: num(m.dl || 0, 0, 60), who: str(m.who, 24) || 'RADIO', c: hex(m.c) || '#9ad8ff', txt: str(m.txt, RADIO_LEN) }));
+  if (lv.radio && !lv.radio.length) delete lv.radio;
   return lv;
 }
 
@@ -1431,7 +1459,12 @@ function importCode(text) {
     let lv;
     try { lv = sanitizeLevel(data); } catch (e) { return 'Ce niveau n’est pas valide.'; }
     const sig = levelSig(lv);
-    if (recus.some(r => levelSig(sharePayload(r)) === sig)) return `« ${lv.name} » est déjà dans tes niveaux reçus.`;
+    const j = recus.findIndex(r => levelSig(sharePayload(r)) === sig);
+    if (j >= 0) { // même parcours : déjà reçu ; s'il a changé autrement (nom, messages radio, croiseurs…), on prend la nouvelle version (sa solution reste)
+      if (JSON.stringify(sharePayload(recus[j])) === JSON.stringify(sharePayload(lv))) return `« ${lv.name} » est déjà dans tes niveaux reçus.`;
+      const keep = { ...recus[j] }; for (const k of Object.keys(sharePayload(recus[j]))) delete keep[k]; for (const k of ['name', 'h', 'sky', 'belts', 'cru', 'radio']) delete keep[k]; recus[j] = Object.assign(keep, lv); persoSave('recus', recus); // (étoiles, solution… gardées)
+      return `« ${lv.name} » mis à jour dans tes niveaux reçus.`;
+    }
     recus.push(lv); persoSave('recus', recus);
     return `Niveau « ${lv.name} » ajouté. Bonne chance !`;
   }
