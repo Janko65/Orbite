@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 450; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 452; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -2217,6 +2217,7 @@ function coastFrom(o) { // (nom distinct : une autre freeCoast, plus bas, le mas
 function runPlan() {
   if (planJob) planJob.cancel = true;
   plan = null;
+  if (L.noHelp) { plan = { fail: true, dark: true }; return; }
   if (departed) { planJob = searchLanded(taps.slice(), best => { plan = best || { fail: true }; planJob = null; }); return; }
   planJob = search(taps.slice(), 300, best => { plan = best ? { P: best.P, used: best.used, path: best.path, coast: coastFrom(best.end) } : { fail: true }; planJob = null; });
 }
@@ -2225,6 +2226,7 @@ function runHelp() {
   if (helpRes || helpJob) return;
   // niveau reçu d'un ami : pas de solveur, seulement la solution s'il l'a envoyée
   if (playCtx && playCtx.kind === 'recus' && !L.hint) { helpRes = { fail: true, locked: true }; return; }
+  if (L.noHelp) { helpRes = { fail: true, dark: true }; return; } // niveau sans tracé (le labyrinthe d'ombres) : au joueur de trouver
   if (L.hint) {
     const r = fly(L, L.hint, null);
     if (r.ok) { helpRes = { used: r.used, path: r.path }; return; }
@@ -5790,11 +5792,12 @@ function draw() {
 
   // étiquettes
   if (planOpen() && taps.length && !planJob && (!plan || plan.fail)) {
-    const [sx, sy] = toScreen(...taps[taps.length - 1]); label('Aucune route jusque-là', sx, sy - 26);
+    const [sx, sy] = toScreen(...taps[taps.length - 1]); label(plan && plan.dark ? 'Pas de tracé ici : à toi de trouver' : 'Aucune route jusque-là', sx, sy - 26);
   }
   if (showHelp && !departed) {
     if (helpJob) banner(`Recherche d’une solution… ${Math.round(helpJob.progress * 100)} %`, 'info');
     else if (helpRes && helpRes.locked) banner('Solution non partagée : demande-la à ton ami', 'warn');
+    else if (helpRes && helpRes.dark) banner('Pas de tracé ici : à toi de trouver le chemin', 'info');
     else if (!helpRes || helpRes.fail) banner('Aucune solution trouvée', 'warn');
   }
 
