@@ -1612,10 +1612,76 @@ function cruBuild(c) {
   c.gw = gw; c.gh = gh; c.cells = cells; c.eng = eng; c.wd = c.len * M.wr; c.n0 = cells.length;
   cruRender(c);
 }
+// image haute définition d'un croiseur ou d'un morceau : la grille de cases (1 pixel par case) est agrandie en douceur, la
+// silhouette retrouve un bord net mais lissé, et la tôle reçoit son grain (métal brossé), ses joints de plaques et un éclairage par
+// le haut. Faite une fois (et refaite seulement quand la coque change) : rien de plus à dessiner à chaque image
+const CRU_HD_MAX = 520;
+const CRU_NZ = (() => { const r = mulberry32(4242), a = new Float32Array(4096); for (let k = 0; k < 4096; k++) a[k] = r() - 0.5; return a; })(); // grain du métal (tuile 64 × 64)
+const CRU_SHADE = (() => { const a = new Float32Array(257); for (let k = 0; k <= 256; k++) { const t = k / 256; a[k] = 0.66 + 0.42 * Math.pow(Math.sin(Math.PI * t), 0.55) + 0.14 * (1 - t) + 0.16 * Math.exp(-(((t - 0.28) / 0.09) ** 2)); } return a; })(); // coque bombée, reflet en haut
+function cruHD(base, W, H, i0 = 0, seed = 0, out = null) {
+  const K = Math.max(3, Math.min(8, Math.floor(CRU_HD_MAX / Math.max(W, H)))), HW = W * K, HH = H * K;
+  const cv = out && out.width === HW && out.height === HH ? out : document.createElement('canvas'); if (cv !== out) { cv.width = HW; cv.height = HH; }
+  const g = cv.getContext('2d', { willReadFrequently: true }); if (!g) return cv;
+  const src = base.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, W, H).data, N = W * H; // une case = un pixel
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, HW, HH); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(base, 0, 0, HW, HH); // (bord lissé, couleurs fondues)
+  const im = g.getImageData(0, 0, HW, HH), d = im.data, so = ((seed % 997) * 37) & 4095;
+  // par case : allumée ? vide ? lumière, et joints sombres ramenés à une rainure fine (case prise chez la voisine claire)
+  const lum = new Int32Array(N), op = new Uint8Array(N), lit = new Uint8Array(N);
+  for (let k = 0; k < N; k++) { op[k] = src[k * 4 + 3] ? 1 : 0; lum[k] = src[k * 4] + src[k * 4 + 1] + src[k * 4 + 2]; lit[k] = op[k] && lum[k] > 600 ? 1 : 0; }
+  const nb = (i, j) => (i < 0 || j < 0 || i >= W || j >= H) ? -1 : j * W + i;
+  const isLight = (q, L) => q >= 0 && op[q] && !lit[q] && lum[q] > L * 1.35, isEmpty = q => q < 0 || !op[q];
+  const tkH = new Int32Array(N).fill(-1), tkV = new Int32Array(N).fill(-1), modeH = new Uint8Array(N), modeV = new Uint8Array(N), bev = new Uint8Array(N), lamp = new Int32Array(N).fill(-1);
+  const same = (a, b) => b >= 0 && op[b] && Math.abs(src[a * 4] - src[b * 4]) + Math.abs(src[a * 4 + 1] - src[b * 4 + 1]) + Math.abs(src[a * 4 + 2] - src[b * 4 + 2]) < 24;
+  for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+    const k = j * W + i; if (!op[k]) continue;
+    const L = nb(i - 1, j), R = nb(i + 1, j), U = nb(i, j - 1), D = nb(i, j + 1);
+    if (lit[k]) { for (const q of [L, R, U, D]) if (q >= 0 && op[q] && !lit[q]) { lamp[k] = q; break; } continue; }
+    const l = lum[k];
+    if (isLight(L, l) && isLight(R, l)) { modeH[k] = 1; tkH[k] = L; tkV[k] = R; } // (tkV sert ici de second côté)
+    else if (isLight(L, l) && isEmpty(R)) { modeH[k] = 2; tkH[k] = L; } else if (isLight(R, l) && isEmpty(L)) { modeH[k] = 3; tkH[k] = R; }
+    else if (isLight(U, l) && isLight(D, l)) { modeV[k] = 1; tkH[k] = U; tkV[k] = D; }
+    else if (isLight(U, l) && isEmpty(D)) { modeV[k] = 2; tkH[k] = U; } else if (isLight(D, l) && isEmpty(U)) { modeV[k] = 3; tkH[k] = D; }
+    bev[k] = (same(k, U) ? 0 : 1) | (same(k, D) ? 0 : 2) | (same(k, L) ? 0 : 4) | (same(k, R) ? 0 : 8);
+  }
+  const top = new Int32Array(HW).fill(-1), bot = new Int32Array(HW).fill(-1); // épaisseur de la coque à chaque abscisse : son volume
+  for (let x = 0; x < HW; x++) for (let y = 0, o = x * 4 + 3; y < HH; y++, o += HW * 4) if (d[o] > 127) { if (top[x] < 0) top[x] = y; bot[x] = y; }
+  const g05 = 0.5 * K, gr = 0.2 * K, ge = 0.55 * K, gs = 0.45 * K;
+  for (let y = 0; y < HH; y++) {
+    const cj = (y / K) | 0, v = y - cj * K, lt = 1.02 - 0.06 * (y + 0.5) / HH, row = 0.96 + 0.02 * (Math.sin(y * 1.7 + so) + Math.sin(y * 0.31 + so * 2)), nzr = ((y + so) & 63) * 64;
+    for (let x = 0, o = y * HW * 4; x < HW; x++, o += 4) {
+      const a = d[o + 3]; if (!a) continue;
+      const al = a < 90 ? 0 : a > 165 ? 255 : ((a - 90) * 3.4) | 0; // silhouette : nette, sans marches
+      if (!al) { d[o + 3] = 0; continue; }
+      const ci = (x / K) | 0, u = x - ci * K, k = cj * W + ci;
+      let r = d[o], gg = d[o + 1], b = d[o + 2], f = 1;
+      if (ci < W && op[k]) {
+        let q = k;
+        if (lit[k]) { // hublot ou réacteur : une lumière ronde
+          const dx = (u + 0.5) / K - 0.5, dy = (v + 0.5) / K - 0.5, rr = Math.sqrt(dx * dx + dy * dy) * 2;
+          r = src[k * 4]; gg = src[k * 4 + 1]; b = src[k * 4 + 2];
+          if (rr > 0.8 && lamp[k] >= 0) { const m = Math.min(1, (rr - 0.8) * 2.5), p = lamp[k] * 4; r += (src[p] - r) * m; gg += (src[p + 1] - gg) * m; b += (src[p + 2] - b) * m; }
+          d[o] = r; d[o + 1] = gg; d[o + 2] = b; d[o + 3] = al; continue;
+        }
+        const mh = modeH[k], mv = modeV[k], uc = u + 0.5, vc = v + 0.5;
+        if (mh === 1) { if (Math.abs(uc - g05) > gr) q = uc < g05 ? tkH[k] : tkV[k]; }
+        else if (mh === 2) { if (uc < ge) q = tkH[k]; } else if (mh === 3) { if (uc > gs) q = tkH[k]; }
+        else if (mv === 1) { if (Math.abs(vc - g05) > gr) q = vc < g05 ? tkH[k] : tkV[k]; }
+        else if (mv === 2) { if (vc < ge) q = tkH[k]; } else if (mv === 3) { if (vc > gs) q = tkH[k]; }
+        const p = q * 4; r = src[p]; gg = src[p + 1]; b = src[p + 2];
+        if (a > 200) { r = r * 0.6 + d[o] * 0.4; gg = gg * 0.6 + d[o + 1] * 0.4; b = b * 0.6 + d[o + 2] * 0.4; } // une tôle, pas une mosaïque
+        const bv = bev[q] ; if (q === k) { if (v === 0 && bv & 1) f = 1.18; else if (v === K - 1 && bv & 2) f = 0.7; if (u === 0 && bv & 4) f *= 1.07; else if (u === K - 1 && bv & 8) f *= 0.82; } // arêtes des plaques
+      }
+      const tp = top[x], bt = bot[x]; if (tp >= 0 && bt > tp) { let t = (y - tp) / (bt - tp); t = t < 0 ? 0 : t > 1 ? 1 : t; f *= CRU_SHADE[(t * 256) | 0]; }
+      f *= lt * (row + CRU_NZ[nzr + ((x + so) & 63)] * 0.06);
+      d[o] = r * f; d[o + 1] = gg * f; d[o + 2] = b * f; d[o + 3] = al; // (Uint8Clamped : borné à 255)
+    }
+  }
+  g.putImageData(im, 0, 0); return cv;
+}
 function cruRender(c) { // l'image, la grille et les points de contact, d'après les cases qui restent (le croiseur peut être entamé)
   const gw = c.gw, gh = c.gh, cv0 = document.createElement('canvas'); cv0.width = gw; cv0.height = gh; const g = cv0.getContext('2d');
   if (g) { const im = g.createImageData(gw, gh); for (const [i, j, col] of c.cells) { const [r, gg, b] = col.split(',').map(Number), k = (j * gw + i) * 4; im.data[k] = r; im.data[k + 1] = gg; im.data[k + 2] = b; im.data[k + 3] = 255; } g.putImageData(im, 0, 0); }
-  infCruAll.push(cv0); c.cv = cv0;
+  const hd = cruHD(cv0, gw, gh, 0, c.seed || 0); infCruAll.push(hd); c.cv = hd;
   c.grid = new Set(c.cells.map(([i, j]) => i * 1000 + j));
   c.colHW = new Array(gw).fill(0); for (const [i, j] of c.cells) c.colHW[i] = Math.max(c.colHW[i], Math.abs((j + 0.5) / gh - 0.5) * c.wd); // demi-largeur de chaque tranche (la lentille d'arrivée a sa forme)
   c.eng = c.eng.filter(([u, v]) => c.grid.has(Math.floor(u * gw) * 1000 + Math.floor((v + 1) / 2 * gh)));
@@ -1689,7 +1755,7 @@ function cruFree() { // dessins des croiseurs disparus (sauf ceux que la 4ᵉ di
 }
 function infCruTick() {
   if (!cruOn() || !launched || !B) return;
-  cruFxTick(); cruWreckTick(); cruWreckRings(); cruMeltTick(); cruRunTick(); cruCkTick(); cruWreckLife(); cruPairsTick();
+  cruFxTick(); cruWreckTick(); cruBeltTick(); cruWreckRings(); cruMeltTick(); cruRunTick(); cruCkTick(); cruWreckLife(); cruPairsTick();
   // partie finie : une fois sur cinq, d'autres croiseurs continuent d'arriver, pas loin de l'endroit de la mort
   if (infMode && state === 'lost' && !infRewind) {
     if (infCruPost === undefined) infCruPost = Math.random() < 0.2 ? { n: 2 + Math.floor(Math.random() * 3), next: wt + 1.5 + Math.random() * 2, x: ship.x, y: ship.y } : null;
@@ -1830,21 +1896,21 @@ function infCruDraw() {
     ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.a);
     if (c.out) { // départ en vitesse lumière : il s'étire et file droit devant, en accélérant
       const f = Math.min(1, (wt - c.tOut) / (CRU_LEAVE * 0.75)), g = f ** 3, st = 1 + 2.4 * g, fw = c.len * 7 * g; if (f >= 1) { ctx.restore(); continue; }
-      ctx.globalAlpha = Math.min(1, (1 - f) * 2.2); ctx.imageSmoothingEnabled = false; ctx.drawImage(c.cv, -c.len / 2 + fw, -c.wd / 2, c.len * st, c.wd);
+      ctx.globalAlpha = Math.min(1, (1 - f) * 2.2); ctx.imageSmoothingEnabled = true; ctx.drawImage(c.cv, -c.len / 2 + fw, -c.wd / 2, c.len * st, c.wd);
       ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.3 * g * (1 - f); ctx.drawImage(c.cv, -c.len / 2 + fw * 0.4, -c.wd / 2, c.len * st * 1.5, c.wd); ctx.restore(); continue;
     }
     if (age < CRU_JUMP) { // sortie de vitesse lumière : d'abord l'espace qui se déforme (lentille), puis le vaisseau qui se matérialise, à peine étiré
       const e = age / CRU_JUMP; if (e < 0.55) { ctx.restore(); continue; }
       const f = (e - 0.55) / 0.45, g = (1 - f) ** 3, back = c.len * 3.2 * g, st = 1 + 2.2 * g; // il arrive très vite de l'arrière et freine net à sa place
-      ctx.globalAlpha = Math.min(1, f * 2.2); ctx.imageSmoothingEnabled = false; ctx.drawImage(c.cv, c.len / 2 - back - c.len * st, -c.wd / 2, c.len * st, c.wd);
+      ctx.globalAlpha = Math.min(1, f * 2.2); ctx.imageSmoothingEnabled = true; ctx.drawImage(c.cv, c.len / 2 - back - c.len * st, -c.wd / 2, c.len * st, c.wd);
       if (g > 0.02) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.25 * g; ctx.drawImage(c.cv, c.len / 2 - back * 1.6 - c.len * st * 1.4, -c.wd / 2, c.len * st * 1.4, c.wd); } // traînée de mouvement
       ctx.restore(); continue;
     }
-    ctx.imageSmoothingEnabled = false; ctx.drawImage(c.cv, -c.len / 2, -c.wd / 2, c.len, c.wd);
+    ctx.imageSmoothingEnabled = true; ctx.drawImage(c.cv, -c.len / 2, -c.wd / 2, c.len, c.wd);
     ctx.globalCompositeOperation = 'lighter';
     for (const [u, v] of c.eng) { const x = (u - 0.5) * c.len - c.len * 0.015, y = v * c.wd / 2, r = c.len * 0.045 * (0.85 + 0.15 * Math.sin(now / 90 + u * 40)); // réacteurs
       const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(190,230,255,.9)'); g.addColorStop(1, 'rgba(90,150,255,0)'); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill(); }
-    if (!c.mort && Math.sin(now / 400 + c.id) > 0.6) { ctx.fillStyle = 'rgba(255,80,70,.9)'; const s = Math.max(1.5, c.len / 120); ctx.fillRect(c.len * 0.42 - s / 2, -s / 2, s, s); } // feu de position
+    if (!c.mort && Math.sin(now / 400 + c.id) > 0.6) { ctx.fillStyle = 'rgba(255,80,70,.9)'; const s = Math.max(1.5, c.len / 120); ctx.beginPath(); ctx.arc(c.len * 0.42, 0, s * 0.6, 0, Math.PI * 2); ctx.fill(); } // feu de position
     ctx.restore();
   }
   for (const l of infLasers) { // laser : bref, intense
@@ -1922,6 +1988,36 @@ function cruWreckRings() { // les morceaux de croiseurs qui dérivent cassent au
   for (const w of wrecks) { if (!w.cru) continue; const c = Math.cos(w.ang), s = Math.sin(w.ang), sub = w.cp || w.pix;
     cruRings(sub, w.x, w.y, w.rc * 2, w.vx, w.vy, (w.sz / scale) * 2, (lx, ly) => [w.x + lx * c - ly * s, w.y + lx * s + ly * c]); }
 }
+// un croiseur, ou un morceau de croiseur, qui traverse une ceinture d'astéroïdes : il arrache les cailloux qu'il percute (ils
+// partent avec son élan, en éclats), comme un astre qui croise une ceinture
+function cruBeltTick() {
+  if (!B || !B.belts || !B.belts.length) return;
+  const rot = beltClk * 0.02, objs = [];
+  for (const c of infCru) if (c.in && !c.dead) { const [vx, vy] = cruV(c); objs.push({ x: c.x, y: c.y, R: c.len * 0.56, vx, vy, hit: (x, y, m) => cruCellHit(c, x, y) || (m > 2 && cruCellHit(c, x + (c.x - x) / (hyp(c.x - x, c.y - y) || 1) * m, y + (c.y - y) / (hyp(c.x - x, c.y - y) || 1) * m)) }); }
+  for (const w of wrecks) if (w.cru && !w.dead && w.pix && w.pix.length) {
+    const ca = Math.cos(w.ang), sa = Math.sin(w.ang), pts = w.cp || w.pix, cs = Math.max(w.cs || 2, w.csy || 2) * 0.6;
+    objs.push({ x: w.x, y: w.y, R: w.rc, vx: w.vx || 0, vy: w.vy || 0, hit: (x, y, m) => { const lx = (x - w.x) * ca + (y - w.y) * sa, ly = -(x - w.x) * sa + (y - w.y) * ca, q = cs + m; return pts.some(([px, py]) => Math.abs(px - lx) < q && Math.abs(py - ly) < q && hyp(px - lx, py - ly) < q); } });
+  }
+  if (!objs.length) return;
+  for (const [bi, b] of B.belts.entries()) {
+    const host = B[b.p]; if (!host || host.gone) continue;
+    const near = objs.filter(o => beltDist(b, o.x, o.y) <= b.w / 2 + o.R / Math.min(1, b.e || 1) + 10); if (!near.length) continue;
+    const rocks = beltRocks(b), gone = beltGone[bi] || (beltGone[bi] = new Set());
+    rocks.forEach((r, ri) => {
+      if (gone.has(ri)) return;
+      const [cx, cy] = beltPt(b, r.a + rot, b.r + r.dr);
+      for (const o of near) {
+        const dx = cx - o.x, dy = cy - o.y, d = hyp(dx, dy) || 1; if (d > o.R + r.s || !o.hit(cx, cy, r.s * 0.85)) continue;
+        gone.add(ri);
+        const rv = hyp(o.vx - host.vx, o.vy - host.vy), out = 10 + rv * (0.3 + Math.random() * 0.4);
+        flyRocks.push({ x: cx, y: cy, vx: host.vx * 0.4 + o.vx * 0.6 + dx / d * out, vy: host.vy * 0.4 + o.vy * 0.6 + dy / d * out, r: r.s * 0.85, s: r.s, c: r.c, k: r.k, a: r.a, w: (Math.random() - 0.5) * 4 });
+        const sz = Math.max(0.6, r.s * scale * 0.18);
+        for (let k = 0; k < 4; k++) { const a = Math.random() * Math.PI * 2, v = 10 + Math.random() * 30; particles.push({ x: cx, y: cy, vx: o.vx + Math.cos(a) * v, vy: o.vy + Math.sin(a) * v, life: 0.5 + Math.random() * 0.6, max: 1.1, rgb: rgbOf(r.c), sz }); } // éclats
+        break;
+      }
+    });
+  }
+}
 let infWreckBd = null; // point d'impact sur une épave (pour l'éclatement du vaisseau)
 function cruWreckTick() { // un morceau de croiseur touché : avec un bouclier, il éclate (et un tiers de la jauge 4D) ; sans bouclier, il est mortel
   if (ship.dead || state !== 'play' || !wrecks.length) return;
@@ -1968,18 +2064,20 @@ function cruPiece(cells, F, cid, hits) { // F : { x, y, ang, cs, csy, ox, oy } (
   const step = Math.max(1, Math.round(pix.length / 50)); w.cp = pix.filter((_, k) => k % step === 0); // points de contact (allégés)
   return w;
 }
-function infWreckDraw(w) { // morceau de croiseur : son image (reconstruite si ses couleurs ont changé)
-  if (w.cvDirty || !w.cv) {
+function infWreckDraw(w) { // morceau de croiseur : son image haute définition (refaite si ses couleurs ont changé ; pendant la fonte, pas plus de ~10 fois par seconde)
+  const now = performance.now();
+  if (!w.cv || (w.cvDirty && !(w.hdT && now - w.hdT < 100))) {
     let i0 = 1e9, j0 = 1e9, i1 = -1e9, j1 = -1e9; for (const [i, j] of w.g) { i0 = Math.min(i0, i); j0 = Math.min(j0, j); i1 = Math.max(i1, i); j1 = Math.max(j1, j); }
-    const W0 = i1 - i0 + 1, H0 = j1 - j0 + 1; if (w.cv && (w.cv.width !== W0 || w.cv.height !== H0)) { freeCv(w.cv); w.cv = null; }
-    if (!w.cv) { w.cv = document.createElement('canvas'); w.cv.width = W0; w.cv.height = H0; }
-    const g = w.cv.getContext('2d'); if (!g) return;
+    const W0 = i1 - i0 + 1, H0 = j1 - j0 + 1, base = cruBaseCv(W0, H0), g = base.getContext('2d'); if (!g) return;
     const im = g.createImageData(W0, H0); w.g.forEach(([i, j], k) => { const [r, gg, b] = w.pix[k][2].split(',').map(Number), o = ((j - j0) * W0 + (i - i0)) * 4; im.data[o] = r; im.data[o + 1] = gg; im.data[o + 2] = b; im.data[o + 3] = 255; });
-    g.putImageData(im, 0, 0); w.i0 = i0; w.j0 = j0; w.cvDirty = false;
+    g.putImageData(im, 0, 0); const prev = w.cv; w.cv = cruHD(base, W0, H0, i0, w.cru || 0, w.cv && w.cvW === W0 && w.cvH === H0 ? w.cv : null); if (prev && prev !== w.cv) freeCv(prev);
+    w.i0 = i0; w.j0 = j0; w.cvW = W0; w.cvH = H0; w.cvDirty = false; w.hdT = now;
   }
-  ctx.save(); ctx.translate(w.x, w.y); ctx.rotate(w.ang); ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(w.cv, w.i0 * w.cs - w.ox, w.j0 * w.csy - w.oy, w.cv.width * w.cs, w.cv.height * w.csy); ctx.restore();
+  ctx.save(); ctx.translate(w.x, w.y); ctx.rotate(w.ang); ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(w.cv, w.i0 * w.cs - w.ox, w.j0 * w.csy - w.oy, w.cvW * w.cs, w.cvH * w.csy); ctx.restore();
 }
+let cruBaseC = null; // toile de travail (1 pixel par case), réutilisée
+function cruBaseCv(W, H) { if (!cruBaseC) cruBaseC = document.createElement('canvas'); if (cruBaseC.width !== W || cruBaseC.height !== H) { cruBaseC.width = W; cruBaseC.height = H; } else cruBaseC.getContext('2d').clearRect(0, 0, W, H); return cruBaseC; }
 // la casse elle-même (croiseur ou morceau) : S = { cells [{i, j, col}], F, vx, vy, w (rotation), cid, hits, len (taille), sp }
 function cruFrac(S, ix, iy, spd, nx, ny, b) {
   const F = S.F, ca = Math.cos(F.ang), sa = Math.sin(F.ang), cs = F.cs, csy = F.csy, rnd = Math.random;

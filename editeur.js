@@ -724,7 +724,7 @@ function drawEdCru(Lv, sel) {
     const q = cruPreview(c), on = sel && sel.kind === 'cru' && sel.i === k, w = cruW(c), a = c.a * Math.PI / 180;
     ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(a);
     if (c.las) { ctx.strokeStyle = `rgba(${CRU_LASER[c.lc || 0]},${on ? 0.7 : 0.35})`; ctx.lineWidth = 1.5 / scale; ctx.setLineDash([7 / scale, 6 / scale]); ctx.beginPath(); ctx.moveTo(c.len / 2, 0); ctx.lineTo(c.len / 2 + 2600, 0); ctx.stroke(); ctx.setLineDash([]); }
-    ctx.globalAlpha = c.t0 > 0 || c.ts > 0 ? 0.6 : 1; ctx.imageSmoothingEnabled = false; ctx.drawImage(q.cv, -c.len / 2, -w / 2, c.len, w); ctx.globalAlpha = 1;
+    ctx.globalAlpha = c.t0 > 0 || c.ts > 0 ? 0.6 : 1; ctx.imageSmoothingEnabled = true; ctx.drawImage(q.cv, -c.len / 2, -w / 2, c.len, w); ctx.globalAlpha = 1;
     if (on || c.t0 > 0 || c.ts > 0) { ctx.strokeStyle = on ? '#ffd60a' : 'rgba(255,255,255,.4)'; ctx.lineWidth = (on ? 2 : 1.2) / scale; if (!on) ctx.setLineDash([5 / scale, 5 / scale]); const e = 5 / scale; ctx.strokeRect(-c.len / 2 - e, -w / 2 - e, c.len + 2 * e, w + 2 * e); ctx.setLineDash([]); }
     ctx.restore();
     if (c.t0 > 0 || c.out > 0 || c.ts > 0 || c.te > 0) { ctx.font = `600 ${11 / scale}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText([c.ts > 0 ? `⇢ obj. ${c.ts}${c.t0 > 0 ? ` + ${c.t0} s` : ''}` : c.t0 > 0 ? `⇢ ${c.t0} s` : '', c.te > 0 ? `⇠ obj. ${c.te}` : c.out > 0 ? `⇠ ${c.out} s` : ''].filter(Boolean).join('  '), c.x, c.y + Math.max(w / 2, c.len / 2 * Math.abs(Math.sin(a))) + 16 / scale); }
