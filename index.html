@@ -25,7 +25,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 452; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 454; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -229,6 +229,9 @@ checkModifiedLevels();
 // « Vers l'infini » : si les images arrivent trop lentement (moyenne au-dessus de 21 ms pendant plus d'une seconde), le jeu se dessine
 // avec moins de pixels (définition ×0,8 à chaque cran, jusqu'à 1 pixel par point) ; retour à la normale en quittant le mode
 let renderK = 1, slowAvg = 16, slowT = 0;
+// mode Niveaux : jamais de baisse de définition. Si les images ralentissent, ce sont les grains d'anneaux décrochés qui se font plus rares :
+// au-delà de ringCapLv grains, les plus anciens s'effacent doucement. Le plafond baisse quand ça rame et remonte quand tout va bien
+const RING_LV_MAX = 8000, RING_LV_MIN = 2000; let ringCapLv = RING_LV_MAX, ringOkT = 0;
 function renderAdapt(fdt) {
   if (!infMode && renderK !== 1 && (screen !== 'game' || !launched)) { renderK = 1; slowT = 0; slowAvg = 16; resize(); buildTextures(); return; } // niveaux : chaque essai (et tout écran hors partie) repart en pleine définition
   if (infMode && infEnd && screen === 'game' && !homeTr && !document.hidden) { // après la mort : d'abord moins de particules, et en dernier recours moins de pixels
@@ -240,6 +243,11 @@ function renderAdapt(fdt) {
   if (screen !== 'game' || (infMode ? state !== 'play' : !launched) || homeTr || homeBg || document.hidden) { slowT = 0; return; } // niveaux : aussi après la fin (la matière continue de vivre)
   slowAvg += (fdt * 1000 - slowAvg) * 0.1;
   slowT = slowAvg > 21 ? slowT + fdt : 0;
+  if (!infMode) { // niveaux : moins de grains d'anneaux plutôt que moins de pixels
+    if (slowT > 0.6) { slowT = 0; slowAvg = 16; ringOkT = 0; ringCapLv = Math.max(RING_LV_MIN, Math.round(ringCapLv * 0.7)); }
+    else if (slowAvg < 18 && ringCapLv < RING_LV_MAX && (ringOkT += fdt) > 3) { ringOkT = 0; ringCapLv = Math.min(RING_LV_MAX, Math.round(ringCapLv * 1.15)); }
+    return;
+  }
   const full = Math.min(window.devicePixelRatio || 1, 2);
   if (slowT > 1 && full * renderK > 1.01) { renderK = Math.max(1 / full, renderK * 0.8); slowT = 0; slowAvg = 16; resize(); buildTextures(); }
 }
@@ -1432,7 +1440,7 @@ function drawShadows(Bs) {
     let k = cw + 'x' + ch + ':' + [m.a, m.b, m.c, m.d, m.e, m.f].join(',');
     for (const p of Bs) if (!p.ns) k += (p.gone ? 'g' : '') + p.x + ',' + p.y + ',' + p.r + (p.h ? ',' + p.h.join(',') : '') + ';';
     for (const S of stars) { const P = L.planets[S.i]; k += liveRGB(S.i, P).join(',') + '/' + liveLum(S.i, P) + ';'; }
-    if (k === shadowMemo.k) { shadowComposite(acc, lacc, cw, ch, 0, 0); return; }
+    if (k === shadowMemo.k) { shadowComposite(acc, lacc, cw, ch, 0, 0); shAcc = [cw, ch]; return; }
     shadowMemo.k = k;
   }
   for (const g of [ac, la, ic]) { g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, cw, ch); }
@@ -1512,9 +1520,12 @@ function drawShadows(Bs) {
   });
   ac.globalCompositeOperation = 'lighter'; ac.globalAlpha = 0.2; ac.drawImage(inter, 0, 0); ac.globalAlpha = 1;
   ac.globalCompositeOperation = 'source-in'; ac.fillStyle = '#000'; ac.fillRect(0, 0, cw, ch); ac.globalCompositeOperation = 'source-over';
-  shadowComposite(acc, lacc, cw, ch, 0, 0);
+  shadowComposite(acc, lacc, cw, ch, 0, 0); shAcc = [cw, ch];
 }
 const shadowMemo = { k: '' };
+// grains d'anneaux décrochés (mode Niveaux) : tracés sur un calque à part, puis estompés là où le masque d'obscurité des ombres
+// est posé ; à l'ombre, on les distingue beaucoup moins. shAcc : taille du masque de cette image (null : pas d'ombre)
+let shAcc = null; const ringCv = document.createElement('canvas');
 function shadowComposite(acc, lacc, cw, ch, de, df) { // pose les masques (lumière colorée, puis obscurité) sur la scène
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true;
   ctx.globalCompositeOperation = 'screen'; ctx.drawImage(lacc, 0, 0, cw, ch, de, df, ctx.canvas.width, ctx.canvas.height);
@@ -5574,6 +5585,7 @@ function homeTrDraw() {
   ctx.restore();
 }
 function draw() {
+  shAcc = null;
   if (screen === 'game') updateCam();
   if (screen === 'editor') { editorDraw(); return; }
   if (screen === 'perso' || screen === 'tuto') { drawBackdrop(); return; }
@@ -5699,12 +5711,15 @@ function draw() {
   const opaque = new Map(), put = (fs, x, y, w, sq) => { const key = sq ? fs + '|' : fs; let a = opaque.get(key); if (!a) opaque.set(key, a = []); a.push(x, y, w); }, blobs = [];
   const tide = TIDE_RGB.map(() => []), jets = TIDE_RGB.map(() => []), own = new Map(), dust = [], fade = new Map();
   const cvx0 = -ox / scale - 20, cvx1 = (W - ox) / scale + 20, cvy0 = -oy / scale - 20, cvy1 = (H - oy) / scale + 20; /* hors de l'écran : rien à tracer */
+  const rgOn = !infMode && !!shAcc, rg = new Map(); // grains d'anneaux, par couleur
   for (const q of particles) {
     if (q.x < cvx0 || q.x > cvx1 || q.y < cvy0 || q.y > cvy1) continue;
     if (q.tide !== undefined) { const k = Math.min(7, Math.max(0, q.tb | 0)); if (q.jet) jets[k].push(q.x, q.y, q.vx, q.vy); else if (q.c && k < 3) { let a = own.get(q.c); if (!a) own.set(q.c, a = []); a.push(q.x, q.y, (q.sz || 1) / scale); } else tide[k].push(q.x, q.y, (q.sz || 1) / scale); continue; } // grain encore froid : la couleur de sa surface
     const al = Math.max(0, Math.min(1, q.life / q.max)), qs = (q.sz || (q.rgb ? 2 : 1.2)) / scale; // poussière d'anneaux un peu plus grosse ; coups de redressement plus fins
     if (q.mdust !== undefined) { const key = Math.round(q.mdust * 10) * 5 + Math.max(0, Math.min(4, Math.ceil(al * 5) - 1)); (dust[key] || (dust[key] = [])).push(q.x, q.y, qs); continue; }
     if (q.magma !== undefined) { blobs.push(q); continue; }
+    if (q.ring && rgOn) { // grain d'anneau : sur son calque (voir plus bas)
+      const fs = al >= 1 ? (q.fsr === q.rgb && q.fs) || (q.fsr = q.rgb, q.fs = `rgb(${q.rgb})`) : rgbaFS(q.rgb, Math.round(al * 24) / 24); let a = rg.get(fs); if (!a) rg.set(fs, a = []); a.push(q.x, q.y, qs); continue; }
     if (al >= 1) { if (q.fsr !== q.rgb || !q.fs) { q.fsr = q.rgb; q.fs = `rgb(${q.rgb || '255,255,255'})`; } put(q.fs, q.x - qs, q.y - qs, qs * 2); continue; }
     { const fs = rgbaFS(q.rgb || '255,255,255', Math.round(al * 24) / 24); let a = fade.get(fs); if (!a) fade.set(fs, a = []); a.push(q.x, q.y, qs); } /* grain qui s'estompe : regroupé par couleur et opacité */
   }
@@ -5716,6 +5731,15 @@ function draw() {
     for (const p of w.pix) { if (!p[3]) p[3] = `rgb(${p[2]})`; put(p[3], w.x + p[0] * c - p[1] * s - qs, w.y + p[0] * s + p[1] * c - qs, qs * 2, true); } // l'épave garde ses pixels (c'est l'image du vaisseau)
   }
   for (const [key, a] of opaque) { const sq = key.endsWith('|'); gid++; ctx.fillStyle = sq ? key.slice(0, -1) : key; for (let i = 0; i < a.length; i += 3) { const r = a[i + 2] / 2; if (sq) ctx.fillRect(a[i], a[i + 1], a[i + 2], a[i + 2]); else if (!dup(a[i] + r, a[i + 1] + r)) dot1(a[i] + r, a[i + 1] + r, r); } }
+  if (rg.size) {
+    const cw0 = ctx.canvas.width, ch0 = ctx.canvas.height; if (ringCv.width !== cw0 || ringCv.height !== ch0) { ringCv.width = cw0; ringCv.height = ch0; }
+    const rc = ringCv.getContext('2d'), tf0 = ctx.getTransform();
+    rc.setTransform(1, 0, 0, 1, 0, 0); rc.globalCompositeOperation = 'source-over'; rc.globalAlpha = 1; rc.clearRect(0, 0, cw0, ch0); rc.setTransform(tf0);
+    rg.forEach((a, fs) => { gid++; rc.fillStyle = fs; rc.beginPath(); for (let i = 0; i < a.length; i += 3) { const r = a[i + 2]; if (dup(a[i], a[i + 1])) continue; if (r * scale > 0.9) { rc.moveTo(a[i] + r, a[i + 1]); rc.arc(a[i], a[i + 1], r, 0, Math.PI * 2); } else rc.rect(a[i] - r, a[i + 1] - r, r * 2, r * 2); } rc.fill(); });
+    rc.setTransform(1, 0, 0, 1, 0, 0); rc.imageSmoothingEnabled = true; rc.globalCompositeOperation = 'destination-out'; rc.globalAlpha = 0.95; // l'obscurité (jusqu'à ~0,8) retire autant de grain
+    rc.drawImage(shadowCv[0], 0, 0, shAcc[0], shAcc[1], 0, 0, cw0, ch0); rc.globalAlpha = 1; rc.globalCompositeOperation = 'source-over';
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(ringCv, 0, 0); ctx.restore();
+  }
   if (tideCount > 0) { // flot de marée : un voile lumineux (halo large et léger) puis les grains, une seule passe par teinte
     ctx.globalCompositeOperation = 'lighter';
     tide.forEach((a, k) => {
@@ -6279,6 +6303,10 @@ function frame(now) {
   beltRotFix = null;
   particles = particles.filter(q => q.life > 0 && (!q.slide || (q.x > -2000 && q.x < WORLD_W + 2000 && q.y > -2000 && q.y < worldH(L) + 2000))); // l'épave partie très loin est oubliée
   tideCount = 0; seamCount = 0; dustCount = 0; for (const q of particles) { if (q.tide !== undefined) tideCount++; if (q.seam) seamCount++; else if (q.mdust !== undefined) dustCount++; }
+  if (!infMode) { // niveaux : au-delà du plafond, les grains d'anneaux les plus anciens s'effacent doucement (1 à 2 s)
+    let nr = 0; for (const q of particles) if (q.ring && q.life === Infinity) nr++;
+    let ex = nr - ringCapLv; if (ex > 0) for (const q of particles) { if (q.ring && q.life === Infinity) { q.life = q.max = 1 + Math.random(); if (--ex <= 0) break; } }
+  }
   if (particles.length > 16000) { // plafond : les débris d'anneaux gardent jusqu'à RING_DUST_MAX places, les autres 16000 (les plus anciens partent)
     let nr = 0; for (const q of particles) if (q.ring) nr++;
     const dropR = Math.max(0, nr - RING_DUST_MAX), dropO = Math.max(0, particles.length - nr - 16000); let r = 0, o = 0;
