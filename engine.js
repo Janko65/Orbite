@@ -121,13 +121,13 @@ function snapshot(L, t) {
   if (D) return withBelts(L.planets.map((p, i) => {
     if (D.gone[i]) { const k = i * 2 + (p.star ? 1 : 0); return GONE_B[k] || (GONE_B[k] = { i, x: 1e7, y: 1e7, vx: 0, vy: 0, r: 0, m: 0, star: !!p.star, gone: true }); } // (objet réutilisé : rien à recalculer)
     const [x, y, vx, vy] = bodyPos(L, i, t);
-    const r = D.rmax[i] ?? p.r; return { i, x, y, vx, vy, r, m: D.m[i] ?? bodyMass(p), star: !!p.star, bh: !!(D.bh && D.bh[i]), h: p.star ? undefined : D.h[i], w: p.star ? 0 : (p.spin || 0) + ((D.w && D.w[i]) || 0), za: p.star ? (D.merge && D.merge.s === i && D.merge.za !== undefined ? D.merge.za : zoneOf(L, i, 'az') * r) : 0 }; // (fusion d'étoiles en « Vers l'infini » : zone d'aspiration figée)
+    const r = D.rmax[i] ?? p.r; return { i, x, y, vx, vy, r, m: D.m[i] ?? bodyMass(p), star: !!p.star, ns: p.deco, bh: !!(D.bh && D.bh[i]), h: p.star ? undefined : D.h[i], w: p.star ? 0 : (p.spin || 0) + ((D.w && D.w[i]) || 0), za: p.star ? (D.merge && D.merge.s === i && D.merge.za !== undefined ? D.merge.za : zoneOf(L, i, 'az') * r) : 0 }; // (fusion d'étoiles en « Vers l'infini » : zone d'aspiration figée)
   }));
   if (!hasMoons(L)) {
-    if (!L._B) L._B = withBelts(L.planets.map((p, i) => ({ i, x: p.x, y: p.y, vx: 0, vy: 0, r: p.r, m: bodyMass(p), star: !!p.star, w: p.star ? 0 : p.spin || 0, za: p.star ? zoneOf(L, i, 'az') * p.r : 0 })));
+    if (!L._B) L._B = withBelts(L.planets.map((p, i) => ({ i, x: p.x, y: p.y, vx: 0, vy: 0, r: p.r, m: bodyMass(p), star: !!p.star, ns: p.deco, w: p.star ? 0 : p.spin || 0, za: p.star ? zoneOf(L, i, 'az') * p.r : 0 })));
     return L._B;
   }
-  return withBelts(L.planets.map((p, i) => { const [x, y, vx, vy] = bodyPos(L, i, t); return { i, x, y, vx, vy, r: p.r, m: bodyMass(p), star: !!p.star, w: p.star ? 0 : p.spin || 0, za: p.star ? zoneOf(L, i, 'az') * p.r : 0 }; }));
+  return withBelts(L.planets.map((p, i) => { const [x, y, vx, vy] = bodyPos(L, i, t); return { i, x, y, vx, vy, r: p.r, m: bodyMass(p), star: !!p.star, ns: p.deco, w: p.star ? 0 : p.spin || 0, za: p.star ? zoneOf(L, i, 'az') * p.r : 0 }; }));
 }
 // le point touche-t-il une ceinture d'astéroïdes (infranchissable) ?
 // ceinture ovale (e : rapport petit axe / grand axe, tilt : inclinaison) : un point passe dans le repère où elle est un cercle de rayon r
@@ -183,7 +183,7 @@ function inShadow(B, x, y) {
     let blocked = false;
     const dx = S.x - x, dy = S.y - y, l2 = dx * dx + dy * dy;
     for (const p of B) {
-      if (p.star) continue;
+      if (p.star || p.ns) continue; // ns : petit astre de décor, sans ombre
       let t = ((p.x - x) * dx + (p.y - y) * dy) / l2; t = Math.max(0, Math.min(1, t));
       const cx = x + dx * t - p.x, cy = y + dy * t - p.y;
       if (cx * cx + cy * cy < p.r * p.r) { blocked = true; break; }
@@ -283,7 +283,7 @@ function missionTick(L, B, m, s, dt, landedOn) {
 
 function stepText(L, o) {
   if (o.type === 'zone') return `Rester ${ZONE_TIME} s dans la zone`;
-  if (o.type === 'cru') { const all = (L.cru || []).length; return o.c !== undefined ? `Détruire le croiseur ${o.c + 1}` : (o.n || 1) < 2 ? 'Détruire un croiseur' : o.n >= all ? `Détruire les ${o.n} croiseurs` : `Détruire ${o.n} croiseurs`; }
+  if (o.type === 'cru') { const all = (L.cru || []).length; const nm = o.c !== undefined && L.cru && L.cru[o.c] && L.cru[o.c].nom; return nm ? 'Détruire ' + nm : o.c !== undefined ? `Détruire le croiseur ${o.c + 1}` : (o.n || 1) < 2 ? 'Détruire un croiseur' : o.n >= all ? `Détruire les ${o.n} croiseurs` : `Détruire ${o.n} croiseurs`; }
   if (o.type === 'hold') return `Rester en vol ${o.t} s`;
   if (o.type === 'speed') return `Atteindre ${o.v} m/s`;
   const p = L.planets[o.p];
