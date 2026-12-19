@@ -1757,8 +1757,9 @@ function cruBlocks(x, y, sx, sy, self = null, look = false) {
 // image ombrée d'un croiseur ou d'un morceau (mode Niveaux) : la moitié tournée vers l'étoile éclairée, l'autre dans la pénombre,
 // avec un passage adouci (le « terminateur »). g : contexte déjà placé au centre de l'objet, tourné de son angle (ang)
 let cvdF = 0, cvdN = 0;
-function cruShadedDraw(g, o, cv, x0, y0, w, h, ox, oy, ang, dk = 0) { // dk : obscurité d'une ombre portée qui le couvre tout entier
-  const stars = infMode || !B ? [] : B.filter(b => b && b.star && !b.gone && !b.bh), m = g.getTransform(), px = Math.hypot(w * m.a, w * m.b);
+let cruPrepC = null; function cruPrepG() { if (!cruPrepC) { cruPrepC = document.createElement('canvas'); cruPrepC.width = cruPrepC.height = 1; } return cruPrepC.getContext('2d'); } // (préparation sans rien afficher)
+function cruShadedDraw(g, o, cv, x0, y0, w, h, ox, oy, ang, dk = 0, pw = w) { // pw : largeur servant au choix de la finesse (étiré pendant l'arrivée : celle d'arrêt) // dk : obscurité d'une ombre portée qui le couvre tout entier
+  const stars = infMode || !B ? [] : B.filter(b => b && b.star && !b.gone && !b.bh), m = g.getTransform(), px = Math.hypot(pw * m.a, pw * m.b);
   const dark = () => { if (!o.cvD || o.cvDs !== cv) { const d = o.cvD && o.cvD.width === cv.width && o.cvD.height === cv.height ? o.cvD : document.createElement('canvas'); if (d !== o.cvD) { d.width = cv.width; d.height = cv.height; }
     const k = d.getContext('2d'); k.globalCompositeOperation = 'source-over'; k.clearRect(0, 0, d.width, d.height); k.drawImage(cv, 0, 0); k.globalCompositeOperation = 'source-atop'; k.fillStyle = 'rgba(4,6,10,0.68)'; k.fillRect(0, 0, d.width, d.height); k.globalCompositeOperation = 'source-over'; o.cvD = d; o.cvDs = cv; } return o.cvD; };
   const shade = () => { if (dk > 0.01) { const a0 = g.globalAlpha; g.globalAlpha = a0 * Math.min(1, dk / 0.68); g.drawImage(dark(), x0, y0, w, h); g.globalAlpha = a0; } }; // ombre portée qui le couvre tout entier
@@ -2111,8 +2112,8 @@ function infCruDraw() { // mode Niveaux : chaque coque passe par le calque des o
   for (const c of infCru) {
     if (c.dead) continue;
     const age = wt - c.t0; if (age < 0) continue;
-    const sh = !infMode && !c.out && age >= CRU_JUMP && c.hull ? objShade(B, [[c.x, c.y], ...c.hull.map(([lx, ly]) => cruWorld(c, lx, ly))], c) : { d: 0 }; c.shD = sh.d || 0; // tout entier à l'ombre (ou à la lumière) : assombri directement ; à cheval sur une ombre : par le calque
-    const ol = sh.mix ? objLayerBegin([c.x - c.len * 0.62, c.y - c.len * 0.62, c.x + c.len * 0.62, c.y + c.len * 0.62], false) : null, lay = ol && ol.g;
+    const sh = !infMode && !c.out && age >= CRU_JUMP * 0.55 && c.hull ? objShade(B, [[c.x, c.y], ...c.hull.map(([lx, ly]) => cruWorld(c, lx, ly))], c) : { d: 0 }; c.shD = sh.d || 0; // tout entier à l'ombre (ou à la lumière) : assombri directement ; à cheval sur une ombre : par le calque
+    const rb = c.len * (age < CRU_JUMP ? 4.6 : 0.62), ol = sh.mix ? objLayerBegin([c.x - rb, c.y - rb, c.x + rb, c.y + rb], false) : null, lay = ol && ol.g;
     ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.a);
     if (c.out) { // départ en vitesse lumière : il s'étire et file droit devant, en accélérant
       const f = Math.min(1, (wt - c.tOut) / (CRU_LEAVE * 0.75)), g = f ** 3, st = 1 + 2.4 * g, fw = c.len * 7 * g; if (f >= 1) { ctx.restore(); continue; }
@@ -2120,9 +2121,13 @@ function infCruDraw() { // mode Niveaux : chaque coque passe par le calque des o
       ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.3 * g * (1 - f); ctx.drawImage(c.cv, -c.len / 2 + fw * 0.4, -c.wd / 2, c.len * st * 1.5, c.wd); ctx.restore(); continue;
     }
     if (age < CRU_JUMP) { // sortie de vitesse lumière : d'abord l'espace qui se déforme (lentille), puis le vaisseau qui se matérialise, à peine étiré
-      const e = age / CRU_JUMP; if (e < 0.55) { ctx.restore(); continue; }
+      const e = age / CRU_JUMP; if (e < 0.55) { // invisible : sa face éclairée est déjà préparée, là où il va s'arrêter
+        if (!infMode) { const pg = cruPrepG(); pg.setTransform(ctx.getTransform()); cruShadedDraw(pg, c, c.cv, -c.len / 2, -c.wd / 2, c.len, c.wd, c.x, c.y, c.a); }
+        ctx.restore(); continue; }
       const f = (e - 0.55) / 0.45, g = (1 - f) ** 3, back = c.len * 3.2 * g, st = 1 + 2.2 * g; // il arrive très vite de l'arrière et freine net à sa place
-      ctx.globalAlpha = Math.min(1, f * 2.2); ctx.imageSmoothingEnabled = true; ctx.drawImage(c.cv, c.len / 2 - back - c.len * st, -c.wd / 2, c.len * st, c.wd);
+      { const gg = lay || ctx; if (lay) lay.setTransform(ctx.getTransform()); gg.globalAlpha = Math.min(1, f * 2.2); gg.imageSmoothingEnabled = true; // (il se matérialise déjà éclairé et assombri comme à l'arrêt)
+        cruShadedDraw(gg, c, c.cv, c.len / 2 - back - c.len * st, -c.wd / 2, c.len * st, c.wd, c.x, c.y, c.a, lay ? 0 : c.shD, c.len); gg.globalAlpha = 1; if (lay) objLayerEnd(ol); }
+      ctx.globalAlpha = Math.min(1, f * 2.2);
       if (g > 0.02) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.25 * g; ctx.drawImage(c.cv, c.len / 2 - back * 1.6 - c.len * st * 1.4, -c.wd / 2, c.len * st * 1.4, c.wd); } // traînée de mouvement
       ctx.restore(); continue;
     }
@@ -3129,7 +3134,7 @@ function infCrackSplit(i, b, lines, spd) {
     for (let k = 0; k < PROF_N; k++) hh[k] = Math.max(g, hh[k] || g);
     const rmax = Math.max(...hh), wx = b.x + cx, wy = b.y + cy, dl = hyp(cx, cy) || 1, ux = cx / dl, uy = cy / dl, v = 4 + rnd() * 4 + spd * 0.004;
     const np = { type: p.type, x: Math.round(wx), y: Math.round(wy), r: Math.max(2, Math.round(rmax)), frag: true, loose: true, ring: false, core: 'roc' };
-    for (const k of ['g', 'tint', 'shade', 'axis', 'name', 'coreR', 'crust']) if (p[k] !== undefined) np[k] = p[k];
+    for (const k of ['g', 'skin', 'pal', 'color', 'style', 'tint', 'shade', 'axis', 'name', 'coreR', 'crust']) if (p[k] !== undefined) np[k] = p[k];
     const n = L.planets.push(np) - 1;
     D.h[n] = hh; D.rc[n] = 1; D.rmax[n] = rmax; D.m[n] = Math.max(1, m0 * cells.length / nIn); (D.dens = D.dens || {})[n] = D.dens[i] ?? bodyMass(p) / (Math.PI * p.r * p.r);
     D.st[n] = { x: wx, y: wy, vx: st0.vx + ux * v, vy: st0.vy + uy * v, t: wt }; (D.w = D.w || {})[n] = (rnd() - 0.5) * 0.25; // il s'écarte de lui-même, tout doucement

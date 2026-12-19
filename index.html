@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 475; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 477; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -4880,7 +4880,7 @@ function splitPlanet(i, j, A, Bj) {
   for (const f of parts) {
     const [cx, cy] = polyCentroid(f.q), hh = radialProfile(f.q, cx, cy), rmax = Math.max(...hh), core = inPoly(f.q, A.x, A.y);
     const np = { type: p.type, x: Math.round(cx), y: Math.round(cy), r: Math.max(4, Math.round(rmax)), frag: true, loose: true, ring: false }; // les anneaux restent à l'astre d'origine (ils disparaissent avec lui)
-    for (const k of ['g', 'tint', 'shade', 'axis', 'name', 'core', 'coreR', 'crust']) if (p[k] !== undefined) np[k] = p[k];
+    for (const k of ['g', 'skin', 'pal', 'color', 'style', 'tint', 'shade', 'axis', 'name', 'core', 'coreR', 'crust']) if (p[k] !== undefined) np[k] = p[k];
     const n = L.planets.push(np) - 1, mf = m0 * f.a / sumA, rc = 1; // le noyau a explosé : aucune moitié ne le garde
     D.h[n] = hh.map(v => Math.max(rc, v)); D.rc[n] = rc; D.rmax[n] = Math.max(rc, rmax); D.m[n] = mf; (D.dens = D.dens || {})[n] = D.dens[i] ?? bodyMass(p) / (Math.PI * p.r * p.r); (D.madd = D.madd || {})[n] = ((D.madd[i] || 0)) * f.a / sumA;
     const share = 1 - f.a / sumA; // les deux moitiés s'écartent, la plus légère plus vite
