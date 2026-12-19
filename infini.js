@@ -1732,12 +1732,15 @@ function cruCasters() {
   for (const w of wrecks) { if (w.cru == null || w.dead || !w.pix || w.pix.length < 4) continue; const H = wreckHull(w); if (H.length >= 3) casterL.push({ o: w, x: w.x, y: w.y, a: w.ang, hull: H, R: w.rc || 20 }); } // (les morceaux aussi : leur ombre coupe les gaz)
   return casterL;
 }
-function cruShadowPolys() { // pour le dessin des ombres : la silhouette de chacun, en coordonnées du monde
+const CRU_CAST = false; // croiseurs et morceaux : pas d'ombre portée (ni dessinée, ni sur les gaz) — seulement l'ombre sur leur coque, selon les étoiles
+function cruShadowPolys() {
+  if (!CRU_CAST) return []; // pour le dessin des ombres : la silhouette de chacun, en coordonnées du monde
   const out = []; for (const q of cruCasters()) { const ca = Math.cos(q.a), sa = Math.sin(q.a), pts = q.hull.map(([lx, ly]) => [q.x + lx * ca - ly * sa, q.y + lx * sa + ly * ca]);
     out.push({ pts, cx: q.x, cy: q.y, own: q.o, key: q.x.toFixed(1) + ',' + q.y.toFixed(1) + ',' + q.a.toFixed(3) + ',' + q.hull.length }); }
   return out;
 }
-function cruBlocks(x, y, sx, sy, self = null, look = false) { // le segment (x, y) → (sx, sy) (vers une étoile) passe-t-il par un croiseur (ou un morceau, pour l'apparence : look) autre que self ?
+function cruBlocks(x, y, sx, sy, self = null, look = false) {
+  if (!CRU_CAST) return false; // le segment (x, y) → (sx, sy) (vers une étoile) passe-t-il par un croiseur (ou un morceau, pour l'apparence : look) autre que self ?
   for (const c of cruCasters()) {
     if (c.o === self || (c.deco && !look)) continue;
     const dx = sx - x, dy = sy - y, l2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((c.x - x) * dx + (c.y - y) * dy) / l2)), px = x + dx * t - c.x, py = y + dy * t - c.y;
@@ -1754,22 +1757,33 @@ function cruBlocks(x, y, sx, sy, self = null, look = false) { // le segment (x, 
 // image ombrée d'un croiseur ou d'un morceau (mode Niveaux) : la moitié tournée vers l'étoile éclairée, l'autre dans la pénombre,
 // avec un passage adouci (le « terminateur »). g : contexte déjà placé au centre de l'objet, tourné de son angle (ang)
 let cvdF = 0, cvdN = 0;
-function cruShadedDraw(g, o, cv, x0, y0, w, h, ox, oy, ang) {
+function cruShadedDraw(g, o, cv, x0, y0, w, h, ox, oy, ang, dk = 0) { // dk : obscurité d'une ombre portée qui le couvre tout entier
   const stars = infMode || !B ? [] : B.filter(b => b && b.star && !b.gone && !b.bh), m = g.getTransform(), px = Math.hypot(w * m.a, w * m.b);
-  if (!stars.length || px < 10) { g.drawImage(cv, x0, y0, w, h); return; }
-  if (!o.cvD || o.cvDs !== cv) { const t = performance.now(); if (t - cvdF > 8) { cvdF = t; cvdN = 0; } if (++cvdN > 3) { g.drawImage(cv, x0, y0, w, h); return; } // (au plus 3 images sombres préparées par image : pas d'à-coup quand un croiseur éclate)
- const d = o.cvD && o.cvD.width === cv.width && o.cvD.height === cv.height ? o.cvD : document.createElement('canvas'); if (d !== o.cvD) { d.width = cv.width; d.height = cv.height; }
-    const k = d.getContext('2d'); k.globalCompositeOperation = 'source-over'; k.clearRect(0, 0, d.width, d.height); k.drawImage(cv, 0, 0); k.globalCompositeOperation = 'source-atop'; k.fillStyle = 'rgba(4,6,10,0.68)'; k.fillRect(0, 0, d.width, d.height); k.globalCompositeOperation = 'source-over'; o.cvD = d; o.cvDs = cv; }
-  g.drawImage(o.cvD, x0, y0, w, h); // la pénombre partout…
-  const R = Math.hypot(w, h), ca = Math.cos(-ang), sa = Math.sin(-ang), bw = Math.max(w, h) * 0.07;
-  for (const S of stars) { // … puis la face éclairée par chaque étoile
-    const dx = S.x - ox, dy = S.y - oy, dl = Math.hypot(dx, dy) || 1, ux = (dx * ca - dy * sa) / dl, uy = (dx * sa + dy * ca) / dl; // direction de l'étoile, dans le repère de l'objet
-    for (const [off, al] of [[bw, 0.35], [0, 0.55], [-bw, 1]]) {
-      g.save(); g.beginPath(); const cx = -ux * off, cy = -uy * off; // demi-plan du côté de l'étoile
-      g.moveTo(cx - uy * R, cy + ux * R); g.lineTo(cx - uy * R + ux * R, cy + ux * R + uy * R); g.lineTo(cx + uy * R + ux * R, cy - ux * R + uy * R); g.lineTo(cx + uy * R, cy - ux * R); g.closePath(); g.clip();
-      g.globalAlpha *= al; g.drawImage(cv, x0, y0, w, h); g.restore();
+  const dark = () => { if (!o.cvD || o.cvDs !== cv) { const d = o.cvD && o.cvD.width === cv.width && o.cvD.height === cv.height ? o.cvD : document.createElement('canvas'); if (d !== o.cvD) { d.width = cv.width; d.height = cv.height; }
+    const k = d.getContext('2d'); k.globalCompositeOperation = 'source-over'; k.clearRect(0, 0, d.width, d.height); k.drawImage(cv, 0, 0); k.globalCompositeOperation = 'source-atop'; k.fillStyle = 'rgba(4,6,10,0.68)'; k.fillRect(0, 0, d.width, d.height); k.globalCompositeOperation = 'source-over'; o.cvD = d; o.cvDs = cv; } return o.cvD; };
+  const shade = () => { if (dk > 0.01) { const a0 = g.globalAlpha; g.globalAlpha = a0 * Math.min(1, dk / 0.68); g.drawImage(dark(), x0, y0, w, h); g.globalAlpha = a0; } }; // ombre portée qui le couvre tout entier
+  if (!stars.length || px < 10) { g.drawImage(cv, x0, y0, w, h); if (dk > 0.01 && o.cvD && o.cvDs === cv) shade(); return; }
+  // l'image éclairée (moitié vers l'étoile, l'autre dans la pénombre) est gardée tant que l'étoile ne tourne pas autour de l'objet
+  // (1/48 de tour) ; plus petite quand l'objet est petit à l'écran (zoom arrière) : un seul dessin par image
+  const ca = Math.cos(-ang), sa = Math.sin(-ang), dirs = stars.map(S => { const dx = S.x - ox, dy = S.y - oy, dl = Math.hypot(dx, dy) || 1; return [(dx * ca - dy * sa) / dl, (dx * sa + dy * ca) / dl]; });
+  const sc = px >= cv.width * 0.6 || cv.width < 96 ? 1 : px >= cv.width * 0.3 ? 0.5 : 0.25, key = sc + '|' + dirs.map(([ux, uy]) => Math.round(Math.atan2(uy, ux) / (Math.PI / 24))).join(',');
+  if (o.shK !== key || o.shS !== cv) {
+    const t = performance.now(); if (t - cvdF > 8) { cvdF = t; cvdN = 0; } if (!o.shC && ++cvdN > 3) { g.drawImage(cv, x0, y0, w, h); return; } // (au plus 3 préparées par image : pas d'à-coup quand un croiseur éclate)
+    const W2 = Math.max(1, Math.round(cv.width * sc)), H2 = Math.max(1, Math.round(cv.height * sc)), c2 = o.shC && o.shC.width === W2 && o.shC.height === H2 ? o.shC : document.createElement('canvas'); if (c2 !== o.shC) { c2.width = W2; c2.height = H2; }
+    const k = c2.getContext('2d'); k.setTransform(1, 0, 0, 1, 0, 0); k.globalAlpha = 1; k.globalCompositeOperation = 'copy'; k.imageSmoothingEnabled = true; k.imageSmoothingQuality = 'high'; k.drawImage(dark(), 0, 0, W2, H2); k.globalCompositeOperation = 'source-over'; // la pénombre partout…
+    const R = Math.hypot(W2, H2), bw = Math.max(W2, H2) * 0.07, ex = w / W2, ey = h / H2; // (repère de l'image : l'objet est centré en (-x0/ex, -y0/ey))
+    for (const [ux0, uy0] of dirs) { // … puis la face éclairée par chaque étoile
+      let ux = ux0 / ex, uy = uy0 / ey; const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul; const ox2 = -x0 / ex, oy2 = -y0 / ey;
+      for (const [off, al] of [[bw, 0.35], [0, 0.55], [-bw, 1]]) {
+        k.save(); k.beginPath(); const cx = ox2 - ux * off, cy = oy2 - uy * off; // demi-plan du côté de l'étoile
+        k.moveTo(cx - uy * R, cy + ux * R); k.lineTo(cx - uy * R + ux * R, cy + ux * R + uy * R); k.lineTo(cx + uy * R + ux * R, cy - ux * R + uy * R); k.lineTo(cx + uy * R, cy - ux * R); k.closePath(); k.clip();
+        k.globalAlpha = al; k.drawImage(cv, 0, 0, W2, H2); k.restore();
+      }
     }
+    o.shC = c2; o.shK = key; o.shS = cv;
   }
+  g.drawImage(o.shC, x0, y0, w, h);
+  shade();
 }
 // ===== texture réaliste d'un croiseur =====
 // Une image fine (K pixels par case), faite une fois : tôles de tailles variées et leurs joints, superstructures en relief (avec
@@ -2097,7 +2111,8 @@ function infCruDraw() { // mode Niveaux : chaque coque passe par le calque des o
   for (const c of infCru) {
     if (c.dead) continue;
     const age = wt - c.t0; if (age < 0) continue;
-    const ol = !infMode && !c.out && age >= CRU_JUMP && c.hull && (shadeAny(B, c.x, c.y, c) || c.hull.some(([lx, ly]) => { const [x, y] = cruWorld(c, lx, ly); return shadeAny(B, x, y, c); })) ? objLayerBegin([c.x - c.len * 0.62, c.y - c.len * 0.62, c.x + c.len * 0.62, c.y + c.len * 0.62], false) : null, lay = ol && ol.g;
+    const sh = !infMode && !c.out && age >= CRU_JUMP && c.hull ? objShade(B, [[c.x, c.y], ...c.hull.map(([lx, ly]) => cruWorld(c, lx, ly))], c) : { d: 0 }; c.shD = sh.d || 0; // tout entier à l'ombre (ou à la lumière) : assombri directement ; à cheval sur une ombre : par le calque
+    const ol = sh.mix ? objLayerBegin([c.x - c.len * 0.62, c.y - c.len * 0.62, c.x + c.len * 0.62, c.y + c.len * 0.62], false) : null, lay = ol && ol.g;
     ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.a);
     if (c.out) { // départ en vitesse lumière : il s'étire et file droit devant, en accélérant
       const f = Math.min(1, (wt - c.tOut) / (CRU_LEAVE * 0.75)), g = f ** 3, st = 1 + 2.4 * g, fw = c.len * 7 * g; if (f >= 1) { ctx.restore(); continue; }
@@ -2112,7 +2127,7 @@ function infCruDraw() { // mode Niveaux : chaque coque passe par le calque des o
       ctx.restore(); continue;
     }
     if (lay) { lay.setTransform(ctx.getTransform()); lay.globalAlpha = 1; lay.imageSmoothingEnabled = true; cruShadedDraw(lay, c, c.cv, -c.len / 2, -c.wd / 2, c.len, c.wd, c.x, c.y, c.a); objLayerEnd(ol); cruGlow(c, now); ctx.restore(); continue; }
-    ctx.imageSmoothingEnabled = true; cruShadedDraw(ctx, c, c.cv, -c.len / 2, -c.wd / 2, c.len, c.wd, c.x, c.y, c.a);
+    ctx.imageSmoothingEnabled = true; cruShadedDraw(ctx, c, c.cv, -c.len / 2, -c.wd / 2, c.len, c.wd, c.x, c.y, c.a, c.shD);
     cruGlow(c, now);
     ctx.restore();
   }
@@ -2289,7 +2304,7 @@ function infWreckDraw(w) { // morceau de croiseur : son image haute définition 
     w.i0 = i0; w.j0 = j0; w.cvW = W0; w.cvH = H0; w.cvDirty = false; w.hdT = now;
   }
   ctx.save(); ctx.translate(w.x, w.y); ctx.rotate(w.ang); ctx.imageSmoothingEnabled = true;
-  cruShadedDraw(ctx, w, w.cv, w.i0 * w.cs - w.ox, w.j0 * w.csy - w.oy, w.cvW * w.cs, w.cvH * w.csy, w.x, w.y, w.ang); ctx.restore();
+  cruShadedDraw(ctx, w, w.cv, w.i0 * w.cs - w.ox, w.j0 * w.csy - w.oy, w.cvW * w.cs, w.cvH * w.csy, w.x, w.y, w.ang, objLayerOn ? 0 : (w.shD || 0)); ctx.restore();
 }
 let cruBaseC = null; // toile de travail (1 pixel par case), réutilisée
 function cruBaseCv(W, H) { if (!cruBaseC) cruBaseC = document.createElement('canvas'); if (cruBaseC.width !== W || cruBaseC.height !== H) { cruBaseC.width = W; cruBaseC.height = H; } else cruBaseC.getContext('2d').clearRect(0, 0, W, H); return cruBaseC; }
