@@ -1486,8 +1486,9 @@ function importCode(text) {
   if (m) { kind = m[1]; try { data = JSON.parse(b64d(m[2])); } catch (e) { return 'Code abîmé : vérifie que tout le message a été copié.'; } }
   else {
     const o = alienUnpack(text);
+    if (!o && codeKind(text) === 'defi') return CODE_WHERE.defi;
     if (!o) return [...(text || '')].some(g => b64Of[g] !== undefined) ? '📡 Signal brouillé… le message est incomplet ou a été retouché.' : 'Aucun message Orbite trouvé dans ce texte.';
-    if (o.v === 1 && typeof o.m === 'string') return 'C’est un message de sauvegarde : récupère-le avec la disquette de l’accueil.';
+    if (o.v === 1 && typeof o.m === 'string') return CODE_WHERE.save;
     if (o.t === 'N') { kind = 'N'; data = o.l; } else if (o.t === 'S') { kind = 'S'; data = o; } else return 'Message inconnu.';
   }
   const recus = persoList('recus');

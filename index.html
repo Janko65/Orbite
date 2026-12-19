@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 480; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 481; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -191,7 +191,8 @@ noteOpened(); // avant la vérification des niveaux modifiés
 // (il ne joue qu'une fois le vaisseau écrasé : il ne change ni le parcours ni les étoiles)
 // deco : lunes, rochers et ceintures ajoutés pour le décor (niveaux 61 à 80) ; hors empreinte, les étoiles déjà gagnées restent
 const sigBelts = l => l.belts && l.belts.some(b => b.deco) ? (l.belts.every(b => b.deco) ? null : l.belts.filter(b => !b.deco)) : l.belts || null;
-const sigPlanets = l => l.planets.filter(p => !p.frag && !p.deco).map(p => { if (!p.loose && !p.core) return p; const { loose, core, ...q } = p; return q; });
+const SIG_SKIP = ['loose', 'core', 'skin', 'pal', 'mk', 'atmo', 'ringFlat']; // (aspect des mondes : hors empreinte, un ami qui n'a pas encore la mise à jour reconnaît le niveau et sa solution)
+const sigPlanets = l => l.planets.filter(p => !p.frag && !p.deco).map(p => SIG_SKIP.some(k => p[k] !== undefined) ? Object.fromEntries(Object.entries(p).filter(([k]) => !SIG_SKIP.includes(k))) : p);
 // empreinte d'un niveau (tout ce qui change le jeu : astres, départ, objectifs, ceintures, gaz, chrono)
 function levelSig(l) {
   const str = JSON.stringify([sigPlanets(l), l.start, l.steps, sigBelts(l), l.fuel, l.time]);
@@ -2465,6 +2466,14 @@ function alienUnpack(txt) {
   if (Array.from({ length: 6 }, (_, k) => B64[(h >>> (k * 5)) & 63]).join('') !== chk) return null; // signature fausse : message retouché
   try { return JSON.parse(data); } catch (e) { return null; }
 }
+// quel genre de message extraterrestre (pour dire où le coller s'il arrive au mauvais endroit)
+function codeKind(txt) {
+  const o = alienUnpack(txt); if (o) return o.v === 1 && typeof o.m === 'string' ? 'save' : o.t === 'N' ? 'niveau' : o.t === 'S' ? 'solution' : null;
+  const raw = [...String(txt || '')].filter(g => b64Of[g] !== undefined).map(g => b64Of[g]).join(''); if (raw.length < 10) return null;
+  const b = raw.slice(0, -6), h = fnv(b); return Array.from({ length: 6 }, (_, k) => B64[(h >>> (k * 5)) & 63]).join('') === raw.slice(-6) && (b[0] === 'Z' || b[0] === 'J') ? 'defi' : null;
+}
+const CODE_WHERE = { save: 'C’est un message de sauvegarde : récupère-le avec la disquette de l’accueil.', niveau: 'C’est un niveau : colle-le dans Créer / partager → Décoder un message.',
+  solution: 'C’est une solution de niveau : colle-la dans Créer / partager → Décoder un message.', defi: 'C’est un défi « Vers l’infini » : colle-le dans Vers l’infini → Défis.' };
 function progressCode() {
   const m = LV.map((_, i) => { const md = medals[i] || []; return (md[0] ? 1 : 0) + (md[1] ? 2 : 0) + (md[2] ? 4 : 0); }).join('');
   const ib = typeof infBest !== 'undefined' && (infBest.m || infBest.s) ? { m: Math.round(infBest.m || 0), s: Math.round(infBest.s || 0), z: infBest.z || 0 } : undefined; // records de « Vers l'infini »
@@ -2497,7 +2506,7 @@ function openSaveModal() {
     const area = el('textarea', { placeholder: 'Colle ici le message extraterrestre…', style: 'display:none;width:100%;min-height:110px;font-size:16px;border-radius:12px;padding:10px;background:#10141c;color:#7fe0d0;border:1px solid rgba(255,255,255,.2)' });
     const go = el('button', { class: 'pri', style: 'display:none', onclick: () => {
       const o = readProgressCode(area.value);
-      if (!o) { out.style.color = '#ff6b61'; out.textContent = '📡 Signal brouillé… Ce message n’est pas d’origine extraterrestre (ou il a été retouché).'; return; }
+      if (!o) { const kd = codeKind(area.value); out.style.color = '#ff6b61'; out.textContent = kd ? CODE_WHERE[kd] : '📡 Signal brouillé… Ce message n’est pas d’origine extraterrestre (ou il a été retouché).'; return; }
       confirmBox('Remplacer ta progression par celle du message ?', () => { applyProgress(o); out.style.color = '#7fe0d0'; out.textContent = `🛸 Transmission reçue : ${LV.reduce((a, _, i) => a + starsOf(i), 0)} étoiles récupérées${o.inf ? ` · record Infinite ${infFmt(infBest.m)} m` : ''}.`; });
     } }, 'Décoder le message');
     box.append(el('h3', {}, 'Transmission 👽'),

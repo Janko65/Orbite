@@ -1224,10 +1224,10 @@ async function infDefiUnpack(code) {
   const E = []; let ei = 0; if (Array.isArray(d.e)) for (let i = 0; i + 1 < d.e.length; i += 2) { ei += d.e[i]; E.push([ei, d.e[i + 1]]); }
   d.g = S; d.e = E; return d;
 }
-function infToast(text) {
+function infToast(text, ms = 2200) {
   const t = document.createElement('div'); t.textContent = text;
   t.style.cssText = 'position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 120px);transform:translateX(-50%);background:rgba(20,22,30,.95);color:#fff;padding:10px 16px;border-radius:12px;font:600 14px ' + FONT + ';z-index:60;border:1px solid rgba(255,255,255,.15);pointer-events:none';
-  document.body.append(t); setTimeout(() => t.remove(), 2200);
+  document.body.append(t); setTimeout(() => t.remove(), ms);
 }
 function infShare() { // le défi se partage sous forme de code (une simple chaîne de texte), à coller dans « Défis » sur l'accueil
   if (!infShareCode) { infToast('Le défi se prépare…'); infDefiPack().then(c => { infShareCode = c; }); return; }
@@ -1259,7 +1259,7 @@ function infDefiModal() {
       : card(t('Ma dernière partie', 'font-weight:700'), t('Joue une partie de « Vers l’infini » : tu pourras ensuite la partager en défi.', 'color:rgba(255,255,255,.6)'));
     const ta = el('textarea', { placeholder: 'Colle ici le message extraterrestre du défi…', style: 'width:100%;height:76px;font-size:16px;touch-action:manipulation;background:#111;color:#fff;border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:8px;resize:none' });
     const go = el('button', { class: 'pri', onclick: async () => {
-      try { const d = await infDefiDecode(ta.value); close(); infToast(`Défi : ${d.zn ? `zone ${d.zn} · ` : ''}${infFmt(d.d)} m · ${infFmt(d.sc)} pts`); infStart(d); } catch (e) { infToast('📡 Signal brouillé : ce n’est pas un défi (ou il a été retouché)'); }
+      try { const d = await infDefiDecode(ta.value); close(); infToast(`Défi : ${d.zn ? `zone ${d.zn} · ` : ''}${infFmt(d.d)} m · ${infFmt(d.sc)} pts`); infStart(d); } catch (e) { const kd = codeKind(ta.value); infToast(kd && kd !== 'defi' ? CODE_WHERE[kd] : '📡 Signal brouillé : ce n’est pas un défi (ou il a été retouché)', kd && kd !== 'defi' ? 4000 : 2200); }
     } }, 'Relever le défi');
     const showCode = msg => { ta.value = msg; ta.focus(); ta.select(); infToast('Copie impossible : sélectionne le texte'); };
     box.append(el('h3', {}, 'Défis'), share, card(t('Relever un défi', 'font-weight:700'), ta, go), el('button', { onclick: close }, 'Fermer'));
