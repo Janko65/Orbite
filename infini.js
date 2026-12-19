@@ -2285,7 +2285,19 @@ function cruRings(pts, x0, y0, len, vx, vy, cr, toW) {
 let infCruFx = [], infMelt = [], infWreckAdd = [];
 const MOLT = ['255,255,235', '255,235,140', '255,170,60', '235,90,30', '170,40,20'];
 // un morceau : ses cases (grille du croiseur), sa position et son orientation ; image en cache (dessin rapide)
+// un morceau qui naît d'un morceau encore chaud : ses cases encore en fusion reprennent la couleur de la coque (celle de la texture,
+// sinon d'une voisine) — sans ça, le magma devenait sa couleur d'origine et ne refroidissait plus jamais ; ses nouveaux bords chauffent ensuite normalement
+const MOLT_SET = new Set(MOLT);
+function cruBaseCols(cells, cid) {
+  if (!cells.some(q => MOLT_SET.has(q.col))) return;
+  const T = cid != null && CRU_TEX.get(cid), ok = new Map(); for (const q of cells) if (!MOLT_SET.has(q.col)) ok.set(q.i * 1000 + q.j, q.col);
+  const any = ok.size ? ok.values().next().value : null;
+  for (const q of cells) { if (!MOLT_SET.has(q.col)) continue; let c = T && T.col ? T.col.get(q.i * 1000 + q.j) : null;
+    if (!c || MOLT_SET.has(c)) { c = null; for (let r = 1; r <= 3 && !c; r++) for (let di = -r; di <= r && !c; di++) for (let dj = -r; dj <= r && !c; dj++) c = ok.get((q.i + di) * 1000 + q.j + dj) || null; }
+    q.col = c || any || q.col; }
+}
 function cruPiece(cells, F, cid, hits) { // F : { x, y, ang, cs, csy, ox, oy } (cellule (i, j) au point local ((i + .5)·cs − ox, (j + .5)·csy − oy))
+  cruBaseCols(cells, cid);
   let mx = 0, my = 0; for (const q of cells) { mx += (q.i + 0.5) * F.cs - F.ox; my += (q.j + 0.5) * F.csy - F.oy; } mx /= cells.length; my /= cells.length;
   const ca = Math.cos(F.ang), sa = Math.sin(F.ang), ox = F.ox + mx, oy = F.oy + my;
   const pix = cells.map(q => [(q.i + 0.5) * F.cs - ox, (q.j + 0.5) * F.csy - oy, q.col]), rc = Math.max(...pix.map(p => hyp(p[0], p[1]))) + Math.max(F.cs, F.csy);
