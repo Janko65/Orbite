@@ -10,7 +10,7 @@ const TYPE_LABEL = { terre: 'Terre', lune: 'Lune', mars: 'Mars', mercure: 'Mercu
 const TYPE_COL = { terre: '#3d7bd9', lune: '#a5a5a5', mars: '#c1502e', mercure: '#8d8478', venus: '#d9b26a', jupiter: '#c99a6b', saturne: '#d8c08a', uranus: '#8fd3d9', neptune: '#3f6fd8', perso: '#8a7fd0', soleil: '#ffcc55' }; // aperçus
 const STYLES = { roche: 'Rocheuse', gaz: 'Gazeuse', ocean: 'Océan', glace: 'Glace', dune: 'Dunes', rouille: 'Désert rouge', cite: 'Cité-monde', cendre: 'Volcanique', jungle: 'Jungle', cristal: 'Cristal', geante: 'Géante gazeuse' };
 
-const ED = { levels: [], cur: 0, sel: null, tab: 'astre', drag: null, solve: null, showHint: true, hintCache: null, top: 0,
+const ED = { radOpen: -1, levels: [], cur: 0, sel: null, tab: 'astre', drag: null, solve: null, showHint: true, hintCache: null, top: 0,
   mapBottom: 0, view: null, sheet: 'mid', sheetH: 0, ptrs: new Map(), pinch: null, open: new Set(['look', 'size']), hist: null, lastTap: null };
 
 // ===== Styles et éléments =====
@@ -76,6 +76,13 @@ const ED = { levels: [], cur: 0, sel: null, tab: 'astre', drag: null, solve: nul
   .step b{width:20px;flex:none;text-align:center}
   .step .t{flex:1;min-width:0}
   .step button{min-height:40px;padding:0 10px}
+  .sub{margin:-2px 0 2px 26px;display:flex;flex-direction:column;gap:5px;border-left:2px solid rgba(255,255,255,.12);padding-left:8px}
+  .rad{display:flex;gap:6px;align-items:center;text-align:left;width:100%;background:#16161b;border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:6px 8px;min-height:40px;color:#fff;font:inherit}
+  .rad .rt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.85}
+  .rad small,.ev small{opacity:.6;flex:none}
+  .radE{display:flex;flex-wrap:wrap;gap:6px;background:#16161b;border:1px solid #9ad8ff55;border-radius:10px;padding:8px}
+  .ev{display:flex;gap:6px;align-items:center;font-size:14px;opacity:.85;background:none;border:0;color:#fff;text-align:left;padding:4px 2px;min-height:32px}
+  .addR{align-self:flex-start;min-height:34px;padding:0 10px;font-size:14px;opacity:.85}
   .card{border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;background:rgba(255,255,255,.03)}
   .bar{height:8px;border-radius:4px;background:#2a2a2e;overflow:hidden}.bar i{display:block;height:100%;background:#fff;width:0}
   .ok{color:#30d158}.ko{color:#ff6b61}
@@ -676,9 +683,9 @@ function addCru(at) {
   (Lv.cru = Lv.cru || []).push({ x: Math.round(px), y: Math.round(py), a: 0, len: 260, m, pal: Math.floor(Math.random() * CRU_PAL.length), sk: Math.floor(Math.random() * CRU_SKIN.length), sp: 8, t0: 0, out: 0, back: 0, las: false, lc: 0, lt: 3, li: 6 });
   changed(false); selectThing({ kind: 'cru', i: Lv.cru.length - 1 }); edToast('Croiseur ajouté', 1200);
 }
-function dupCru(k) { const Lv = EL(); if (Lv.cru.length >= CRU_MAX) { edToast(`${CRU_MAX} croiseurs au plus par niveau`); return; } const c = Lv.cru[k], [x, y] = freeSpot(Lv, c.x, c.y + 120, c.len * 0.4); Lv.cru.push({ ...c, x: Math.round(x), y: Math.round(y) }); changed(false); selectThing({ kind: 'cru', i: Lv.cru.length - 1 }); }
+function dupCru(k) { const Lv = EL(); if (Lv.cru.length >= CRU_MAX) { edToast(`${CRU_MAX} croiseurs au plus par niveau`); return; } const c = Lv.cru[k], [x, y] = freeSpot(Lv, c.x, c.y + 120, c.len * 0.4); Lv.cru.push({ ...c, sd: c.sd ?? k, x: Math.round(x), y: Math.round(y) }); changed(false); selectThing({ kind: 'cru', i: Lv.cru.length - 1 }); }
 function removeCru(k) {
-  const Lv = EL(); if (!Lv.cru || !Lv.cru[k]) return; Lv.cru.splice(k, 1); ED.sel = null; edDrop();
+  const Lv = EL(); if (!Lv.cru || !Lv.cru[k]) return; Lv.cru.forEach((c, j) => { if (j > k && c.sd === undefined) c.sd = j; }); Lv.cru.splice(k, 1); // (les suivants gardent leur aspect) ED.sel = null; edDrop();
   const n0 = Lv.steps.length; Lv.steps = Lv.steps.filter(s => s.type !== 'cru' || s.c !== k).map(s => s.type === 'cru' && s.c > k ? { ...s, c: s.c - 1 } : s);
   if (!Lv.cru.length) { delete Lv.cru; Lv.steps = Lv.steps.filter(s => s.type !== 'cru'); }
   changed(false); renderPanel(); const g = n0 - Lv.steps.length; edToast(g ? 'Croiseur supprimé, avec son objectif · ↶ pour annuler' : 'Croiseur supprimé · ↶ pour annuler', 1800);
@@ -689,7 +696,8 @@ function cruMenu(k, x, y) {
   popMenu(x, y, CRU_LABEL[c.m], [['⚙️', 'Régler', () => selectThing({ kind: 'cru', i: k })], ['🔴', c.las ? 'Couper le laser' : 'Armer le laser', () => { c.las = !c.las; changed(false); renderPanel(); }], ['☠️', 'Objectif : le détruire', () => { if (edFull('steps', 'objectifs')) return; Lv.steps.push({ type: 'cru', c: k }); changed(false); ED.sel = null; ED.tab = 'obj'; if (ED.sheet === 'min') ED.sheet = 'mid'; editorLayout(); renderPanel(); edToast('Objectif ajouté', 1200); }], '-', ['⧉', 'Dupliquer', () => dupCru(k)], ['🗑', 'Supprimer', () => removeCru(k), 'dan']]);
 }
 function panelCru(body, k) {
-  const Lv = EL(), c = Lv.cru[k], pick = (label, names, key) => el('div', { class: 'row' }, el('label', {}, label), el('select', { onchange: e => { c[key] = +e.target.value; changed(false); renderPanel(); } }, names.map((t, i) => el('option', { value: i, selected: i === c[key] }, t))));
+  const Lv = EL(), c = Lv.cru[k], cur = key => key === 'sk' && c.sk === undefined ? CRU_MODELS[c.m].sk ?? (cruFromDef(c, k).seed >>> 7) % 6 : c[key], // (habillage pas encore choisi : celui qu'il a vraiment)
+    pick = (label, names, key) => el('div', { class: 'row' }, el('label', {}, label), el('select', { onchange: e => { c[key] = +e.target.value; changed(false); renderPanel(); } }, names.map((t, i) => el('option', { value: i, selected: i === cur(key) }, t))));
   const sl = (label, lo, hi, st, key, f, re) => slider(label, lo, hi, st, c[key] || 0, f, v => { c[key] = v; changed(false); if (re) { clearTimeout(panelCru.t); panelCru.t = setTimeout(() => { if (ED.sel && ED.sel.kind === 'cru') renderPanel(); }, 500); } });
   body.append(el('div', { class: 'selHead' }, el('span', { class: 'dot', style: `background:rgb(${CRU_PAL[c.pal][1]})` }), el('div', {}, el('b', {}, CRU_LABEL[c.m]), el('br'), el('span', {}, `croiseur ${k + 1} · ${cruNote(c)}`)),
     el('button', { style: 'margin-left:auto;min-height:40px;padding:0 12px', onclick: () => { ED.sel = null; renderPanel(); } }, '‹ Tout')));
@@ -697,7 +705,7 @@ function panelCru(body, k) {
   body.append(sec('cruLook', 'Apparence', CRU_LABEL[c.m], pick('Modèle', CRU_LABEL, 'm'), pick('Couleurs', CRU_PAL_LABEL, 'pal'), pick('Habillage', CRU_SKIN, 'sk')));
   body.append(sec('cruLas', 'Tir laser', c.las ? `toutes les ${c.li} s` : 'non',
     toggle('Laser', c.las, 'droit devant ; il tue, et coupe les astres', on => { c.las = on; changed(false); renderPanel(); }),
-    ...(c.las ? [pick('Couleur', ['Rouge', 'Vert', 'Orange', 'Bleu'], 'lc'), sl('Premier tir', 0, 30, 0.5, 'lt', v => `${v} s`), sl('Cadence', 1, 30, 0.5, 'li', v => `${Math.max(1, v)} s`)] : [])));
+    ...(c.las ? [toggle('Visée', c.aim ?? !!c.warn, 'ligne en pointillé juste avant chaque tir', on => { c.aim = on; changed(false); renderPanel(); }), pick('Couleur', ['Rouge', 'Vert', 'Orange', 'Bleu'], 'lc'), sl('Premier tir', 0, 30, 0.5, 'lt', v => `${v} s`), sl('Cadence', 1, 30, 0.5, 'li', v => `${Math.max(1, v)} s`)] : [])));
   const nS = Lv.steps.length, objOpts = (cur, first) => [el('option', { value: 0, selected: !cur }, first), ...Array.from({ length: Math.max(0, nS - 1) }, (_, n) => el('option', { value: n + 1, selected: cur === n + 1 }, `Après l’objectif ${n + 1}`))];
   const when = (label, key, first) => el('div', { class: 'row' }, el('label', {}, label), el('select', { onchange: e => { const v = +e.target.value; if (v) c[key] = v; else delete c[key]; if (key === 'te' && v) c.out = 0; changed(false); renderPanel(); } }, objOpts(c[key] || 0, first)));
   body.append(sec('cruHyp', 'Vitesse lumière', c.ts > 0 || c.t0 > 0 || c.out > 0 || c.te > 0 ? 'oui' : 'non',
@@ -706,22 +714,22 @@ function panelCru(body, k) {
     ...(nS > 1 ? [when('Repart', 'te', 'Selon le temps')] : []),
     ...(c.te > 0 ? [] : [sl(nS > 1 ? 'Au bout de' : 'Repart', 0, 60, 0.5, 'out', v => v ? `${v} s après son arrivée` : 'jamais', true)]),
     ...(c.out > 0 || c.te > 0 ? [sl('Revient', 0, 60, 0.5, 'back', v => v ? `${v} s plus tard` : 'jamais')] : []),
-    ...(c.ts > 0 || c.t0 > 0 ? [toggle('Préavis', !!c.warn, 'son emplacement d’arrivée clignote 3,5 s avant', on => { if (on) c.warn = true; else delete c.warn; changed(false); renderPanel(); })] : []),
+    ...(c.ts > 0 || c.t0 > 0 ? [toggle('Préavis d’arrivée', !!c.warn, 'son emplacement d’arrivée clignote 3,5 s avant', on => { if (c.aim === undefined) c.aim = !!c.warn; if (on) c.warn = true; else delete c.warn; changed(false); renderPanel(); })] : []),
     el('div', { class: 'hint' }, c.ts > 0 ? 'Il arrive quand l’objectif choisi est atteint (et le délai écoulé). Il revient toujours à sa place de départ, dans l’état où il était.' : 'Temps comptés à partir du décollage. Il revient toujours à sa place de départ, dans l’état où il était.')));
   body.append(el('div', { class: 'hint' }, 'Sur la carte : glisse-le pour le déplacer, poignée ⟳ pour l’orienter. Le solveur ne voit pas les croiseurs : essaie le niveau toi-même.'));
   body.append(el('div', { class: 'row', style: 'margin-top:4px' }, el('button', { style: 'flex:1', onclick: () => dupCru(k) }, '⧉ Dupliquer'), el('button', { class: 'dan', style: 'flex:1', onclick: () => removeCru(k) }, 'Supprimer')));
 }
 // dessin sur la carte (images gardées en mémoire)
 const cruPrev = new Map();
-function cruPreview(c) {
-  const key = [c.m, c.pal, c.sk].join(); let q = cruPrev.get(key);
-  if (!q) { if (cruPrev.size > 40) cruPrev.clear(); q = cruFromDef({ ...c, len: 300 }, 0); cruBuild(q); infCruAll.splice(infCruAll.indexOf(q.cv), 1); cruPrev.set(key, q); } // (image à part : le jeu ne la libère pas)
+function cruPreview(c, k) { // (k : sa place dans la liste, qui fait le dessin de ses tôles et son habillage par défaut, comme dans le jeu)
+  const key = [c.m, c.pal, c.sk, c.sd ?? k].join(); let q = cruPrev.get(key);
+  if (!q) { if (cruPrev.size > 40) cruPrev.clear(); q = cruFromDef({ ...c, len: 300 }, k); cruBuild(q); infCruAll.splice(infCruAll.indexOf(q.cv), 1); cruPrev.set(key, q); } // (image à part : le jeu ne la libère pas)
   return q;
 }
 const cruW = c => c.len * CRU_MODELS[c.m].wr;
 function drawEdCru(Lv, sel) {
   (Lv.cru || []).forEach((c, k) => {
-    const q = cruPreview(c), on = sel && sel.kind === 'cru' && sel.i === k, w = cruW(c), a = c.a * Math.PI / 180;
+    const q = cruPreview(c, k), on = sel && sel.kind === 'cru' && sel.i === k, w = cruW(c), a = c.a * Math.PI / 180;
     ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(a);
     if (c.las) { ctx.strokeStyle = `rgba(${CRU_LASER[c.lc || 0]},${on ? 0.7 : 0.35})`; ctx.lineWidth = 1.5 / scale; ctx.setLineDash([7 / scale, 6 / scale]); ctx.beginPath(); ctx.moveTo(c.len / 2, 0); ctx.lineTo(c.len / 2 + 2600, 0); ctx.stroke(); ctx.setLineDash([]); }
     ctx.globalAlpha = c.t0 > 0 || c.ts > 0 ? 0.6 : 1; ctx.imageSmoothingEnabled = true; ctx.drawImage(q.cv, -c.len / 2, -w / 2, c.len, w); ctx.globalAlpha = 1;
@@ -917,10 +925,11 @@ function panelSteps(body) {
       if (s.type === 'graze') pick('d', [15, 25, 40, 60, 100], v => `${v} m`, 1.1);
       if (s.type === 'orbit') row.append(el('select', { style: 'flex:.7', onchange: e => { s.n = +e.target.value; changed(false); } }, [1, 2, 3, 4, 5].map(n => el('option', { value: n, selected: n === s.n }, `× ${n}`))));
     }
-    row.append(el('button', { disabled: k === 0, onclick: () => { [Lv.steps[k - 1], Lv.steps[k]] = [Lv.steps[k], Lv.steps[k - 1]]; ED.sel = null; changed(false); renderPanel(); } }, '↑'));
-    row.append(el('button', { class: 'dan', onclick: () => { Lv.steps.splice(k, 1); ED.sel = null; changed(false); renderPanel(); } }, '×'));
+    row.append(el('button', { disabled: k === 0, onclick: () => { [Lv.steps[k - 1], Lv.steps[k]] = [Lv.steps[k], Lv.steps[k - 1]]; stepsRemap(Lv, j => j === k ? k + 1 : j === k + 1 ? k : j); ED.sel = null; ED.radOpen = -1; changed(false); renderPanel(); } }, '↑'));
+    row.append(el('button', { class: 'dan', onclick: () => { Lv.steps.splice(k, 1); stepsRemap(Lv, j => j <= k ? j : j === k + 1 ? 0 : j - 1); ED.sel = null; ED.radOpen = -1; changed(false); renderPanel(); } }, '×'));
     body.append(row);
     if (s.type === 'zone' && on) body.append(slider('Taille', 30, 300, 1, s.r, v => `${v} m`, v => { s.r = v; changed(false); }));
+    body.append(stepTimeline(Lv, k + 1)); // ce qui se passe pendant cet objectif, puis une fois réussi : messages radio, croiseurs
   });
   if (!Lv.steps.length) body.append(el('div', { class: 'ko' }, 'Aucun objectif : ajoutes-en au moins un.'));
   const first = Lv.planets.findIndex((p, i) => !p.star && i !== Lv.start.p), star = Lv.planets.findIndex(p => p.star);
@@ -937,24 +946,41 @@ function panelSteps(body) {
     el('button', { class: 'tile', onclick: () => add({ type: 'speed', v: 100 }) }, el('b', {}, '💨'), 'Vitesse'),
     el('button', { class: 'tile', onclick: () => add({ type: 'hold', t: 20 }) }, el('b', {}, '⏱'), 'En vol')));
   if (!(Lv.cru || []).length) body.append(el('div', { class: 'hint' }, 'Pour l’objectif « Croiseur », pose d’abord un croiseur (onglet Astres).'));
-  panelRadio(body);
+  if (Lv.steps.length) body.append(el('div', { class: 'hint' }, '📻 Sous chaque objectif, dans l’ordre : les messages radio « pendant » (dès qu’il commence), puis ceux « une fois réussi » (après le dernier : à la victoire) et les croiseurs qui arrivent ou repartent. Un message vide n’est pas diffusé.'));
 }
 // messages radio : pendant un objectif (dès qu'il commence) ou une fois réussi (après le dernier : à la victoire)
 const RADIO_MAX = 20, RADIO_LEN = 240;
-function panelRadio(body) {
-  const Lv = EL(), R = Lv.radio || [], nS = Math.max(1, Lv.steps.length);
-  const kids = R.map((m, k) => el('div', { class: 'step', style: 'flex-wrap:wrap' },
-    el('select', { style: 'flex:1', onchange: e => { m.w = e.target.value; edited(); } }, [['p', 'Pendant'], ['a', 'Après']].map(([v, t]) => el('option', { value: v, selected: m.w === v }, t))),
-    el('select', { style: 'flex:1.3', onchange: e => { m.n = +e.target.value; edited(); } }, Array.from({ length: nS }, (_, q) => el('option', { value: q + 1, selected: m.n === q + 1 }, `l’objectif ${q + 1}`))),
-    el('button', { class: 'dan', onclick: () => { R.splice(k, 1); if (!R.length) delete Lv.radio; edited(); renderPanel(); } }, '×'),
-    el('div', { class: 'row', style: 'width:100%;gap:6px' },
-      el('input', { type: 'text', value: m.who, maxlength: 24, placeholder: 'Nom', style: `flex:1;min-width:0;font-weight:700;color:${m.c}`, oninput: e => { m.who = e.target.value; }, onchange: e => { m.who = e.target.value.trim().slice(0, 24) || 'RADIO'; e.target.value = m.who; edited(); } }),
-      el('input', { type: 'color', value: m.c, oninput: e => { m.c = e.target.value; e.target.previousSibling.style.color = m.c; }, onchange: () => edited() })),
-    el('textarea', { maxlength: RADIO_LEN, placeholder: 'Message', style: 'width:100%;min-height:64px;font:16px system-ui,-apple-system,sans-serif;color:#fff;background:#1c1c20;border:1px solid rgba(255,255,255,.25);padding:8px;border-radius:10px;box-sizing:border-box', oninput: e => { m.txt = e.target.value; }, onchange: e => { m.txt = e.target.value.slice(0, RADIO_LEN); edited(); } }, m.txt),
-    el('div', { style: 'width:100%' }, slider('Délai', 0, 30, 0.5, m.dl || 0, v => v ? `${v} s après` : 'aussitôt', v => { m.dl = v; edited(); }))));
-  body.append(sec('radio', 'Messages radio', R.length ? `${R.length}` : 'aucun', ...kids,
-    el('button', { disabled: R.length >= RADIO_MAX, onclick: () => { (Lv.radio = Lv.radio || []).push({ w: 'p', n: 1, dl: 0, who: 'ORION', c: '#9ad8ff', txt: '' }); edited(); renderPanel(); } }, '＋ Message radio'),
-    el('div', { class: 'hint' }, '« Pendant » : dès que l’objectif commence. « Après » : une fois réussi (après le dernier : à la victoire). Un message vide n’est pas diffusé.')));
+// objectifs déplacés ou supprimés : les messages radio et les arrivées / départs des croiseurs suivent leur objectif
+// (f : ancien rang → nouveau rang, 0 s'il n'existe plus ; un croiseur lié à un objectif supprimé se cale sur celui d'avant)
+function stepsRemap(Lv, f) {
+  if (Lv.radio) { Lv.radio = Lv.radio.filter(m => f(m.n) > 0); for (const m of Lv.radio) m.n = f(m.n); if (!Lv.radio.length) delete Lv.radio; }
+  for (const c of Lv.cru || []) for (const k of ['ts', 'te']) if (c[k] > 0) { let j = c[k]; while (j > 0 && !f(j)) j--; if (j) c[k] = f(j); else delete c[k]; }
+}
+function stepTimeline(Lv, n) {
+  const R = Lv.radio || [], nS = Lv.steps.length, box = el('div', { class: 'sub' });
+  const card = i => { const m = R[i];
+    if (ED.radOpen !== i) return el('button', { class: 'rad', onclick: () => { ED.radOpen = i; renderPanel(); } },
+      el('span', { style: `color:${m.c};font-weight:700;flex:none` }, `📻 ${m.who || 'RADIO'}`), el('span', { class: 'rt' }, m.txt.trim() || '(vide : pas diffusé)'), el('small', {}, m.dl ? `+${m.dl} s` : ''));
+    return el('div', { class: 'radE' },
+      el('select', { style: 'flex:1;min-width:0', onchange: e => { const v = e.target.value; m.w = v[0]; m.n = +v.slice(1); edited(); renderPanel(); } },
+        Array.from({ length: nS }, (_, q) => [['p', `Pendant l’objectif ${q + 1}`], ['a', `Objectif ${q + 1} réussi${q + 1 === nS ? ' (victoire)' : ''}`]].map(([w, t]) => el('option', { value: w + (q + 1), selected: m.w === w && m.n === q + 1 }, t))).flat()),
+      el('button', { onclick: () => { ED.radOpen = -1; renderPanel(); } }, 'OK'),
+      el('button', { class: 'dan', onclick: () => { R.splice(i, 1); if (!R.length) delete Lv.radio; ED.radOpen = -1; edited(); renderPanel(); } }, '×'),
+      el('div', { class: 'row', style: 'width:100%;gap:6px' },
+        el('input', { type: 'text', value: m.who, maxlength: 24, placeholder: 'Nom', style: `flex:1;min-width:0;font-weight:700;color:${m.c}`, oninput: e => { m.who = e.target.value; }, onchange: e => { m.who = e.target.value.trim().slice(0, 24) || 'RADIO'; e.target.value = m.who; edited(); } }),
+        el('input', { type: 'color', value: m.c, oninput: e => { m.c = e.target.value; e.target.previousSibling.style.color = m.c; }, onchange: () => edited() })),
+      el('textarea', { maxlength: RADIO_LEN, placeholder: 'Message', style: 'width:100%;min-height:64px;font:16px system-ui,-apple-system,sans-serif;color:#fff;background:#1c1c20;border:1px solid rgba(255,255,255,.25);padding:8px;border-radius:10px;box-sizing:border-box', oninput: e => { m.txt = e.target.value; }, onchange: e => { m.txt = e.target.value.slice(0, RADIO_LEN); edited(); } }, m.txt),
+      el('div', { style: 'width:100%' }, slider('Délai', 0, 30, 0.5, m.dl || 0, v => v ? `${v} s après` : 'aussitôt', v => { m.dl = v; edited(); })));
+  };
+  const of = w => R.map((m, i) => i).filter(i => R[i].w === w && R[i].n === n).sort((a, b) => (R[a].dl || 0) - (R[b].dl || 0));
+  for (const i of of('p')) box.append(card(i));
+  const done = of('a'), cru = (Lv.cru || []).map((c, i) => [c, i]).filter(([c]) => c.ts === n || c.te === n);
+  if (done.length || cru.length) box.append(el('div', { class: 'hint', style: 'margin:2px 0 0' }, n === nS ? '✓ Réussi : victoire' : `✓ Objectif ${n} réussi`));
+  for (const i of done) box.append(card(i));
+  for (const [c, i] of cru) box.append(el('button', { class: 'ev', onclick: () => { selectThing({ kind: 'cru', i }); focusCru(i); } },
+    `🛸 Croiseur ${i + 1} (${CRU_LABEL[c.m]}) ${c.ts === n ? 'arrive' : 'repart'}`, el('small', {}, c.ts === n && c.t0 > 0 ? `+${c.t0} s` : '')));
+  box.append(el('button', { class: 'addR', disabled: R.length >= RADIO_MAX, onclick: () => { (Lv.radio = Lv.radio || []).push({ w: 'p', n, dl: 0, who: 'ORION', c: '#9ad8ff', txt: '' }); ED.radOpen = Lv.radio.length - 1; edited(); renderPanel(); } }, '＋ 📻 Message radio'));
+  return box;
 }
 function focusZone(k) {
   const s = EL().steps[k], sx = ox + s.x * scale, sy = oy + s.y * scale;
@@ -1134,7 +1160,12 @@ function rerollLevel() {
 function chooseTemplate() {
   const make = (src, rnd) => {
     const c = rnd ? randomLevel() : src ? JSON.parse(JSON.stringify(src, (k, v) => ['_B', 'hint', 'fuel', 'time', 'stars', 'margins', 'human'].includes(k) ? undefined : v)) : newLevel();
-    if (!rnd) c.name = src ? `${src.name} (perso)` : 'Mon niveau';
+    const lk = src && typeof LOOKS !== 'undefined' && LOOKS[LEVELS.indexOf(src)]; // copie d'un niveau officiel : son ciel, l'aspect et le nom de ses mondes, ses zones d'étoiles et ses ceintures retouchées
+    if (lk) { if (lk.sky && SKY[lk.sky]) c.sky = lk.sky;
+      for (const [k, q] of Object.entries(lk.p || {})) if (c.planets[k]) Object.assign(c.planets[k], JSON.parse(JSON.stringify(q)));
+      for (const [k, q] of Object.entries(lk.z || {})) if (c.planets[k] && c.planets[k].star) Object.assign(c.planets[k], q);
+      for (const [k, q] of Object.entries(lk.b || {})) if (c.belts && c.belts[k]) Object.assign(c.belts[k], q); }
+    if (!rnd) c.name = src ? `${(lk && lk.title) || src.name} (perso)` : 'Mon niveau';
     c.dirty = true;
     if (screen === 'editor') { ED.levels.push(c); saveDraft(); selectLevel(ED.levels.length - 1); }
     else { const mine = persoList('mine'); mine.push(c); persoSave('mine', mine); closePerso(); openEditor(mine.length - 1); }
@@ -1389,6 +1420,7 @@ function shareSolution(l) {
     'Ton ami verra la trajectoire conseillée avec l’aide « ? ».');
 }
 // vérifie et nettoie un niveau reçu (on n'accepte que des champs connus, aux bonnes valeurs)
+const SKIN_OK = ['dune', 'rouille', 'cite', 'cendre', 'jungle', 'cristal', 'geante', 'roc', 'glace', 'ocean'], MK_OK = ['balafre', 'braises', 'calottes', 'cicatrice', 'cratere', 'cyclone', 'givre', 'lumieres', 'mer', 'nuages', 'tache', 'taches'];
 function sanitizeLevel(o) {
   const num = (v, lo, hi) => { if (typeof v !== 'number' || !isFinite(v)) throw 0; return Math.max(lo, Math.min(hi, v)); };
   const int = (v, n) => { if (!Number.isInteger(v) || v < 0 || v >= n) throw 0; return v; };
@@ -1418,6 +1450,10 @@ function sanitizeLevel(o) {
     if (q.star && +p.dz) q.dz = num(p.dz, 1, 8); if (q.star && +p.az) q.az = num(p.az, 1, q.dz || 8); if (q.star && +p.ez) q.ez = num(p.ez, 1, 12); // zones de l'étoile
     if (p.spin !== undefined && (q.star || +p.spin)) q.spin = num(p.spin, -1, 1); // étoile : 0 = immobile (sinon elle tourne par défaut)
     if (p.flow !== undefined && !q.star) q.flow = num(p.flow, 0.3, 3);
+    if (!q.star && SKIN_OK.includes(p.skin) && Array.isArray(p.pal) && p.pal.length === 4 && p.pal.every(hex)) { q.skin = p.skin; q.pal = p.pal.slice(); } // aspect (copie d'un niveau officiel)
+    if (Array.isArray(p.mk)) { const mk = p.mk.slice(0, 6).filter(m => Array.isArray(m) && MK_OK.includes(m[0])).map(m => hex(m[1]) ? (+m[2] ? [m[0], m[1], num(m[2], 0.1, 3)] : [m[0], m[1]]) : [m[0]]); if (mk.length) q.mk = mk; }
+    if (hex(p.atmo) && !q.star) q.atmo = hex(p.atmo);
+    if (p.ringFlat !== undefined) q.ringFlat = num(p.ringFlat, 0.05, 1);
     return q;
   });
   planets.forEach((p, i) => { for (let k = i, n = 0; planets[k].orbit; n++) { k = planets[k].orbit.p; if (k === i || n > 8) throw 0; } }); // orbites imbriquées permises, sans boucle
@@ -1438,7 +1474,7 @@ function sanitizeLevel(o) {
   if (o.h === 2 * WORLD_H) lv.h = o.h;
   if (o.sky === 'hasard' || (typeof SKY !== 'undefined' && SKY[o.sky])) lv.sky = o.sky;
   if (Array.isArray(o.belts) && o.belts.length) lv.belts = o.belts.slice(0, 10).map(b => { const q = { p: int(b.p, n), r: num(b.r, 10, 3000), w: num(b.w, 2, 400) }; if (b.e !== undefined && +b.e < 1) q.e = num(b.e, 0.3, 1); if (b.tilt) q.tilt = num(b.tilt, -90, 90); if (+b.vc) q.vc = num(b.vc, 0, 1); if (b.rs !== undefined && +b.rs !== 1) q.rs = num(b.rs, 0.5, 2.5); return q; });
-  if (Array.isArray(o.cru) && o.cru.length) lv.cru = o.cru.slice(0, CRU_MAX).map(c => ({ x: num(c.x, -5000, 6000), y: num(c.y, -5000, 7000), a: num(c.a, -180, 180), len: num(c.len, 120, 470), m: int(c.m, CRU_MODELS.length), pal: int(c.pal, CRU_PAL.length), ...(c.sk === undefined ? {} : { sk: int(c.sk, CRU_SKIN.length) }), sp: num(c.sp, 0, 60), t0: num(c.t0, 0, 60), out: num(c.out, 0, 60), back: num(c.back, 0, 60), las: c.las === true, lc: int(c.lc, CRU_LASER.length), lt: num(c.lt, 0, 30), li: num(c.li, 1, 30), ...(c.ts ? { ts: int(c.ts, 12) } : {}), ...(c.te ? { te: int(c.te, 12) } : {}), ...(c.w ? { w: num(c.w, -0.5, 0.5) } : {}), ...(c.warn === true ? { warn: true } : {}), ...(c.mort === true ? { mort: true } : {}), ...(typeof c.nom === 'string' && c.nom ? { nom: c.nom.slice(0, 24) } : {}) })); // (mise en scène des niveaux 61 à 80)
+  if (Array.isArray(o.cru) && o.cru.length) lv.cru = o.cru.slice(0, CRU_MAX).map(c => ({ x: num(c.x, -5000, 6000), y: num(c.y, -5000, 7000), a: num(c.a, -180, 180), len: num(c.len, 120, 470), m: int(c.m, CRU_MODELS.length), pal: int(c.pal, CRU_PAL.length), ...(c.sk === undefined ? {} : { sk: int(c.sk, CRU_SKIN.length) }), ...(c.sd === undefined ? {} : { sd: int(c.sd, CRU_MAX) }), sp: num(c.sp, 0, 60), t0: num(c.t0, 0, 60), out: num(c.out, 0, 60), back: num(c.back, 0, 60), las: c.las === true, lc: int(c.lc, CRU_LASER.length), lt: num(c.lt, 0, 30), li: num(c.li, 1, 30), ...(c.ts ? { ts: int(c.ts, 12) } : {}), ...(c.te ? { te: int(c.te, 12) } : {}), ...(c.w ? { w: num(c.w, -0.5, 0.5) } : {}), ...(c.warn === true ? { warn: true } : {}), ...(typeof c.aim === 'boolean' ? { aim: c.aim } : {}), ...(c.mort === true ? { mort: true } : {}), ...(typeof c.nom === 'string' && c.nom ? { nom: c.nom.slice(0, 24) } : {}) })); // (mise en scène des niveaux 61 à 80)
   if (Array.isArray(o.radio) && o.radio.length) lv.radio = o.radio.slice(0, RADIO_MAX).filter(m => m && typeof m.txt === 'string' && m.txt.trim()).map(m => ({ w: m.w === 'a' ? 'a' : 'p', n: Math.round(num(m.n, 1, 10)), dl: num(m.dl || 0, 0, 60), who: str(m.who, 24) || 'RADIO', c: hex(m.c) || '#9ad8ff', txt: str(m.txt, RADIO_LEN) }));
   if (lv.radio && !lv.radio.length) delete lv.radio;
   return lv;
@@ -1618,7 +1654,11 @@ function editorDraw() {
   ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
   ctx.save();
   ctx.beginPath(); ctx.rect(0, ED.top, W, ED.mapBottom - ED.top); ctx.clip();
-  for (const s of bgStars) { ctx.fillStyle = `rgba(255,255,255,${s.a})`; ctx.fillRect(s.x, s.y, s.s, s.s); }
+  const sk = Lv.sky && SKY[Lv.sky] ? Lv.sky : null, skK = sk && [sk, W, H, dpr].join(); // le ciel choisi, derrière la carte (atténué : la carte reste lisible)
+  if (sk && !(skyCv && skyCv._ed === skK)) { skySeed = 7919; buildSky(); if (skyCv) skyCv._ed = skK; }
+  skyLight = null;
+  if (sk && skyCv) { ctx.globalAlpha = 0.55; ctx.drawImage(skyCv, 0, 0, W, H); ctx.globalAlpha = 1; }
+  else for (const s of bgStars) { ctx.fillStyle = `rgba(255,255,255,${s.a})`; ctx.fillRect(s.x, s.y, s.s, s.s); }
   ctx.translate(ox, oy); ctx.scale(scale, scale);
   const lw = 1.5 / scale, sel = ED.sel;
   // cadre du monde visible

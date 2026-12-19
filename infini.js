@@ -2591,14 +2591,14 @@ function cruSoft(c, b, hx, hy) {
 }
 // croiseurs placés dans un niveau de l'éditeur (L.cru) : { x, y, a (°), len, m, pal, sk, sp, t0 (arrivée, s ; 0 : déjà là), out (repart
 // après n s de présence ; 0 : jamais), back (revient n s plus tard ; 0 : jamais), las (laser), lc (couleur), lt (1ᵉʳ tir, s), li (cadence, s) }
-const cruFromDef = (q, k) => ({ x: q.x, y: q.y, a: (q.a || 0) * Math.PI / 180, len: q.len, m: CRU_MODELS[q.m] ? q.m : 0, pal: CRU_PAL[q.pal] ? q.pal : 0, v: 1, sk: q.sk, seed: 1009 * (k + 1) + (q.m || 0) * 17, sp: q.sp || 0, ...(q.mort ? { mort: true } : {}), las: CRU_LASER[q.lc || 0] || CRU_LASER[0] });
+const cruFromDef = (q, k) => ({ x: q.x, y: q.y, a: (q.a || 0) * Math.PI / 180, len: q.len, m: CRU_MODELS[q.m] ? q.m : 0, pal: CRU_PAL[q.pal] ? q.pal : 0, v: 1, sk: q.sk, seed: 1009 * ((q.sd ?? k) + 1) + (q.m || 0) * 17, sp: q.sp || 0, ...(q.mort ? { mort: true } : {}), las: CRU_LASER[q.lc || 0] || CRU_LASER[0] });
 function cruLevelInit() { // au chargement d'un niveau (et à chaque nouvel essai)
   if (infCru.length || infLasers.length) { infCru = []; infLasers = []; } infCruFx = []; infWreckAdd = []; infCruHitBd = null;
   if (L) { delete L._cruK; for (const p of L.planets) if (p._sk0) { const o = p._sk0; delete p._sk0; delete p.skin; delete p.pal; Object.assign(p, o); } } // (astre brûlé par un laser à l'essai d'avant : il retrouve son aspect)
   if (!L || !L.cru || !L.cru.length) { cruFree(); return; }
   infShield = 0; infRage = null; infRewind = null; infTime4D = false; infG4 = 0; infDefi = null; infBurn = new Map(); infCruGot = new Set(); infHist = [];
   infCru = L.cru.map((q, k) => { const t0 = q.ts > 0 ? Infinity : q.t0 > 0 ? q.t0 : -CRU_JUMP - 1, c = cruNew(cruFromDef(q, k), t0); if (!(q.t0 > 0) && !(q.ts > 0)) c.in = true; c.k = k; if (q.w) c.w = q.w;
-    c.lv2 = { las: !!q.las, li: Math.max(1, q.li || 6), lt: q.lt ?? 3, out: q.out || 0, back: q.back || 0, x: c.x, y: c.y, a: c.a, w: q.w || 0, ts: q.ts || 0, te: q.te || 0, dl: q.t0 || 0, warn: !!q.warn }; if (q.ts > 0) { c.lasT = c.tOut = Infinity; return c; } c.lasT = (q.t0 || 0) + (q.t0 > 0 ? CRU_JUMP : 0) + c.lv2.lt; c.tOut = q.out > 0 ? (q.t0 > 0 ? q.t0 + CRU_JUMP : 0) + q.out : Infinity; return c; });
+    c.lv2 = { las: !!q.las, li: Math.max(1, q.li || 6), lt: q.lt ?? 3, out: q.out || 0, back: q.back || 0, x: c.x, y: c.y, a: c.a, w: q.w || 0, ts: q.ts || 0, te: q.te || 0, dl: q.t0 || 0, warn: !!q.warn, aim: q.aim ?? !!q.warn }; if (q.ts > 0) { c.lasT = c.tOut = Infinity; return c; } c.lasT = (q.t0 || 0) + (q.t0 > 0 ? CRU_JUMP : 0) + c.lv2.lt; c.tOut = q.out > 0 ? (q.t0 > 0 ? q.t0 + CRU_JUMP : 0) + q.out : Infinity; return c; });
   cruFree();
 }
 // campagne : un croiseur peut entrer en scène quand un objectif commence (ts : son rang, à partir de 1 ; t0 : délai en plus), et
@@ -2610,11 +2610,11 @@ function cruStage() {
 }
 const CRU_WARN = 3.5, CRU_SIGHT = 1.3; // campagne : l’arrivée d’un croiseur s’annonce (crochets) 3,5 s avant, le temps de lire l’alerte radio ; son tir, 1,3 s avant
 function cruWarnDraw() { // dessin : l'emplacement d'une arrivée, la visée d'un laser
-  for (const c of infCru) { if (c.dead || !c.lv2 || !c.lv2.warn) continue; const d = c.t0 - wt;
-    if (d > 0 && d < CRU_WARN) { const k = 1 - d / CRU_WARN, s = 1.25 - 0.25 * k, hl = c.len / 2 * s, hw = Math.max(26, c.wd / 2) * s, q = Math.min(hl, hw) * 0.5; ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.a);
+  for (const c of infCru) { if (c.dead || !c.lv2) continue; const d = c.t0 - wt;
+    if (c.lv2.warn && d > 0 && d < CRU_WARN) { const k = 1 - d / CRU_WARN, s = 1.25 - 0.25 * k, hl = c.len / 2 * s, hw = Math.max(26, c.wd / 2) * s, q = Math.min(hl, hw) * 0.5; ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.a);
       ctx.globalAlpha = (0.35 + 0.4 * Math.abs(Math.sin(wt * 9))) * Math.min(1, k * 4); ctx.strokeStyle = '#bfe4ff'; ctx.lineWidth = 2 / scale; for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { ctx.beginPath(); ctx.moveTo(a * hl, b * (hw - q)); ctx.lineTo(a * hl, b * hw); ctx.lineTo(a * (hl - q), b * hw); ctx.stroke(); }
       ctx.restore(); }
-    const s = c.lasT - wt; if (c.in && !c.out && c.lv2.las && s > 0 && s < CRU_SIGHT) { const hx = Math.cos(c.a), hy = Math.sin(c.a), x0 = c.x + hx * c.len / 2, y0 = c.y + hy * c.len / 2; let R = 2600;
+    const s = c.lasT - wt; if (c.lv2.aim && c.in && !c.out && c.lv2.las && s > 0 && s < CRU_SIGHT) { const hx = Math.cos(c.a), hy = Math.sin(c.a), x0 = c.x + hx * c.len / 2, y0 = c.y + hy * c.len / 2; let R = 2600;
       for (const b of B) { if (!b || b.gone) continue; const dx = b.x - x0, dy = b.y - y0, al = dx * hx + dy * hy, of = Math.abs(dx * hy - dy * hx); if (al > 0 && of < b.r) R = Math.min(R, al - Math.sqrt(b.r * b.r - of * of)); }
       ctx.save(); ctx.globalAlpha = (0.2 + 0.5 * (1 - s / CRU_SIGHT)) * (0.6 + 0.4 * Math.sin(wt * 40)); ctx.strokeStyle = `rgb(${c.las})`; ctx.lineWidth = 1.4 / scale; ctx.setLineDash([10 / scale, 7 / scale]); ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + hx * R, y0 + hy * R); ctx.stroke();
       ctx.setLineDash([]); ctx.globalAlpha *= 0.8; ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.arc(x0, y0, (3 + 5 * (1 - s / CRU_SIGHT)) / scale, 0, Math.PI * 2); ctx.fill(); ctx.restore(); } }
