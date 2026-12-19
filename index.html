@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 484; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 485; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -163,13 +163,14 @@ if (shipKind === 'aleatoire') { shipRandom = true; shipKind = 'fusee'; } // tir�
 const G_DEFAULT = 1; // par défaut : G au nez = rotation d'origine du jeu
 let shipG = {};
 try { shipG = JSON.parse(localStorage.getItem('orbite-g') || '{}') || {}; } catch (e) {}
-const gOf = () => shipG[shipKind] ?? G_DEFAULT;
+// un seul réglage pour tous les vaisseaux ('*') ; avant, chacun avait le sien : on garde celui du vaisseau choisi à ce moment-là
+const gOf = () => { if (shipG['*'] === undefined && shipG[shipKind] !== undefined) { shipG = { '*': shipG[shipKind] }; try { localStorage.setItem('orbite-g', JSON.stringify(shipG)); } catch (e) {} } return shipG['*'] ?? G_DEFAULT; };
 // redressement automatique (0 = aucun, comportement initial ; 1 = rapide) : l'arrière se tourne vers l'astre le plus proche, en consommant du gaz
 const REDRESS_COST = 0.15; // gaz (secondes de pleine poussée) par radian tourné
 let shipRed = {};
 try { shipRed = JSON.parse(localStorage.getItem('orbite-redressement') || '{}') || {}; } catch (e) {}
 const RED_DEFAULT = 0.15; // redressement par défaut tant que l'utilisateur n'a rien réglé
-const redOf = () => shipRed[shipKind] ?? RED_DEFAULT;
+const redOf = () => { if (shipRed['*'] === undefined && shipRed[shipKind] !== undefined) { shipRed = { '*': shipRed[shipKind] }; try { localStorage.setItem('orbite-redressement', JSON.stringify(shipRed)); } catch (e) {} } return shipRed['*'] ?? RED_DEFAULT; };
 // stabilisation assistée : après ~3 s stable face à un astre, la commande se bloque nez en haut (cercle rouge), puis verte une fois posé
 let assist = null, stabT = 0, assistMsgT = -1e9;
 const ctrlUp = () => fixedNorth || !!assist;
@@ -2906,11 +2907,11 @@ function openGModal() {
     g2.beginPath(); g2.arc(x0, gy, 7, 0, Math.PI * 2); g2.fill(); g2.stroke();
     g2.font = `700 14px ${FONT}`; g2.textAlign = 'left'; g2.textBaseline = 'middle'; g2.fillText('G', x0 + 11, gy);
   };
-  const moveG = dv => { shipG[shipKind] = Math.max(-1, Math.min(1, Math.round((gOf() + dv) * 10) / 10)); save(); paint(); };
+  const moveG = dv => { shipG = { '*': Math.max(-1, Math.min(1, Math.round((gOf() + dv) * 10) / 10)) }; save(); paint(); };
   const cardG = el('div', { style: card }, ttl('Centre de gravité'), c,
     el('div', { class: 'row', style: 'width:100%' }, sbtn('▲', () => moveG(0.1), 'flex:1'), sbtn('▼', () => moveG(-0.1), 'flex:1')),
     hint('Nez : pivote vers la poussée. Centre : ne pivote pas. Arrière : pivote à l’inverse.'),
-    sbtn('Reset', () => { delete shipG[shipKind]; save(); paint(); }, 'width:100%;margin-top:auto'));
+    sbtn('Reset', () => { shipG = {}; save(); paint(); }, 'width:100%;margin-top:auto'));
 
   // carte 2 : redressement automatique, curseur vertical (du bas = arrêt, vers le haut = rapide)
   const TH = 190, fill = el('div', { style: 'position:absolute;left:0;right:0;bottom:0;border-radius:7px;background:linear-gradient(#ff9f0a,#ffd60a)' });
@@ -2925,17 +2926,17 @@ function openGModal() {
     val.textContent = v ? Math.round(v * 100) + ' %' : 'Arrêt'; val.style.color = v ? '#ffd60a' : 'rgba(255,255,255,.55)';
     warn.style.opacity = v ? 1 : 0.6;
   };
-  const setR = y => { const r = track.getBoundingClientRect(), v = Math.max(0, Math.min(1, Math.round((1 - (y - r.top) / r.height) * 20) / 20)); shipRed[shipKind] = v; save(); showR(); };
+  const setR = y => { const r = track.getBoundingClientRect(), v = Math.max(0, Math.min(1, Math.round((1 - (y - r.top) / r.height) * 20) / 20)); shipRed = { '*': v }; save(); showR(); };
   const zone = el('div', { style: 'padding:15px 20px;touch-action:none;cursor:pointer;display:flex;justify-content:center' }, track);
   zone.addEventListener('pointerdown', e => { e.preventDefault(); zone.setPointerCapture(e.pointerId); setR(e.clientY); });
   zone.addEventListener('pointermove', e => { if (zone.hasPointerCapture(e.pointerId)) setR(e.clientY); });
   const cardR = el('div', { style: card }, ttl('Redressement auto'), val, zone,
     hint('Si la trajectoire touche un astre, le vaisseau s’oriente pour s’y poser.'),
-    sbtn('Reset', () => { delete shipRed[shipKind]; save(); showR(); }, 'width:100%;margin-top:auto'));
+    sbtn('Reset', () => { shipRed = {}; save(); showR(); }, 'width:100%;margin-top:auto'));
 
   modal((box, close) => {
     box.style.width = 'min(100%,380px)';
-    box.append(el('h3', {}, 'Réglages du vaisseau'),
+    box.append(el('h3', {}, 'Réglages des vaisseaux'), hint('Les mêmes pour tous les vaisseaux.'),
       el('div', { style: 'display:flex;gap:10px;align-items:stretch' }, cardG, cardR),
       warn, el('button', { class: 'pri', onclick: close }, 'OK'));
     paint(); showR();
