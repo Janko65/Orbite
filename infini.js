@@ -2301,7 +2301,7 @@ function infWreckDraw(w) { // morceau de croiseur : son image haute définition 
       w.cv = cruCompose(T, cl2, i0, j0, W0, H0, reuse, w.mk); } // découpé dans la texture du croiseur
     else { g.putImageData(im, 0, 0); w.cv = cruHD(base, W0, H0, i0, w.cru || 0, reuse); }
     if (prev && prev !== w.cv) freeCv(prev);
-    w.i0 = i0; w.j0 = j0; w.cvW = W0; w.cvH = H0; w.cvDirty = false; w.hdT = now;
+    w.i0 = i0; w.j0 = j0; w.cvW = W0; w.cvH = H0; w.cvDirty = false; w.hdT = now; w.shK = null; w.cvDs = null; // (image repeinte sur place : l'éclairage et l'assombrissement gardés sont à refaire)
   }
   ctx.save(); ctx.translate(w.x, w.y); ctx.rotate(w.ang); ctx.imageSmoothingEnabled = true;
   cruShadedDraw(ctx, w, w.cv, w.i0 * w.cs - w.ox, w.j0 * w.csy - w.oy, w.cvW * w.cs, w.cvH * w.csy, w.x, w.y, w.ang, objLayerOn ? 0 : (w.shD || 0)); ctx.restore();
