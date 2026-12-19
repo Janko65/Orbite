@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 485; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 486; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -4581,7 +4581,6 @@ function tidalStrip(dt, Bt) {
         D.heat = D.heat || {}; if (!D.heat[o.i]) D.heat[o.i] = { lx: dx / d * o.r, ly: dy / d * o.r, t0: wt, full: true };
         const u = Math.min(1, (az - (d - o.r)) / Math.max(1, az - S.r)), rate = (10 + 60 * u) * dt;
         stripSide(o.i, stripAng(S, o, a), rate, o.r * 0.55, S); stripSide(o.i, a + Math.PI, rate * 0.3, o.r * 0.35, S);
-        if (S.bh) ovalize(o.i, a, dt);
         const h = D.h[o.i]; let ar = 0; for (const r of h) ar += r * r;
         if (ar < 0.3 * PROF_N * p.r * p.r) startEat(o.i, S, false); // il n'en reste qu'un tiers : l'étoile le dévore jusqu'au bout
         continue;
@@ -4595,30 +4594,13 @@ function tidalStrip(dt, Bt) {
         if (lost < 0.1 * A0) {
           const h = D.h[o.i]; let a0 = 0; for (const r of h) a0 += r * r;
           stripSide(o.i, stripAng(S, o, a), (2 + 14 * u) * dt, o.r * (0.3 + 0.25 * u), S, o.star ? 0 : undefined);
-          if (S.bh) ovalize(o.i, a, dt);
           let a1 = 0; for (const r of h) a1 += r * r; D.zl[o.i] = lost + (a0 - a1) * Math.PI / PROF_N;
-        } else { zoneDust(o, S, u, dt); if (S.bh) ovalize(o.i, a, dt); } // il ne rapetisse plus : seule la spirale de poussière continue
+        } else { zoneDust(o, S, u, dt); } // il ne rapetisse plus : seule la spirale de poussière continue
       }
     }
   }
 }
 // poussière de surface qui continue de s'échapper vers l'étoile (sans rien retirer à l'astre)
-// près d'un trou noir, un astre qui se défait garde une forme d'œuf : la matière qui reste se répartit en ovale, un peu étiré vers
-// le trou noir (la marée), au lieu de laisser une planète entamée « en camembert » ; la surface (donc la matière) est conservée
-function ovalize(i, a, dt) {
-  const D = L._dyn, h = D.h[i]; if (!h) return;
-  let s2 = 0, km = 0; for (let j = 0; j < h.length; j++) { s2 += h[j] * h[j]; if (h[j] > h[km]) km = j; }
-  const n = h.length, R = Math.sqrt(s2 / n), dth = 2 * Math.PI / n;
-  // sa pointe : le sommet le plus éloigné du centre (des deux bouts de l'œuf, celui qui est le plus près de viser le trou noir)
-  const wrap = v => Math.atan2(Math.sin(v), Math.cos(v)), k2 = (km + n / 2) % n;
-  const tip = h[k2] > h[km] * 0.97 && Math.abs(wrap(k2 * dth - a)) < Math.abs(wrap(km * dth - a)) ? k2 : km, ax = tip * dth;
-  const e = 0.12, nrm = 1 / Math.sqrt(1 + e * e / 2), rc = D.rc[i] || 0, k = Math.min(1, 3 * dt);
-  for (let j = 0; j < n; j++) { const t = Math.max(rc, R * (1 + e * Math.cos(2 * (j * dth - ax))) * nrm); h[j] += (t - h[j]) * k; } // l'ovale suit sa propre forme
-  D.rmax[i] = Math.max(rc, ...h);
-  // rotation lente : l'astre pivote pour que sa pointe se tourne vers le centre du trou noir
-  const err = wrap(a - (ax + (D.rot && D.rot[i] !== undefined ? D.rot[i] - (D.rotN[i] || 0) * dth : 0)));
-  (D.bhTurn = D.bhTurn || {})[i] = { v: h[tip] > R * 1.03 ? Math.max(-0.5, Math.min(0.5, err * 0.6)) : 0, t: wt }; // n'agit que tant qu'il le décompose
-}
 function zoneDust(o, S, u, dt) {
   const n = Math.min(Math.max(0, TIDE_MAX - tideCount), Math.floor((6 + 40 * u) * dt + Math.random()));
   const ux = S.x - o.x, uy = S.y - o.y, ul = hyp(ux, uy) || 1;
@@ -4665,7 +4647,6 @@ function eatStep(dt) {
     stripSide(i, stripAng(S, b, a), rate, R * 0.6, aim, 0);
     eatOverlap(i, b, S, e.fast); // ce qui entre dans l'étoile est arraché à sa surface et part en spirale
     if (e.saw && d > S.r + Math.max(...D.h[i]) + 2) { delete D.eat[k]; if (D.saw) delete D.saw[i]; continue; } // tranché net, il est ressorti : il file avec ce qui reste
-    if (S.bh) ovalize(i, a, dt);
     if (!e.saw && hyp(b.x - S.x, b.y - S.y) < S.r - R * 0.2) { finishEat(i, S); continue; } // il a entièrement plongé (scie : il est tranché jusqu'au bout)
     if (Math.random() < dt * (e.fast ? 10 : 5)) { // de temps en temps, un morceau entier se détache
       const aa = a + (Math.random() - 0.5) * 1.2, sr = surfR(b, Math.cos(aa), Math.sin(aa)), lx = Math.cos(aa) * sr * 0.9, ly = Math.sin(aa) * sr * 0.9, sg = starSpin(visP(S.i), S.i) < 0 ? -1 : 1, kt = (e.fast ? 35 : 15) + Math.random() * 20;
