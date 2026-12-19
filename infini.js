@@ -1764,9 +1764,9 @@ function cruShadedDraw(g, o, cv, x0, y0, w, h, ox, oy, ang, dk = 0) { // dk : ob
   const shade = () => { if (dk > 0.01) { const a0 = g.globalAlpha; g.globalAlpha = a0 * Math.min(1, dk / 0.68); g.drawImage(dark(), x0, y0, w, h); g.globalAlpha = a0; } }; // ombre portée qui le couvre tout entier
   if (!stars.length || px < 10) { g.drawImage(cv, x0, y0, w, h); if (dk > 0.01 && o.cvD && o.cvDs === cv) shade(); return; }
   // l'image éclairée (moitié vers l'étoile, l'autre dans la pénombre) est gardée tant que l'étoile ne tourne pas autour de l'objet
-  // (1/48 de tour) ; plus petite quand l'objet est petit à l'écran (zoom arrière) : un seul dessin par image
+  // (1/96 de tour) ; plus petite quand l'objet est petit à l'écran (zoom arrière) : un seul dessin par image
   const ca = Math.cos(-ang), sa = Math.sin(-ang), dirs = stars.map(S => { const dx = S.x - ox, dy = S.y - oy, dl = Math.hypot(dx, dy) || 1; return [(dx * ca - dy * sa) / dl, (dx * sa + dy * ca) / dl]; });
-  const sc = px >= cv.width * 0.6 || cv.width < 96 ? 1 : px >= cv.width * 0.3 ? 0.5 : 0.25, key = sc + '|' + dirs.map(([ux, uy]) => Math.round(Math.atan2(uy, ux) / (Math.PI / 24))).join(',');
+  const sc = px >= cv.width * 0.6 || cv.width < 96 ? 1 : px >= cv.width * 0.3 ? 0.5 : 0.25, key = sc + '|' + dirs.map(([ux, uy]) => Math.round(Math.atan2(uy, ux) / (Math.PI / 48))).join(',');
   if (o.shK !== key || o.shS !== cv) {
     const t = performance.now(); if (t - cvdF > 8) { cvdF = t; cvdN = 0; } if (!o.shC && ++cvdN > 3) { g.drawImage(cv, x0, y0, w, h); return; } // (au plus 3 préparées par image : pas d'à-coup quand un croiseur éclate)
     const W2 = Math.max(1, Math.round(cv.width * sc)), H2 = Math.max(1, Math.round(cv.height * sc)), c2 = o.shC && o.shC.width === W2 && o.shC.height === H2 ? o.shC : document.createElement('canvas'); if (c2 !== o.shC) { c2.width = W2; c2.height = H2; }
