@@ -3057,7 +3057,7 @@ function infCrackDraw() {
   ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
   infPCr = infPCr.filter(o => { // fissures d'un astre : en fusion (elles éclairent), puis des cicatrices sombres qui s'estompent
     const b = B[o.i], e = wt - o.t0; if (!b || b.gone || e > o.life || (L._dyn && L._dyn.gone[o.i])) return false;
-    { const D = L._dyn, hd = D && D.heat && D.heat[o.i]; if (o.melt === undefined && ((hd && hd.full) || (D && D.lava && D.lava[o.i] > 0.2) || heatOf(o.i) >= 0.5)) o.melt = wt; } // l'astre entre en fusion : les fissures disparaissent (en 1 s)
+    if (o.melt === undefined && infMolten(o.i)) o.melt = wt; // l'astre entre en fusion : les fissures disparaissent (en 1 s)
     if (o.melt !== undefined && wt - o.melt > 1) return false;
     const fade = o.melt !== undefined ? 1 - (wt - o.melt) : 1;
     ctx.save(); const hp = L._dyn && L._dyn.h && L._dyn.h[o.i]; if (hp) profPath(b.x, b.y, hp, -0.3); else { ctx.beginPath(); ctx.arc(b.x, b.y, b.r * 0.995, 0, Math.PI * 2); } ctx.clip(); // (dans la roche : pas dans le cratère) ctx.lineCap = 'round'; ctx.lineJoin = 'round';
@@ -3076,8 +3076,9 @@ function infCrackDraw() {
 // (fissures en fusion qui rayonnent vers l'intérieur et se ramifient ; plus le choc est violent, plus elles sont longues et nombreuses,
 // un arc autour du cratère si c'est très violent). Peu de fissures, pour rester lisible. Niveaux et « Vers l'infini ». Avec un peu de chance (plus le choc est fort, plus c'est probable), une fissure
 // ressort à la surface un peu plus loin : le petit morceau qu'elle a découpé, avec sa forme de fissure, se détache lentement
+const infMolten = i => { const D = L._dyn, hd = D && D.heat && D.heat[i]; return !!((hd && hd.full) || (D && D.lava && D.lava[i] > 0.2) || heatOf(i) >= 0.5); }; // astre en fusion
 function infPlanetCrack(i, ix, iy, nx, ny, spd) {
-  const p = L.planets[i], b = B[i]; if (!p || p.star || !b || b.gone || spd < 45 || b.r < 8) return;
+  const p = L.planets[i], b = B[i]; if (!p || p.star || !b || b.gone || spd < 45 || b.r < 8 || infMolten(i)) return; // (en fusion : la roche liquide ne se fend pas)
   const R = b.r, rnd = Math.random, lines = [], lx0 = ix - b.x, ly0 = iy - b.y, th0 = Math.atan2(-ny, -nx), st = Math.max(1.2, R * 0.025);
   const Dh = L._dyn && L._dyn.h && L._dyn.h[i], surf = (x, y) => { if (!Dh) return R; const u = ((Math.atan2(y, x) / (Math.PI * 2)) % 1 + 1) % 1 * PROF_N, k = Math.floor(u) % PROF_N, f = u - Math.floor(u); return Dh[k] * (1 - f) + Dh[(k + 1) % PROF_N] * f; };
   const pOut = Math.min(0.75, Math.max(0, (spd - 80) / 350)); // la force du choc : plus elle est grande, plus de fissures ressortent à la surface (et découpent un morceau)
