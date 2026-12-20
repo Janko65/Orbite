@@ -1909,6 +1909,13 @@ function cruRender(c) { // l'image, la grille et les points de contact, d'après
 }
 const cruV = c => [Math.cos(c.a) * c.sp + (c.dvx || 0), Math.sin(c.a) * c.sp + (c.dvy || 0)]; // sa vitesse (avance + dérive après un choc)
 const cruLocal = (c, x, y) => { const dx = x - c.x, dy = y - c.y, ca = Math.cos(c.a), sa = Math.sin(c.a); return [dx * ca + dy * sa, -dx * sa + dy * ca]; };
+function cruGapAt(k, x, y) { // distance (m) entre un point et la coque du croiseur k du niveau (0 dedans ; Infinity s'il n'est pas là)
+  const c = infCru.find(q => q.k === k); if (!c || c.dead || !c.in || c.out || !c.hull || c.hull.length < 3) return Infinity;
+  const [px, py] = cruLocal(c, x, y), H = c.hull, n = H.length; let best = Infinity, pos = 0, neg = 0;
+  for (let i = 0; i < n; i++) { const [ax, ay] = H[i], [bx, by] = H[(i + 1) % n], ex = bx - ax, ey = by - ay, cr = ex * (py - ay) - ey * (px - ax); if (cr > 0) pos++; else if (cr < 0) neg++;
+    const t = Math.max(0, Math.min(1, ((px - ax) * ex + (py - ay) * ey) / (ex * ex + ey * ey || 1))); best = Math.min(best, Math.hypot(px - ax - t * ex, py - ay - t * ey)); }
+  return pos && neg ? best : 0;
+}
 const cruWorld = (c, lx, ly) => { const ca = Math.cos(c.a), sa = Math.sin(c.a); return [c.x + lx * ca - ly * sa, c.y + lx * sa + ly * ca]; };
 function cruInside(c, x, y, m) { // le point (x, y), élargi de m, touche-t-il la coque ?
   if (Math.abs(x - c.x) > c.len * 0.55 + m || Math.abs(y - c.y) > c.len * 0.55 + m) return false;

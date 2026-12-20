@@ -264,9 +264,11 @@ function missionTick(L, B, m, s, dt, landedOn) {
   } else if (o.type === 'hold') { // rester en vol t secondes d'affilée, sans toucher le sol
     if (s.airT > 0) { m.zoneT += dt; ok = m.zoneT >= o.t; } else m.zoneT = 0;
   } else if (o.type === 'speed') { ok = hyp(s.vx, s.vy) >= o.v; // atteindre une vitesse
-  } else if (o.type === 'graze') { // frôler un astre à moins de d mètres, sans le toucher : validé quand on s'en éloigne à nouveau
-    const p = B[aliasOf(L, o.p)]; if (p && !p.gone) { const dx = s.x - p.x, dy = s.y - p.y, g = hyp(dx, dy) - surfR(p, dx, dy) - HULL_R;
-      if (!(s.airT > 0)) m.gz = undefined; else if (g > o.d + 30) m.gz = 1; else if (m.gz && g <= o.d) { if (m.gz > 1 && g > m.gzG) ok = true; m.gz = 2; m.gzG = g; } else if (m.gz === 2) ok = true; }
+  } else if (o.type === 'graze') { // frôler un astre (ou la coque d'un croiseur, c) à moins de d mètres, sans le toucher : validé quand on s'en éloigne à nouveau
+    let g = Infinity;
+    if (o.c !== undefined) g = (typeof cruGapAt === 'function' ? cruGapAt(o.c, s.x, s.y) : Infinity) - HULL_R;
+    else { const p = B[aliasOf(L, o.p)]; if (p && !p.gone) { const dx = s.x - p.x, dy = s.y - p.y; g = hyp(dx, dy) - surfR(p, dx, dy) - HULL_R; } }
+    if (g < Infinity) { if (!(s.airT > 0)) m.gz = undefined; else if (g > o.d + 30) m.gz = 1; else if (m.gz && g <= o.d) { if (m.gz > 1 && g > m.gzG) ok = true; m.gz = 2; m.gzG = g; } else if (m.gz === 2) ok = true; }
   } else if (o.type === 'orbit') {
     const op = aliasOf(L, o.p), p = B[op], a = Math.atan2(s.y - p.y, s.x - p.x);
     if (s.airT > 0 && hyp(s.x - p.x, s.y - p.y) < influence(B, op).soi) {
@@ -285,6 +287,7 @@ function stepText(L, o) {
   if (o.type === 'zone') return `Rester ${ZONE_TIME} s dans la zone`;
   if (o.type === 'cru') { const all = (L.cru || []).length; const nm = o.c !== undefined && L.cru && L.cru[o.c] && L.cru[o.c].nom; return nm ? 'Détruire ' + nm : o.c !== undefined ? `Détruire le croiseur ${o.c + 1}` : (o.n || 1) < 2 ? 'Détruire un croiseur' : o.n >= all ? `Détruire les ${o.n} croiseurs` : `Détruire ${o.n} croiseurs`; }
   if (o.type === 'hold') return `Rester en vol ${o.t} s`;
+  if (o.type === 'graze' && o.c !== undefined) { const c = L.cru && L.cru[o.c]; return `Frôler ${(c && c.nom) || `le croiseur ${o.c + 1}`} à moins de ${o.d} m`; }
   if (o.type === 'speed') return `Atteindre ${o.v} m/s`;
   const p = L.planets[o.p];
   if (!p) return '?';

@@ -246,6 +246,7 @@ function stepOk(Lv, s) {
   if (s.type === 'zone') return [s.x, s.y, s.r].every(Number.isFinite);
   if (s.type === 'hold' || s.type === 'speed') return true;
   if (s.type === 'cru') return s.c === undefined ? (Lv.cru || []).length > 0 : !!(Lv.cru && Lv.cru[s.c]);
+  if (s.type === 'graze' && s.c !== undefined) return !!(Lv.cru && Lv.cru[s.c]); // frôler un croiseur
   const p = Lv.planets[s.p]; if (!p) return false;
   return s.type === 'feed' ? !!p.star : s.type === 'orbit' || s.type === 'graze' ? true : !p.star;
 }
@@ -685,9 +686,10 @@ function addCru(at) {
 }
 function dupCru(k) { const Lv = EL(); if (Lv.cru.length >= CRU_MAX) { edToast(`${CRU_MAX} croiseurs au plus par niveau`); return; } const c = Lv.cru[k], [x, y] = freeSpot(Lv, c.x, c.y + 120, c.len * 0.4); Lv.cru.push({ ...c, sd: c.sd ?? k, x: Math.round(x), y: Math.round(y) }); changed(false); selectThing({ kind: 'cru', i: Lv.cru.length - 1 }); }
 function removeCru(k) {
-  const Lv = EL(); if (!Lv.cru || !Lv.cru[k]) return; Lv.cru.forEach((c, j) => { if (j > k && c.sd === undefined) c.sd = j; }); Lv.cru.splice(k, 1); // (les suivants gardent leur aspect) ED.sel = null; edDrop();
-  const n0 = Lv.steps.length; Lv.steps = Lv.steps.filter(s => s.type !== 'cru' || s.c !== k).map(s => s.type === 'cru' && s.c > k ? { ...s, c: s.c - 1 } : s);
-  if (!Lv.cru.length) { delete Lv.cru; Lv.steps = Lv.steps.filter(s => s.type !== 'cru'); }
+  const Lv = EL(); if (!Lv.cru || !Lv.cru[k]) return; Lv.cru.forEach((c, j) => { if (j > k && c.sd === undefined) c.sd = j; }); Lv.cru.splice(k, 1); ED.sel = null; edDrop(); // (les suivants gardent leur aspect)
+  const byC = s => s.type === 'cru' || (s.type === 'graze' && s.c !== undefined); // objectifs liés à un croiseur précis (détruire, frôler)
+  const n0 = Lv.steps.length; Lv.steps = Lv.steps.filter(s => !byC(s) || s.c !== k).map(s => byC(s) && s.c > k ? { ...s, c: s.c - 1 } : s);
+  if (!Lv.cru.length) { delete Lv.cru; Lv.steps = Lv.steps.filter(s => !byC(s)); }
   changed(false); renderPanel(); const g = n0 - Lv.steps.length; edToast(g ? 'Croiseur supprimé, avec son objectif · ↶ pour annuler' : 'Croiseur supprimé · ↶ pour annuler', 1800);
 }
 function focusCru(i) { const c = EL().cru[i], sx = ox + c.x * scale, sy = oy + c.y * scale; if (sx > 20 && sx < W - 20 && sy > ED.top + 20 && sy < ED.mapBottom - 20) return; setView(scale, W / 2 - c.x * scale, (ED.top + ED.mapBottom) / 2 - c.y * scale); }
@@ -922,6 +924,7 @@ function panelSteps(body) {
           Lv.cru.map((c, q) => el('option', { value: 'c' + q, selected: s.c === q }, `croiseur ${q + 1} (${CRU_LABEL[c.m]})`)))); }
       if (s.type === 'hold') pick('t', [5, 10, 15, 20, 30, 45, 60, 90, 120], v => `${v} s`, 1);
       if (s.type === 'speed') pick('v', [50, 75, 100, 125, 150, 200, 250, 300], v => `${v} m/s`, 1);
+      if (s.type === 'graze' && s.c !== undefined) row.append(el('select', { style: 'flex:1.5', onchange: e => { s.c = +e.target.value; changed(false); } }, Lv.cru.map((c, q) => el('option', { value: q, selected: s.c === q }, `croiseur ${q + 1} (${CRU_LABEL[c.m]})`))));
       if (s.type === 'graze') pick('d', [15, 25, 40, 60, 100], v => `${v} m`, 1.1);
       if (s.type === 'orbit') row.append(el('select', { style: 'flex:.7', onchange: e => { s.n = +e.target.value; changed(false); } }, [1, 2, 3, 4, 5].map(n => el('option', { value: n, selected: n === s.n }, `× ${n}`))));
     }
@@ -1462,7 +1465,7 @@ function sanitizeLevel(o) {
     if (s.type === 'land') return { type: 'land', p: int(s.p, n) };
     if (s.type === 'orbit') return { type: 'orbit', p: int(s.p, n), n: Math.round(num(s.n, 1, 5)) };
     if (s.type === 'hit' || s.type === 'feed' || s.type === 'kill') return { type: s.type, p: int(s.p, n) };
-    if (s.type === 'graze') return { type: 'graze', p: int(s.p, n), d: num(s.d, 5, 300) };
+    if (s.type === 'graze') { if (s.c !== undefined) { const nc = Array.isArray(o.cru) ? Math.min(CRU_MAX, o.cru.length) : 0; if (!nc) throw 0; return { type: 'graze', c: int(s.c, nc), d: num(s.d, 5, 300) }; } return { type: 'graze', p: int(s.p, n), d: num(s.d, 5, 300) }; }
     if (s.type === 'hold') return { type: 'hold', t: num(s.t, 1, 300) };
     if (s.type === 'speed') return { type: 'speed', v: num(s.v, 10, 1000) };
     if (s.type === 'cru') { const nc = Array.isArray(o.cru) ? Math.min(CRU_MAX, o.cru.length) : 0; if (!nc) throw 0; return s.c !== undefined ? { type: 'cru', c: int(s.c, nc) } : { type: 'cru', n: Math.round(num(s.n, 1, nc)) }; }
