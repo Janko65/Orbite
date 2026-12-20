@@ -3162,7 +3162,7 @@ function infCrackSplit(i, b, lines, spd) {
     for (let k = 0; k < PROF_N; k++) hh[k] = Math.max(g, hh[k] || g);
     const rmax = Math.max(...hh), wx = b.x + cx, wy = b.y + cy, dl = hyp(cx, cy) || 1, ux = cx / dl, uy = cy / dl, v = 4 + rnd() * 4 + spd * 0.004;
     const np = { type: p.type, x: Math.round(wx), y: Math.round(wy), r: Math.max(2, Math.round(rmax)), frag: true, loose: true, ring: false, core: 'roc' };
-    for (const k of ['g', 'skin', 'pal', 'color', 'style', 'tint', 'shade', 'axis', 'name', 'coreR', 'crust']) if (p[k] !== undefined) np[k] = p[k];
+    { const pv = visP(i) || p; for (const k of ['g', 'skin', 'pal', 'color', 'style', 'tint', 'shade', 'axis', 'name', 'coreR', 'crust']) if (pv[k] !== undefined) np[k] = pv[k]; } // (l'aspect tel qu'il est affiché : celui des niveaux officiels vient de leur habillage)
     const n = L.planets.push(np) - 1;
     D.h[n] = hh; D.rc[n] = 1; D.rmax[n] = rmax; D.m[n] = Math.max(1, m0 * cells.length / nIn); (D.dens = D.dens || {})[n] = D.dens[i] ?? bodyMass(p) / (Math.PI * p.r * p.r);
     D.st[n] = { x: wx, y: wy, vx: st0.vx + ux * v, vy: st0.vy + uy * v, t: wt }; (D.w = D.w || {})[n] = (rnd() - 0.5) * 0.25; // il s'écarte de lui-même, tout doucement
