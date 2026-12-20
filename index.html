@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 490; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 491; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -5795,11 +5795,6 @@ function draw() {
       ctx.globalAlpha = 1;
     }
   }
-  if (ba > 0 && state === 'play' && cruLv()) { // les croiseurs à détruire : leur numéro d'objectif
-    for (const c of infCru) { if (c.dead || !c.in) continue; const i = L.steps.findIndex((st, k) => k >= mission.step && ((st.type === 'cru' && (st.c === undefined || st.c === c.k)) || (st.type === 'graze' && st.c === c.k))); if (i < 0) continue;
-      const r = 12 / scale; ctx.globalAlpha = ba; ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.beginPath(); ctx.arc(c.x, c.y, r, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#000'; ctx.font = `700 ${13 / scale}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(i + 1), c.x, c.y + 0.5 / scale); ctx.globalAlpha = 1; }
-  }
   // astre touché : son nom écrit dedans, sans article (« la Lune » → « Lune »), sous le numéro d'objectif s'il y en a un
   if (selPlanet >= 0 && B[selPlanet]) {
     const b = B[selPlanet], name = (n => n.charAt(0).toUpperCase() + n.slice(1))((lossName(selPlanet) || '').replace(/^(le |la |l’|l')/, '')), badge = ba > 0 && state === 'play' && L.steps.some((st, i) => i >= mission.step && st.type !== 'zone' && st.p === selPlanet);
@@ -5828,7 +5823,8 @@ function draw() {
   }
 
   // trajectoire prévue sans poussée : visible en vol seulement si on est parti sans simulation
-  const pred = departed && state === 'play' && !ship.dead && !shipOnGround ? (assist && assist.ph === 'stab' ? stabPredict() : (infMode ? infPredict : predict)(L, { ...ship, tw: wt })) : null;
+  let pred = departed && state === 'play' && !ship.dead && !shipOnGround ? (assist && assist.ph === 'stab' ? stabPredict() : (infMode ? infPredict : predict)(L, { ...ship, tw: wt })) : null;
+  if (pred && (infMode || cruLv()) && typeof cruPredCut === 'function') pred = cruPredCut(pred, 0.05); // (points tous les 1/20 s)
   predHit = pred && pred.hit && pred.hit.p != null ? pred.hit.p : -1;
   if (pred && !simFlight) drawCoast(pred, true);
 
@@ -5943,7 +5939,18 @@ function draw() {
   }
   if (infMode) infDrawDust();
   if (infMode && infDefi && !homeTrHide()) infGhostDraw(Math.max(1, 1.15 / scale)); // le fantôme continue sa route, même après notre mort
-  if (infMode || cruLv()) infCruDraw(); if (typeof infCrackDraw === "function") infCrackDraw(); if (infMode) infPortalDraw(); // croiseurs, lasers ; 4ᵉ dimension : le mini portail d'où ressort le vaisseau (sous lui)
+  if (infMode || cruLv()) infCruDraw(); if (typeof infCrackDraw === "function") infCrackDraw();
+  if (cruLv() && state === 'play') { // avant le départ (et en repérage) : sur chaque croiseur, son numéro d'objectif et son nom
+    const ba = badgeAlpha();
+    if (ba > 0) for (const c of infCru) { if (c.dead || !c.in) continue; const q = L.cru[c.k] || {};
+      const nums = L.steps.map((st, k) => k >= mission.step && ((st.type === 'cru' && (st.c === undefined || st.c === c.k)) || (st.type === 'graze' && st.c === c.k)) ? String(k + 1) : null).filter(Boolean);
+      const nm = q.nom ? (n => n.charAt(0).toUpperCase() + n.slice(1))(q.nom.replace(/^(le |la |l’|l')/, '')) : '';
+      if (!nums.length && !nm) continue;
+      const txt = [nums.join(' · '), nm].filter(Boolean).join(' · '), fs = 13 / scale, h = 24 / scale;
+      ctx.font = `700 ${fs}px ${FONT}`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; const w = Math.max(24 / scale, ctx.measureText(txt).width + 14 / scale);
+      ctx.globalAlpha = ba; ctx.fillStyle = 'rgba(255,255,255,0.92)'; ctx.beginPath(); ctx.roundRect(c.x - w / 2, c.y - h / 2, w, h, h / 2); ctx.fill();
+      ctx.fillStyle = '#000'; ctx.fillText(txt, c.x, c.y + 0.5 / scale); ctx.globalAlpha = 1; }
+  } if (infMode) infPortalDraw(); // croiseurs, lasers ; 4ᵉ dimension : le mini portail d'où ressort le vaisseau (sous lui)
   if (!ship.dead && !homeTrHide()) { const u = Math.max(1, 1.15 / scale) * (ship.suck && B[ship.suck.s] ? 0.25 + 0.75 * Math.max(0, Math.min(1, (ship.suck.rho - B[ship.suck.s].r) / Math.max(1, ship.suck.rho0 - B[ship.suck.s].r))) : 1); if (infMode) infDrawWorld(u); drawRocket(ship.x, ship.y, ship.ang, u, infMode ? 0 : shipDarkness(B, ship.x, ship.y)); if (ship.wear > 0) drawShipWear(ship.x, ship.y, ship.ang, u, ship.wear); }
   ctx.restore();
   if (infMode) infWarpDraw(); // onde de choc du vaisseau (mode infini)

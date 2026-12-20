@@ -1916,6 +1916,14 @@ function cruGapAt(k, x, y) { // distance (m) entre un point et la coque du crois
     const t = Math.max(0, Math.min(1, ((px - ax) * ex + (py - ay) * ey) / (ex * ex + ey * ey || 1))); best = Math.min(best, Math.hypot(px - ax - t * ex, py - ay - t * ey)); }
   return pos && neg ? best : 0;
 }
+function cruPredCut(pr, dt) { // la trajectoire prévue touche-t-elle un croiseur (ou une épave) ? elle s'arrête là, croix rouge
+  if (!pr || !pr.path || pr.path.length < 2) return pr;
+  const cs = infCru.filter(c => !c.dead && c.in && !c.out && c.grid && wt - c.t0 >= CRU_JUMP); if (!cs.length) return pr;
+  const tMax = pr.hit ? pr.hit.t : Infinity;
+  for (let j = 1; j < pr.path.length; j++) { const t = j * dt; if (t > tMax) break; const [x, y] = pr.path[j];
+    for (const c of cs) { const [vx, vy] = cruV(c); if (cruInside(c, x - vx * t, y - vy * t, HULL_R)) return { path: pr.path.slice(0, j + 1), hit: { x, y, t, crash: true, cru: true } }; } }
+  return pr;
+}
 const cruWorld = (c, lx, ly) => { const ca = Math.cos(c.a), sa = Math.sin(c.a); return [c.x + lx * ca - ly * sa, c.y + lx * sa + ly * ca]; };
 function cruInside(c, x, y, m) { // le point (x, y), élargi de m, touche-t-il la coque ?
   if (Math.abs(x - c.x) > c.len * 0.55 + m || Math.abs(y - c.y) > c.len * 0.55 + m) return false;

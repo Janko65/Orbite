@@ -676,7 +676,7 @@ function panelBelt(body, k) {
 }
 
 // --- Croiseurs ---
-const CRU_MAX = 8;
+const CRU_MAX = 10; // (le niveau 88 en a 9 : une copie partagée doit les garder toutes)
 const cruNote = c => [c.las ? 'laser' : '', c.ts > 0 ? `arrive après l’objectif ${c.ts}` : c.t0 > 0 ? `arrive à ${c.t0} s` : 'déjà là', c.out > 0 || c.te > 0 ? 'repart' : ''].filter(Boolean).join(' · ');
 function addCru(at) {
   const Lv = EL(); if ((Lv.cru || []).length >= CRU_MAX) { edToast(`${CRU_MAX} croiseurs au plus par niveau`); return; }
@@ -701,8 +701,9 @@ function panelCru(body, k) {
   const Lv = EL(), c = Lv.cru[k], cur = key => key === 'sk' && c.sk === undefined ? CRU_MODELS[c.m].sk ?? (cruFromDef(c, k).seed >>> 7) % 6 : c[key], // (habillage pas encore choisi : celui qu'il a vraiment)
     pick = (label, names, key) => el('div', { class: 'row' }, el('label', {}, label), el('select', { onchange: e => { c[key] = +e.target.value; changed(false); renderPanel(); } }, names.map((t, i) => el('option', { value: i, selected: i === cur(key) }, t))));
   const sl = (label, lo, hi, st, key, f, re) => slider(label, lo, hi, st, c[key] || 0, f, v => { c[key] = v; changed(false); if (re) { clearTimeout(panelCru.t); panelCru.t = setTimeout(() => { if (ED.sel && ED.sel.kind === 'cru') renderPanel(); }, 500); } });
-  body.append(el('div', { class: 'selHead' }, el('span', { class: 'dot', style: `background:rgb(${CRU_PAL[c.pal][1]})` }), el('div', {}, el('b', {}, CRU_LABEL[c.m]), el('br'), el('span', {}, `croiseur ${k + 1} · ${cruNote(c)}`)),
+  body.append(el('div', { class: 'selHead' }, el('span', { class: 'dot', style: `background:rgb(${CRU_PAL[c.pal][1]})` }), el('div', {}, el('b', {}, CRU_LABEL[c.m]), el('br'), el('span', {}, `${c.nom ? c.nom + ' · ' : ''}croiseur ${k + 1} · ${cruNote(c)}`)),
     el('button', { style: 'margin-left:auto;min-height:40px;padding:0 12px', onclick: () => { ED.sel = null; renderPanel(); } }, '‹ Tout')));
+  body.append(el('div', { class: 'row' }, el('label', {}, 'Nom'), el('input', { type: 'text', value: c.nom || '', maxLength: 30, placeholder: 'ex. : le Veilleur', style: 'flex:1;min-width:0', onchange: e => { const v = e.target.value.trim().slice(0, 30); if (v) c.nom = v; else delete c.nom; changed(false); renderPanel(); } })));
   body.append(sl('Orientation', -180, 180, 1, 'a', v => `${v}°`), sl('Vitesse', 0, 40, 1, 'sp', v => v ? `${v} m/s` : 'immobile'), sl('Taille', 120, 470, 5, 'len', v => `${v} m`));
   body.append(sec('cruLook', 'Apparence', CRU_LABEL[c.m], pick('Modèle', CRU_LABEL, 'm'), pick('Couleurs', CRU_PAL_LABEL, 'pal'), pick('Habillage', CRU_SKIN, 'sk')));
   body.append(sec('cruLas', 'Tir laser', c.las ? `toutes les ${c.li} s` : 'non',
@@ -921,10 +922,10 @@ function panelSteps(body) {
       if (s.type === 'cru') { const n = Lv.cru.length; // n'importe lesquels (1 à tous), ou un croiseur précis
         row.append(el('select', { style: 'flex:2', onchange: e => { const v = e.target.value; if (v[0] === 'c') { s.c = +v.slice(1); delete s.n; } else { s.n = +v; delete s.c; } changed(false); } },
           Array.from({ length: n }, (_, q) => el('option', { value: String(q + 1), selected: s.c === undefined && s.n === q + 1 }, q + 1 === n && n > 1 ? `les ${n} croiseurs` : q ? `${q + 1} croiseurs` : 'un croiseur')),
-          Lv.cru.map((c, q) => el('option', { value: 'c' + q, selected: s.c === q }, `croiseur ${q + 1} (${CRU_LABEL[c.m]})`)))); }
+          Lv.cru.map((c, q) => el('option', { value: 'c' + q, selected: s.c === q }, c.nom || `croiseur ${q + 1} (${CRU_LABEL[c.m]})`)))); }
       if (s.type === 'hold') pick('t', [5, 10, 15, 20, 30, 45, 60, 90, 120], v => `${v} s`, 1);
       if (s.type === 'speed') pick('v', [50, 75, 100, 125, 150, 200, 250, 300], v => `${v} m/s`, 1);
-      if (s.type === 'graze' && s.c !== undefined) row.append(el('select', { style: 'flex:1.5', onchange: e => { s.c = +e.target.value; changed(false); } }, Lv.cru.map((c, q) => el('option', { value: q, selected: s.c === q }, `croiseur ${q + 1} (${CRU_LABEL[c.m]})`))));
+      if (s.type === 'graze' && s.c !== undefined) row.append(el('select', { style: 'flex:1.5', onchange: e => { s.c = +e.target.value; changed(false); } }, Lv.cru.map((c, q) => el('option', { value: q, selected: s.c === q }, c.nom || `croiseur ${q + 1} (${CRU_LABEL[c.m]})`))));
       if (s.type === 'graze') pick('d', [15, 25, 40, 60, 100], v => `${v} m`, 1.1);
       if (s.type === 'orbit') row.append(el('select', { style: 'flex:.7', onchange: e => { s.n = +e.target.value; changed(false); } }, [1, 2, 3, 4, 5].map(n => el('option', { value: n, selected: n === s.n }, `× ${n}`))));
     }
@@ -981,7 +982,7 @@ function stepTimeline(Lv, n) {
   if (done.length || cru.length) box.append(el('div', { class: 'hint', style: 'margin:2px 0 0' }, n === nS ? '✓ Réussi : victoire' : `✓ Objectif ${n} réussi`));
   for (const i of done) box.append(card(i));
   for (const [c, i] of cru) box.append(el('button', { class: 'ev', onclick: () => { selectThing({ kind: 'cru', i }); focusCru(i); } },
-    `🛸 Croiseur ${i + 1} (${CRU_LABEL[c.m]}) ${c.ts === n ? 'arrive' : 'repart'}`, el('small', {}, c.ts === n && c.t0 > 0 ? `+${c.t0} s` : '')));
+    `🛸 ${c.nom ? (c.nom.charAt(0).toUpperCase() + c.nom.slice(1)) : `Croiseur ${i + 1} (${CRU_LABEL[c.m]})`} ${c.ts === n ? 'arrive' : 'repart'}`, el('small', {}, c.ts === n && c.t0 > 0 ? `+${c.t0} s` : '')));
   box.append(el('button', { class: 'addR', disabled: R.length >= RADIO_MAX, onclick: () => { (Lv.radio = Lv.radio || []).push({ w: 'p', n, dl: 0, who: 'ORION', c: '#9ad8ff', txt: '' }); ED.radOpen = Lv.radio.length - 1; edited(); renderPanel(); } }, '＋ 📻 Message radio'));
   return box;
 }
@@ -1477,7 +1478,7 @@ function sanitizeLevel(o) {
   if (o.h === 2 * WORLD_H) lv.h = o.h;
   if (o.sky === 'hasard' || (typeof SKY !== 'undefined' && SKY[o.sky])) lv.sky = o.sky;
   if (Array.isArray(o.belts) && o.belts.length) lv.belts = o.belts.slice(0, 10).map(b => { const q = { p: int(b.p, n), r: num(b.r, 10, 3000), w: num(b.w, 2, 400) }; if (b.e !== undefined && +b.e < 1) q.e = num(b.e, 0.3, 1); if (b.tilt) q.tilt = num(b.tilt, -90, 90); if (+b.vc) q.vc = num(b.vc, 0, 1); if (b.rs !== undefined && +b.rs !== 1) q.rs = num(b.rs, 0.5, 2.5); return q; });
-  if (Array.isArray(o.cru) && o.cru.length) lv.cru = o.cru.slice(0, CRU_MAX).map(c => ({ x: num(c.x, -5000, 6000), y: num(c.y, -5000, 7000), a: num(c.a, -180, 180), len: num(c.len, 120, 470), m: int(c.m, CRU_MODELS.length), pal: int(c.pal, CRU_PAL.length), ...(c.sk === undefined ? {} : { sk: int(c.sk, CRU_SKIN.length) }), ...(c.sd === undefined ? {} : { sd: int(c.sd, CRU_MAX) }), sp: num(c.sp, 0, 60), t0: num(c.t0, 0, 60), out: num(c.out, 0, 60), back: num(c.back, 0, 60), las: c.las === true, lc: int(c.lc, CRU_LASER.length), lt: num(c.lt, 0, 30), li: num(c.li, 1, 30), ...(c.ts ? { ts: int(c.ts, 12) } : {}), ...(c.te ? { te: int(c.te, 12) } : {}), ...(c.w ? { w: num(c.w, -0.5, 0.5) } : {}), ...(c.warn === true ? { warn: true } : {}), ...(typeof c.aim === 'boolean' ? { aim: c.aim } : {}), ...(c.mort === true ? { mort: true } : {}), ...(typeof c.nom === 'string' && c.nom ? { nom: c.nom.slice(0, 24) } : {}) })); // (mise en scène des niveaux 61 à 80)
+  if (Array.isArray(o.cru) && o.cru.length) lv.cru = o.cru.slice(0, CRU_MAX).map(c => ({ x: num(c.x, -5000, 6000), y: num(c.y, -5000, 7000), a: num(c.a, -180, 180), len: num(c.len, 120, 470), m: int(c.m, CRU_MODELS.length), pal: int(c.pal, CRU_PAL.length), ...(c.sk === undefined ? {} : { sk: int(c.sk, CRU_SKIN.length) }), ...(c.sd === undefined ? {} : { sd: int(c.sd, CRU_MAX) }), ...(typeof c.nom === 'string' && c.nom.trim() ? { nom: c.nom.trim().slice(0, 30) } : {}), sp: num(c.sp, 0, 60), t0: num(c.t0, 0, 60), out: num(c.out, 0, 60), back: num(c.back, 0, 60), las: c.las === true, lc: int(c.lc, CRU_LASER.length), lt: num(c.lt, 0, 30), li: num(c.li, 1, 30), ...(c.ts ? { ts: int(c.ts, 12) } : {}), ...(c.te ? { te: int(c.te, 12) } : {}), ...(c.w ? { w: num(c.w, -0.5, 0.5) } : {}), ...(c.warn === true ? { warn: true } : {}), ...(typeof c.aim === 'boolean' ? { aim: c.aim } : {}), ...(c.mort === true ? { mort: true } : {}), ...(typeof c.nom === 'string' && c.nom ? { nom: c.nom.slice(0, 24) } : {}) })); // (mise en scène des niveaux 61 à 80)
   if (Array.isArray(o.radio) && o.radio.length) lv.radio = o.radio.slice(0, RADIO_MAX).filter(m => m && typeof m.txt === 'string' && m.txt.trim()).map(m => ({ w: m.w === 'a' ? 'a' : 'p', n: Math.round(num(m.n, 1, 10)), dl: num(m.dl || 0, 0, 60), who: str(m.who, 24) || 'RADIO', c: hex(m.c) || '#9ad8ff', txt: str(m.txt, RADIO_LEN) }));
   if (lv.radio && !lv.radio.length) delete lv.radio;
   return lv;
