@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 487; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 488; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -2065,7 +2065,7 @@ function shipPath(c, x, y, ang, r) {
 // ===== Campagne (niveaux 61 à 100) : une histoire par niveau =====
 // LOOKS[i].story = { i : texte d'ouverture, r : [[objectif, qui, message, délai (s)]…], e : [qui, message] à la victoire }. Purement
 // affiché : rien n'entre dans l'empreinte des niveaux. La carte d'ouverture ne s'affiche qu'à l'entrée dans le niveau, pas à chaque essai
-const VOICES = { ORION: '#9ad8ff', YSRA: '#ffe2a0', VORN: '#ff7a68', KAEL: '#8ef0b8', 'L’IMPÉRATRICE': '#d8a0ff', 'SIGNAL INCONNU': '#b8c0cc', ARCHIVE: '#e8c890', 'LES BÂTISSEURS': '#c8f0ff', TOUS: '#ffffff' };
+const VOICES = { ORION: '#9ad8ff', YSRA: '#ffe2a0', VORN: '#ff7a68', KAEL: '#8ef0b8', 'L’IMPÉRATRICE': '#d8a0ff', 'SIGNAL INCONNU': '#b8c0cc', ARCHIVE: '#e8c890', 'LES CONSTRUCTEURS': '#c8f0ff', TOUS: '#ffffff' };
 let storyCard = 0, radio = null, radioQ = [], radioStep = -1; // storyCard : instant d'affichage de la carte (0 : aucune)
 const storyOf = () => !infMode && !homeBg && !testMode && !playCtx && curLook && curLook.story || null;
 const radioOf = () => { // niveau de l'éditeur ou niveau perso : ses messages radio (pendant un objectif, ou une fois réussi ; après le dernier : à la victoire)
