@@ -2476,7 +2476,7 @@ function cruBreak(c, ix, iy, spd, nx, ny, b, one, drag) { // le croiseur casse (
 // un morceau de croiseur percute un astre : il recasse (vase qui continue de se briser) ; au 3ᵉ choc, il s'éparpille en pixels
 function infWreckSkip(w) { return w.imm !== undefined && wt < w.imm; }
 function infWreckHit(w, hb, hx, hy, nx, ny) {
-  if (hb.star && !hb.bh) return true; // une étoile : elle le dévore peu à peu (cruWreckLife)
+  if (hb.star) return true; // une étoile (ou un trou noir) : elle le dévore peu à peu (cruWreckLife)
   { const sf = cruWreckSoft(w, hb, hx, hy, nx, ny); if (sf) return true; } // choc doux : il se fissure, sans casser tout de suite
   if ((w.hits || 0) >= 4 || w.pix.length < 25) return false; // (au 4ᵉ choc rapide, ou trop petit : éparpillé en pixels, par le cas général)
   const rv = hyp(w.vx - (hb.vx || 0), w.vy - (hb.vy || 0));
@@ -2864,7 +2864,7 @@ function cruWreckEnd(w, b, star) { // les dernières cases partent en braises
 // la vie des morceaux : posés contre un astre, presque immobiles, ils se désagrègent lentement (une quinzaine de secondes) ; contre
 // une étoile, seul ce qui y entre est dévoré
 function cruWreckLife() {
-  const st = Math.round(wt / DT), stars = B.filter(b => b && b.star && !b.gone && !b.bh); let dead = false;
+  const st = Math.round(wt / DT), stars = B.filter(b => b && b.star && !b.gone); let dead = false; // (un trou noir aussi : il les dévore peu à peu, sans en effacer un bloc d'un coup)
   for (const w of wrecks) {
     if (!w.cru || w.dead || !w.g) continue;
     if (w.full && wt < w.full.t) { const f = w.full; w.full = null; w.still = 0; w.n0 = 0; w.dead = false; w.ox = f.ox; w.oy = f.oy; w.rc = f.rc; cruSetPix(w, f.pix, f.g); } // (la 4D a remonté le temps : il est de nouveau entier)
@@ -2907,8 +2907,9 @@ function cruStarEat(o, S, dt) {
     X[n] = o.x + lx * c - ly * s; Y[n] = o.y + lx * s + ly * c; Dd[n] = hyp(X[n] - S.x, Y[n] - S.y) - S.r; if (Dd[n] < -cs * 0.4) out.add(n); else if (Dd[n] < band) near.push(n); }
   if (!out.size && !near.length) return;
   for (const n of near) if (rnd() < 2.2 * dt * (1 - Math.max(0, Dd[n]) / band) ** 2) out.add(n); // le bord s'effiloche un peu avant d'entrer
+  { const cap = cruDustCap(); if (out.size > cap) { const keep = [...out].sort((a, b) => Dd[a] - Dd[b]).slice(0, cap); out.clear(); for (const n of keep) out.add(n); } } // (le plus enfoncé d'abord ; le reste au pas suivant)
   const room = Math.max(0, (infLite() ? 1300 : TIDE_MAX) - tideCount), share = Math.min(1, room / Math.max(1, out.size * 3), 120 / Math.max(1, out.size));
-  const mul = infEnd ? 3 : 2; for (const n of out) for (let m = 0; m < mul; m++) { if (rnd() > share) continue;
+  const mul = infEnd ? 3 : 2; for (const n of out) for (let m = 0; m < mul; m++) { if (m && rnd() > share) continue; // (au moins un grain par case avalée)
     const pl = hyp(X[n] - S.x, Y[n] - S.y) || 1, sp = (rnd() - 0.5) * 0.3, ux0 = (X[n] - S.x) / pl, uy0 = (Y[n] - S.y) / pl, ux = ux0 * Math.cos(sp) - uy0 * Math.sin(sp), uy = ux0 * Math.sin(sp) + uy0 * Math.cos(sp), R = S.r * (1.02 + 0.75 * rnd() ** 1.6), vc = Math.sqrt(S.m / R) * (0.75 + rnd() * 0.32), vo = 2 + rnd() * 12;
     tideCount++; particles.push({ x: S.x + ux * R, y: S.y + uy * R, vx: (S.vx || 0) - uy * sg * vc + ux * vo, vy: (S.vy || 0) + ux * sg * vc + uy * vo, life: Infinity, max: 1, sz: 0.6 + rnd() * 0.8, grav: true, slide: true, tide: S.i, tb: 6, c: quantRGB(col(n)), nq: 1, fw: 0.1 }); } // (fw : un croiseur ne fait presque pas grossir l'étoile)
   const molt = n => Dd[n] < band ? MOLT[Math.min(4, Math.max(0, Math.floor(Math.max(0, Dd[n]) / band * 5 + rnd() * 1.2 - 0.3)))] : null;
@@ -2918,11 +2919,11 @@ function cruStarEat(o, S, dt) {
     if (out.size) cruTrim(o, n => !out.has(n)); if (o.pix.length < 8) cruWreckEnd(o, S, true); return;
   }
   const hot = new Set(near); o.cells = o.cells.map((q, n) => hot.has(n) ? [q[0], q[1], molt(n)] : q).filter((_, n) => !out.has(n));
-  if (o.cells.length < 12) { o.dead = true; o.gone = true; flashes.push({ x: o.x, y: o.y, r: 24 + o.len * 0.06, t0: performance.now(), rgb: '255,220,170', dur: 450 }); return; }
+  if (o.cells.length < 12) { cruDust(o, o.cells, S); o.dead = true; o.gone = true; flashes.push({ x: o.x, y: o.y, r: 24 + o.len * 0.06, t0: performance.now(), rgb: '255,220,170', dur: 450 }); return; }
   { let mx = 0, my = 0; for (const q of o.cells) { mx += q[0] + 0.5; my += q[1] + 0.5; } o.cen = [(mx / o.cells.length / o.gw - 0.5) * o.len, (my / o.cells.length / o.gh - 0.5) * o.wd]; }
   // l'étoile l'a traversé de part en part : les parties séparées deviennent des morceaux indépendants, dévorés à leur tour
   if (cruRingCut(o, S)) return; // (l'étoile au milieu de la coque : l'anneau qui reste se rompt)
-  if (cruSplit(o)) return;
+  if (cruSplit(o, S)) return;
   cruRender(o);
 }
 // l'étoile est entrée dans la coque par son milieu : ce qui reste l'entoure comme un anneau d'un seul tenant, qui tournerait avec elle
@@ -2941,21 +2942,32 @@ function cruRingCut(o, S) {
   if (new Set(o.cells.map(q => Math.floor((ang(q) + Math.PI) / (Math.PI / 4)) & 7)).size < 6) return false; // il n'en fait pas le tour
   const nS = o.len > 350 ? 4 : 3, a0 = Math.random() * Math.PI * 2, sec = Array.from({ length: nS }, () => []);
   for (const q of o.cells) { const a = (((ang(q) - a0) % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2); sec[Math.min(nS - 1, Math.floor(a / (Math.PI * 2 / nS)))].push(q); }
-  const F = cruSrc(o).F, [vx, vy] = cruV(o); let n = 0;
-  for (const part of sec) for (const l of cruComps(part, 12)) {
+  const F = cruSrc(o).F, [vx, vy] = cruV(o); let n = 0; const kept = new Set();
+  for (const part of sec) for (const l of cruComps(part, 12)) { for (const q of l) kept.add(q);
     const p = cruPiece(l.map(([i, j, cc]) => ({ i, j, col: cc })), F, o.id, 1), dx = p.x - S.x, dy = p.y - S.y, d = hyp(dx, dy) || 1, kick = 26 + Math.random() * 18;
     p.vx = (S.vx || 0) + dx / d * kick + (Math.random() - 0.5) * 10; p.vy = (S.vy || 0) + dy / d * kick + (Math.random() - 0.5) * 10; p.w = (Math.random() - 0.5) * 0.8; p.lv = 1;
     p.rel = wt + 1.4 + Math.random() * 0.8; wrecks.push(p); n++; } // (rel : il s'éloigne d'abord, l'étoile le rattrape ensuite)
   if (!n) return false;
+  cruDust(o, o.cells.filter(q => !kept.has(q)), S); // (les miettes partent en grains)
   o.dead = true; flashes.push({ x: S.x, y: S.y, r: S.r * 1.6, t0: performance.now(), rgb: '255,210,150', dur: 600 });
   return true;
 }
 // coupé en plusieurs parties (une étoile l'a traversé, ou l'a rongé en son milieu) : chaque partie devient un morceau indépendant
-function cruSplit(o) {
+// un croiseur dévoré : nombre de cases qu'il peut perdre d'un coup (une par grain émis) ; et les miettes qui partent en grains
+const cruDustCap = () => Math.max(24, Math.min(220, TIDE_MAX + 1600 - tideCount));
+function cruDust(c, cells, S) {
+  if (!S || !cells.length) return; const sg = starSpin(visP(S.i), S.i) < 0 ? -1 : 1, [cvx, cvy] = cruV(c), sz = Math.max(0.5, c.len / c.gw * 0.4);
+  for (const q of cells) {
+    const [x, y] = cruWorld(c, ((q[0] + 0.5) / c.gw - 0.5) * c.len, ((q[1] + 0.5) / c.gh - 0.5) * c.wd), dx = S.x - x, dy = S.y - y, dl = hyp(dx, dy) || 1, ta = Math.atan2(dy, dx) - sg * Math.PI / 2, kt = 14 + Math.random() * 22;
+    tideCount++; particles.push({ x, y, vx: cvx + Math.cos(ta) * kt + dx / dl * 5, vy: cvy + Math.sin(ta) * kt + dy / dl * 5, life: Infinity, max: 1, sz, grav: true, slide: true, tide: S.i, tb: 0, c: q[2] || MOLT[2] });
+  }
+}
+function cruSplit(o, S) {
   const at = new Map(o.cells.map(q => [q[0] * 1000 + q[1], q])), seen = new Set(), comps = [];
   for (const k0 of at.keys()) { if (seen.has(k0)) continue; const l = [], q = [k0]; seen.add(k0); while (q.length) { const k = q.pop(); l.push(at.get(k)); for (const e of [1000, -1000, 1, -1]) if (at.has(k + e) && !seen.has(k + e)) { seen.add(k + e); q.push(k + e); } } if (l.length >= 12) comps.push(l); }
   if (!(comps.length > (o.nc || (o.nc = cruParts(o))))) return false;
   const F = cruSrc(o).F, [vx, vy] = cruV(o); o.dead = true;
+  if (S) { const kept = new Set(comps.flat()); cruDust(o, o.cells.filter(q => !kept.has(q)), S); } // (les miettes ne s'évanouissent pas)
   for (const l of comps) { const p = cruPiece(l.map(([i, j, cc]) => ({ i, j, col: cc })), F, o.id, 1); p.vx = vx - (o.w || 0) * (p.y - o.y); p.vy = vy + (o.w || 0) * (p.x - o.x); p.w = o.w || 0; p.lv = 1; wrecks.push(p); }
   return true;
 }
@@ -3222,19 +3234,20 @@ function cruErode(c, S, n, dt) {
   const sorted = c.cells.map(q => [proj(q), q]).sort((a, b) => b[0] - a[0]); if (!sorted.length) { c.dead = true; c.gone = true; return; }
   const inS = q => { const [x, y] = cruWorld(c, ((q[0] + 0.5) / c.gw - 0.5) * c.len, ((q[1] + 0.5) / c.gh - 0.5) * c.wd); return hyp(x - S.x, y - S.y) < S.r * 0.98; }; // (ce qui est déjà dans l'étoile y fond)
   let nIn = 0; for (const [, q] of sorted) { if (nIn >= sorted.length || !inS(q)) break; nIn++; }
-  const take = sorted.slice(0, Math.min(sorted.length, Math.max(n, nIn))); for (const e of sorted.slice(take.length)) if (inS(e[1])) take.push(e); // (étoile au milieu du croiseur : ce qui est dedans fond aussi)
+  let take = sorted.slice(0, Math.min(sorted.length, Math.max(n, nIn))); for (const e of sorted.slice(take.length)) if (inS(e[1])) take.push(e); // (étoile au milieu du croiseur : ce qui est dedans fond aussi)
+  take = take.slice(0, cruDustCap()); // (pas plus de cases que de grains : le reste attend le pas suivant, la coque fond peu à peu, jamais d'un bloc)
   const sg = starSpin(visP(S.i), S.i) < 0 ? -1 : 1, [cvx, cvy] = cruV(c), sz = Math.max(0.6, cs * scale * 0.5);
   let pushed = 0; const ux = -dx / dl, uy = -dy / dl;
   for (const [, q] of take) { // la tôle arrachée file dans le canal de l'étoile, dans le sens de sa rotation
-    if (tideCount >= TIDE_MAX + 800 || pushed > 80) break; tideCount++; pushed++;
+    tideCount++; pushed++;
     const [x, y] = cruWorld(c, ((q[0] + 0.5) / c.gw - 0.5) * c.len, ((q[1] + 0.5) / c.gh - 0.5) * c.wd), ta = Math.atan2(-uy, -ux) - sg * Math.PI / 2, kt = 14 + Math.random() * 22, kin = 3 + Math.random() * 7;
     particles.push({ x, y, vx: cvx + Math.cos(ta) * kt - ux * kin + (Math.random() - 0.5) * 6, vy: cvy + Math.sin(ta) * kt - uy * kin + (Math.random() - 0.5) * 6, life: Infinity, max: 1, sz: Math.max(0.5, sz / scale * 0.8), grav: true, slide: true, tide: S.i, tb: 0, c: Math.random() < 0.5 ? q[2] : MOLT[1 + Math.floor(Math.random() * 3)] });
   }
   const gone = new Set(take.map(t => t[1])), front = sorted.length > take.length ? sorted[take.length][0] : 0, band = Math.max(cs, csy) * 5;
   // la face tournée vers l'étoile chauffe : rouge, orange, jaune, blanc au plus près
   c.cells = c.cells.filter(q => !gone.has(q)).map(q => { const pr = proj(q); if (pr < front - band) return q; const f = (front - pr) / band; return [q[0], q[1], MOLT[Math.min(4, Math.max(1, Math.floor(1 + f * 4)))]]; });
-  if (c.cells.length < 8) { c.dead = true; c.gone = true; return; }
-  if (cruSplit(c)) return; // rongé en son milieu : ses parties se détachent
+  if (c.cells.length < 8) { cruDust(c, c.cells, S); c.dead = true; c.gone = true; return; }
+  if (cruSplit(c, S)) return; // rongé en son milieu : ses parties se détachent
   c.cv = null; cruRender(c);
 }
 function cruSuck(c, S) {
