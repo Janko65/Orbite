@@ -266,7 +266,7 @@ function fixLevel(Lv, opening) {
   fixStart(Lv);
   if (Lv.belts) { Lv.belts = Lv.belts.filter(b => P[b.p]); for (const b of Lv.belts) b.r = Math.max(b.r, Math.round(P[b.p].r + 30)); if (!Lv.belts.length) delete Lv.belts; }
   if (Lv.cru && !Lv.cru.length) delete Lv.cru;
-  if (Lv.ev) { Lv.ev = Lv.ev.filter(e => P[e.i] && (e.k === 'eveil' ? P[e.i].star : !P[e.i].star && P[e.to])); if (!Lv.ev.length) delete Lv.ev; }
+  if (Lv.ev) { Lv.ev = Lv.ev.filter(e => P[e.i] && (e.k === 'trou' ? P[e.i].star && P[e.j] && P[e.j].star && e.i !== e.j : e.k === 'eveil' ? P[e.i].star : !P[e.i].star && P[e.to])); if (!Lv.ev.length) delete Lv.ev; }
   if (Lv.sky2 && !(Array.isArray(Lv.sky2) && SKY[Lv.sky2[1]])) delete Lv.sky2;
   for (const s of Lv.steps) if (s.type === 'cru' && s.c === undefined && Lv.cru) s.n = Math.max(1, Math.min(Lv.cru.length, s.n || 1));
   for (const c of Lv.cru || []) for (const k of ['ts', 'te']) if (c[k] && !(c[k] >= 1 && c[k] < Lv.steps.length)) delete c[k];
@@ -878,7 +878,7 @@ function removeBody(i) {
   Lv.planets = Lv.planets.filter((p, k) => !gone.has(k));
   Lv.planets.forEach(p => { if (p.orbit) p.orbit.p = map[p.orbit.p]; });
   if (Lv.belts) { Lv.belts = Lv.belts.filter(b => map[b.p] !== undefined).map(b => ({ ...b, p: map[b.p] })); if (!Lv.belts.length) delete Lv.belts; }
-  if (Lv.ev) { Lv.ev = Lv.ev.filter(e => map[e.i] !== undefined && (e.k !== 'libre' || map[e.to] !== undefined)).map(e => ({ ...e, i: map[e.i], ...(e.k === 'libre' ? { to: map[e.to] } : {}) })); if (!Lv.ev.length) delete Lv.ev; }
+  if (Lv.ev) { Lv.ev = Lv.ev.filter(e => map[e.i] !== undefined && (e.k !== 'libre' || map[e.to] !== undefined) && (e.k !== 'trou' || map[e.j] !== undefined)).map(e => ({ ...e, i: map[e.i], ...(e.k === 'libre' ? { to: map[e.to] } : {}), ...(e.k === 'trou' ? { j: map[e.j] } : {}) })); if (!Lv.ev.length) delete Lv.ev; }
   const keep = Lv.steps.map(s => s.p === undefined || map[s.p] !== undefined), rank = []; let r = 0; keep.forEach((k, j) => { rank[j + 1] = k ? ++r : 0; });
   if (keep.some(k => !k)) stepsRemap(Lv, j => rank[j] || 0); // (messages radio, croiseurs, ciel et événements liés à un objectif supprimé)
   const n0 = Lv.steps.length; Lv.steps = Lv.steps.filter(s => s.p === undefined || map[s.p] !== undefined).map(s => s.p === undefined ? s : { ...s, p: map[s.p] });
@@ -1090,9 +1090,13 @@ function panelEvents(Lv) {
   const when = e => el('select', { style: 'flex:1', onchange: ev => { e.s = +ev.target.value; changed(false); } }, Array.from({ length: nS + 1 }, (_, q) => el('option', { value: q, selected: q === e.s }, q ? `Objectif ${q} réussi` : 'Au décollage')));
   const opts = (cur, list) => list.map(i => el('option', { value: i, selected: i === cur }, bodyLabel(Lv, i)));
   const card = (e, k) => el('div', { class: 'sub', style: 'margin-bottom:6px' },
-    el('div', { class: 'row' }, el('b', { style: 'flex:none' }, e.k === 'eveil' ? '☀️ Éveil' : '☄️ Décrochage'), when(e), el('button', { class: 'dan', onclick: () => { E.splice(k, 1); if (!E.length) delete Lv.ev; changed(false); renderPanel(); } }, '×')),
+    el('div', { class: 'row' }, el('b', { style: 'flex:none' }, e.k === 'trou' ? '🕳️ Trou noir' : e.k === 'eveil' ? '☀️ Éveil' : '☄️ Décrochage'), when(e), el('button', { class: 'dan', onclick: () => { E.splice(k, 1); if (!E.length) delete Lv.ev; changed(false); renderPanel(); } }, '×')),
     slider('Délai', 0, 30, 0.5, e.d || 0, v => v ? `${v} s après` : 'aussitôt', v => { e.d = v; changed(false); }),
-    e.k === 'eveil' ? el('div', {},
+    e.k === 'trou' ? el('div', {},
+      el('div', { class: 'row' }, el('label', {}, 'Étoile 1'), el('select', { onchange: ev => { e.i = +ev.target.value; changed(false); } }, opts(e.i, stars.filter(i => i !== e.j)))),
+      el('div', { class: 'row' }, el('label', {}, 'Étoile 2'), el('select', { onchange: ev => { e.j = +ev.target.value; changed(false); } }, opts(e.j, stars.filter(i => i !== e.i)))),
+      el('div', { class: 'hint' }, 'Jusque-là, elles restent sagement côte à côte. Ensuite, si elles se touchent (ou leurs zones d’aspiration), elles dansent, fusionnent et s’effondrent en trou noir.'))
+    : e.k === 'eveil' ? el('div', {},
       el('div', { class: 'row' }, el('label', {}, 'Étoile'), el('select', { onchange: ev => { e.i = +ev.target.value; changed(false); } }, opts(e.i, stars))),
       slider('Grossit', 1.05, 4, 0.05, e.g || 1.6, v => `× ${v.toFixed(2)}`, v => { e.g = +v.toFixed(2); changed(false); }),
       slider('Vitesse', 0.01, 1, 0.01, e.gv || 0.1, v => `${v.toFixed(2)} / s`, v => { e.gv = +v.toFixed(2); changed(false); }))
@@ -1101,11 +1105,18 @@ function panelEvents(Lv) {
       el('div', { class: 'row' }, el('label', {}, 'Fonce vers'), el('select', { onchange: ev => { e.to = +ev.target.value; changed(false); } }, opts(e.to, Lv.planets.map((p, i) => i).filter(i => i !== e.i)))),
       slider('Élan', 0, 120, 1, e.v ?? 20, v => `${v} m/s`, v => { e.v = v; changed(false); })));
   const add = k => { if (E.length >= EV_MAX) { edToast(`${EV_MAX} événements au plus`); return; }
+    if (k === 'trou') { // deux nouvelles étoiles qui se touchent, au centre de la vue
+      if (Lv.planets.length + 2 > ED_MAX.planets) { edToast(`${ED_MAX.planets} astres au plus`); return; }
+      const [cx, cy] = freeSpot(Lv, (W / 2 - ox) / scale, ((ED.top + ED.mapBottom) / 2 - oy) / scale, 120), n = Lv.planets.length;
+      Lv.planets.push({ type: 'soleil', star: true, x: Math.round(cx - 47), y: Math.round(cy), r: 58, g: 5, temp: 0.9, lum: 1.3, dz: 2.2, az: 1.4, ez: 3.2 },
+        { type: 'soleil', star: true, x: Math.round(cx + 47), y: Math.round(cy), r: 50, g: 5, temp: 0.15, lum: 1.1, dz: 2.2, az: 1.4, ez: 3.2 });
+      (Lv.ev = E).push({ s: Math.min(1, nS), d: 0, k, i: n, j: n + 1 }); changed(true); renderPanel(); edToast('Deux étoiles ajoutées : elles deviendront un trou noir', 1600); return; }
     const i = k === 'eveil' ? stars[0] : solids.find(j => j !== Lv.start.p) ?? solids[0], to = Lv.planets.findIndex((p, j) => j !== i && p.star) >= 0 ? Lv.planets.findIndex((p, j) => j !== i && p.star) : Lv.planets.findIndex((p, j) => j !== i);
     (Lv.ev = E).push(k === 'eveil' ? { s: Math.min(1, nS), d: 0, k, i, g: 1.6, gv: 0.12 } : { s: Math.min(1, nS), d: 0, k, i, to, v: 25 }); changed(false); renderPanel(); };
   return sec('ev', 'Événements', E.length ? `${E.length}` : 'aucun', ...E.map(card),
     el('div', { class: 'row' }, el('button', { style: 'flex:1', disabled: solids.length < 2, onclick: () => add('libre') }, '＋ ☄️ Décrochage'), el('button', { style: 'flex:1', disabled: !stars.length, onclick: () => add('eveil') }, '＋ ☀️ Éveil')),
-    el('div', { class: 'hint' }, 'Décrochage : l’astre quitte son orbite et fonce vers un autre (collisions comprises). Éveil : l’étoile grossit d’un coup.'));
+    el('div', { class: 'row' }, el('button', { style: 'flex:1', onclick: () => add('trou') }, '＋ 🕳️ Trou noir (deux étoiles qui s’effondrent)')),
+    el('div', { class: 'hint' }, 'Décrochage : l’astre quitte son orbite et fonce vers un autre (collisions comprises). Éveil : l’étoile grossit d’un coup. Trou noir : deux étoiles collées attendent l’objectif choisi pour fusionner.'));
 }
 function setMan(k, v, lo, hi) {
   const Lv = EL(), x = +String(v).replace(',', '.'); if (!(x >= lo && x <= hi)) return;
@@ -1581,8 +1592,8 @@ function sanitizeLevel(o) {
   if (Array.isArray(o.sky2) && SKY[o.sky2[1]]) lv.sky2 = [Math.round(num(o.sky2[0], 0, 10)), o.sky2[1], num(o.sky2[2] ?? 0, 0, 30)];
   if (o.bk !== undefined && +o.bk !== 1) lv.bk = num(o.bk, 0.2, 6);
   if (o.classic === true) lv.classic = true;
-  if (Array.isArray(o.ev) && o.ev.length) { lv.ev = o.ev.slice(0, EV_MAX).map(e => { const q = { s: Math.round(num(e.s, 0, 10)), d: num(e.d || 0, 0, 120), k: e.k === 'eveil' ? 'eveil' : 'libre', i: int(e.i, n) };
-    if (q.k === 'libre') { if (planets[q.i].star) throw 0; q.to = int(e.to, n); q.v = num(e.v, 0, 200); } else { if (!planets[q.i].star) throw 0; q.g = num(e.g, 1, 4); q.gv = num(e.gv, 0.01, 1); } return q; }); }
+  if (Array.isArray(o.ev) && o.ev.length) { lv.ev = o.ev.slice(0, EV_MAX).map(e => { const q = { s: Math.round(num(e.s, 0, 10)), d: num(e.d || 0, 0, 120), k: ['eveil', 'trou'].includes(e.k) ? e.k : 'libre', i: int(e.i, n) };
+    if (q.k === 'trou') { q.j = int(e.j, n); if (!planets[q.i].star || !planets[q.j].star || q.i === q.j) throw 0; } else if (q.k === 'libre') { if (planets[q.i].star) throw 0; q.to = int(e.to, n); q.v = num(e.v, 0, 200); } else { if (!planets[q.i].star) throw 0; q.g = num(e.g, 1, 4); q.gv = num(e.gv, 0.01, 1); } return q; }); }
   return lv;
 }
 

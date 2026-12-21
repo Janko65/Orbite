@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 495; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 497; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -329,6 +329,8 @@ const lookOf = i => typeof LOOKS !== 'undefined' && LEVELS[i] && LV[i] && LV[i].
 const lvTitle = i => (lookOf(i) || {}).title || LV[i].name || ''; // titre affiché (retouché si un astre du titre a changé de nom)
 function lookName(p) { if (!curLook || !curLook.p || !L || !L.planets) return null; const i = L.planets.indexOf(p), lk = i >= 0 && curLook.p[i]; return lk && lk.name || null; }
 let levEv = {}; // effondrements déjà déclenchés (voir levelEvents)
+// deux étoiles réservées à un trou noir (événement « trou ») : elles attendent leur objectif avant de se mettre à danser
+const bhHeld = (i, j) => !infMode && !!L && Array.isArray(L.ev) && L.ev.some((e, k) => e.k === 'trou' && levEv[k] !== true && ((e.i === i && e.j === j) || (e.i === j && e.j === i)));
 let dawn = null; // ciel qui change en cours de niveau (LOOKS[i].sky2 = [objectif, ciel, étoile qui se rallume]) : { i, t0, old : l'ancien fond, key }
 const dawnK = () => { const u = Math.max(0, Math.min(1, (performance.now() - dawn.t0) / 4500)); return u * u * (3 - 2 * u); };
 const visP = i => { const p = L.planets[i], lk = curLook && curLook.p && curLook.p[i]; if (!lk || !p) return p; return visCache[i] || (visCache[i] = { ...p, ...lk }); };
@@ -3616,6 +3618,7 @@ function stepDyn(dt) {
   const D = L._dyn; if (!D) return;
   // (plus de décrochage « par contagion » : un astre ne quitte son orbite que s'il est percuté, jamais parce que la gravité autour de lui a changé)
   if (D.heavy || D.bhAt) starEvents(dt);
+  if (L.ev) valseStep(dt);
   if (D.bin || D.merge) binaryStep(dt);
   if (D.bhg) for (const k in D.bhg) bhGrow(+k, dt);
   if (L.belts) beltWatch(snapshot(L, wt));
@@ -3882,6 +3885,7 @@ function collideBodies(t, dt) {
     if (a.star && b.star) { // deux étoiles qui se touchent : la plus légère est déchirée (un trou noir ne l'est jamais)
       if (D.bin && (D.bin.a === i || D.bin.b === i || D.bin.a === j || D.bin.b === j)) continue; // déjà en train de danser
       if (D.merge && (D.merge.s === i || D.merge.s === j)) continue;
+      if (bhHeld(i, j)) continue; // (elles attendent leur objectif)
       if (d < a.r + b.r && !a.bh && !b.bh && !D.bin) startBinary(a, b); // deux étoiles : elles se mettent à tourner l'une autour de l'autre
       else if (d < a.r + b.r && !(a.bh && b.bh)) { const [S, P] = a.bh || (!b.bh && a.m >= b.m) ? [a, b] : [b, a]; startEat(P.i, S, hyp(P.vx - S.vx, P.vy - S.vy) > 1.7 * Math.sqrt(S.m / d) + 30); }
       continue;
@@ -4465,6 +4469,26 @@ function startBinary(a, b) {
   const now = performance.now();
   flashes.push({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, r: (a.r + b.r) * 1.2, t0: now, rgb: '255,240,210', dur: 700 });
 }
+// deux étoiles réservées à un trou noir (événement « trou ») : en attendant leur objectif, elles tournent doucement
+// l'une autour de l'autre, sans se rapprocher ; ensuite la vraie danse prend le relais, à la même vitesse de départ
+const VALSE_W = 0.3; // rad/s : un tour en une vingtaine de secondes
+function valseStep(dt) {
+  const D = L._dyn, V = D.valse = D.valse || {};
+  L.ev.forEach((e, k) => {
+    if (e.k !== 'trou') return;
+    if (levEv[k] === true || D.bin || D.merge || D.gone[e.i] || D.gone[e.j] || (D.bh && (D.bh[e.i] || D.bh[e.j]))) { delete V[k]; return; }
+    let q = V[k];
+    if (!q) { const Bt = snapshot(L, wt), A = Bt[e.i], B2 = Bt[e.j]; if (!A || !B2) return;
+      const ma = A.m || 1, mb = B2.m || 1, M = ma + mb; freeBody(e.i); freeBody(e.j);
+      q = V[k] = { ma, mb, cx: (A.x * ma + B2.x * mb) / M, cy: (A.y * ma + B2.y * mb) / M, ang: Math.atan2(B2.y - A.y, B2.x - A.x), sep: hyp(B2.x - A.x, B2.y - A.y), dir: starSpin(visP(e.i), e.i) < 0 ? -1 : 1 }; }
+    q.ang += q.dir * VALSE_W * dt; const ux = Math.cos(q.ang), uy = Math.sin(q.ang), M = q.ma + q.mb;
+    for (const [i, o, f] of [[e.i, -1, q.mb / M], [e.j, 1, q.ma / M]]) {
+      const st = D.st[i]; if (!st) continue;
+      const nx = q.cx + ux * q.sep * f * o, ny = q.cy + uy * q.sep * f * o, x0 = st.x + st.vx * (wt - st.t), y0 = st.y + st.vy * (wt - st.t);
+      st.x = x0; st.y = y0; st.t = wt; st.vx = (nx - x0) / dt; st.vy = (ny - y0) / dt;
+    }
+  });
+}
 function binaryStep(dt) {
   const D = L._dyn, Bt = snapshot(L, wt);
   const m = D.merge;
@@ -4546,7 +4570,7 @@ function tidalStrip(dt, Bt) {
       const d = hyp(S.x - o.x, S.y - o.y), azo = zoneOf(L, o.i, 'az') * o.r;
       const busy = (D.bin && [D.bin.a, D.bin.b].some(k => k === S.i || k === o.i)) || (D.merge && (D.merge.s === S.i || D.merge.s === o.i));
       if (S.bh) continue; // un trou noir traite une étoile comme n'importe quel astre (plus bas)
-      if (busy) continue;
+      if (busy || bhHeld(S.i, o.i)) continue;
       if (!D.bin && !D.merge && ((az && azo && d < az + azo) || (az && d - o.r < az) || (azo && d - S.r < azo))) { startBinary(S, o); continue; } // leurs zones d'aspiration se touchent : la danse commence
       if (dz && d - o.r < dz && S.m >= o.m) { // dans la zone de décomposition d'une étoile plus lourde : elle s'effiloche vers elle, sans perdre ni masse ni gravité
         const u = Math.min(1, (dz - (d - o.r)) / Math.max(1, dz - S.r));
