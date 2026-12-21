@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 492; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 493; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -153,7 +153,7 @@ function infShowOn() { // la vue ne bouge pas ; on garde l'écran et 10 % autour
 const INF_END_M = 0.1, INF_END_Z = 1 / (1 + 2 * INF_END_M); let infEndBox = null; // zone gardée après la mort (en pixels de la vue normale) ; INF_END_Z : dézoom qui la montre en entier
 const cruLv = () => !infMode && !!L && !!L.cru && L.cru.length > 0 && screen === 'game' && typeof infCruTick === 'function'; // niveau de l'éditeur avec des croiseurs
 let infMode = false; // partie « Vers l'infini » (infini.js) : un niveau sans fin, généré au hasard à mesure qu'on monte
-const customPlay = () => !!(testMode || playCtx || lvl >= 40 || infMode) && !homeBg; // niveau de l'éditeur, niveau perso ou niveau 41 et suivants (pas les niveaux 1 à 40)
+const customPlay = () => !!(testMode || playCtx || lvl >= 40 || infMode) && !homeBg && !(!infMode && L && L.classic === true); // classic : niveau de l'éditeur aux règles des niveaux 1 à 40 // niveau de l'éditeur, niveau perso ou niveau 41 et suivants (pas les niveaux 1 à 40)
 const levelTitle = () => infMode ? infTitle() : playCtx || testMode ? (L.name || 'Niveau perso') : `Niveau ${lvl + 1}/${LV.length}`;
 let shipKind = 'fusee', updState = ''; // vaisseau choisi ; état de la vérification des mises à jour
 let shipRandom = false, shipReroll = false; // « Aléatoire » : un autre vaisseau, tiré au hasard, après chaque destruction (niveaux, infini, éditeur)
@@ -2065,9 +2065,14 @@ function shipPath(c, x, y, ang, r) {
 // ===== Campagne (niveaux 61 à 100) : une histoire par niveau =====
 // LOOKS[i].story = { i : texte d'ouverture, r : [[objectif, qui, message, délai (s)]…], e : [qui, message] à la victoire }. Purement
 // affiché : rien n'entre dans l'empreinte des niveaux. La carte d'ouverture ne s'affiche qu'à l'entrée dans le niveau, pas à chaque essai
-const VOICES = { ORION: '#9ad8ff', YSRA: '#ffe2a0', VORN: '#ff7a68', KAEL: '#8ef0b8', 'L’IMPÉRATRICE': '#d8a0ff', 'SIGNAL INCONNU': '#b8c0cc', ARCHIVE: '#e8c890', 'LES CONSTRUCTEURS': '#c8f0ff', TOUS: '#ffffff' };
+const VOICES = { ORION: '#9ad8ff', YSRA: '#ffe2a0', VORN: '#ff7a68', KAEL: '#8ef0b8', 'L’IMPÉRATRICE': '#d8a0ff', 'SIGNAL INCONNU': '#b8c0cc', ARCHIVE: '#e8c890', 'LES CONSTRUCTEURS': '#c8f0ff', 'KÉTHARI': '#b8ff8a', TOUS: '#ffffff' };
 let storyCard = 0, radio = null, radioQ = [], radioStep = -1; // storyCard : instant d'affichage de la carte (0 : aucune)
 const storyOf = () => !infMode && !homeBg && !testMode && !playCtx && curLook && curLook.story || null;
+const persoPlay = () => !infMode && !homeBg && !!(testMode || playCtx) && !!L; // niveau de l'éditeur ou niveau perso
+// carte d'ouverture : celle de l'histoire (niveaux 61 à 100), ou le texte d'ouverture d'un niveau de l'éditeur
+const introOf = () => { const S = storyOf(); if (S && S.i) return { i: S.i, sector: curLook.sector || '', title: curLook.title || L.name, num: lvl + 1 };
+  return persoPlay() && typeof L.intro === 'string' && L.intro.trim() ? { i: L.intro.trim(), sector: L.sector || '', title: L.name || 'Niveau perso' } : null; };
+const sky2Of = () => curLook ? curLook.sky2 || null : persoPlay() && Array.isArray(L.sky2) ? L.sky2 : null; // changement de ciel en cours de niveau
 const radioOf = () => { // niveau de l'éditeur ou niveau perso : ses messages radio (pendant un objectif, ou une fois réussi ; après le dernier : à la victoire)
   if (infMode || homeBg || !(testMode || playCtx) || !L || !Array.isArray(L.radio) || !L.radio.length) return null;
   const n = L.steps.length, r = [], ew = [];
@@ -2079,9 +2084,9 @@ function wrapText(txt, w) { // coupe un texte en lignes (police courante)
 }
 function storyClose() { storyCard = 0; sweepT = performance.now(); nameT = -1e9; }
 function storyTick() { // messages radio : au début de chaque objectif (le premier, au décollage), puis à la victoire
+  const now = performance.now(), s2 = screen === 'game' && sky2Of();
+  if (s2 && !dawn && departed && mission.step >= s2[0] && SKY[s2[1]]) { dawn = { i: s2[2], t0: now, old: skyCv, key: s2[1] }; buildSky(); } // l'aube (ou un autre ciel)
   const S = storyOf() || radioOf(); if (!S || screen !== 'game') { radio = null; radioQ = []; return; }
-  const now = performance.now(), s2 = curLook && curLook.sky2;
-  if (s2 && !dawn && departed && mission.step >= s2[0]) { dawn = { i: s2[2], t0: now, old: skyCv, key: s2[1] }; buildSky(); } // l'aube
   if (departed && state !== 'lost' && radioStep < mission.step) {
     radioStep = mission.step; radioQ = []; const won = state === 'won' || mission.done;
     for (const [k, who, txt, dl, col] of S.r || []) if (k === radioStep && !won) radioQ.push({ who, txt, col, at: now + (dl || 0) * 1000 });
@@ -2106,12 +2111,12 @@ function drawRadio() {
   ctx.restore();
 }
 function drawStoryCard() {
-  const S = storyOf(); if (!storyCard || !S) return;
+  const S = introOf(); if (!storyCard || !S) return;
   const t = (performance.now() - storyCard) / 1000, f = (a, d = 0.5) => Math.max(0, Math.min(1, (t - a) / d)), bw = Math.min(W - 56, 420); ctx.save();
   ctx.globalAlpha = f(0, 0.35); ctx.fillStyle = 'rgba(2,4,8,0.8)'; ctx.fillRect(0, 0, W, H);
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.font = `400 16px ${FONT}`; const ls = wrapText(S.i, bw), y0 = Math.max(safeTop + 120, H * 0.44 - ls.length * 12 - 20);
-  ctx.fillStyle = '#fff'; ctx.globalAlpha = 0.6 * f(0.15); ctx.font = `600 12px ${FONT}`; ctx.fillText(`${(curLook.sector || '').toUpperCase()}  ·  ${lvl + 1}`, W / 2, y0 - 62, W - 40);
-  ctx.globalAlpha = f(0.3); ctx.font = `700 28px ${FONT}`; ctx.fillText(curLook.title || L.name, W / 2, y0 - 32, W - 40);
+  ctx.fillStyle = '#fff'; ctx.globalAlpha = 0.6 * f(0.15); ctx.font = `600 12px ${FONT}`; ctx.fillText(S.num ? `${S.sector.toUpperCase()}  ·  ${S.num}` : S.sector.toUpperCase(), W / 2, y0 - 62, W - 40);
+  ctx.globalAlpha = f(0.3); ctx.font = `700 28px ${FONT}`; ctx.fillText(S.title, W / 2, y0 - 32, W - 40);
   ctx.globalAlpha = 0.5 * f(0.5); const lw = 70 * f(0.4, 0.7); ctx.fillRect(W / 2 - lw / 2, y0 - 6, lw, 1);
   ctx.font = `400 16px ${FONT}`; ls.forEach((l, k) => { ctx.globalAlpha = 0.92 * f(0.6 + k * 0.28, 0.6); ctx.fillText(l, W / 2, y0 + 24 + k * 25); });
   ctx.globalAlpha = f(1.2) * (0.45 + 0.35 * Math.sin(t * 3)); ctx.font = `600 14px ${FONT}`; ctx.fillText('Toucher pour commencer', W / 2, H - Math.max(safeBot, 12) - 70); ctx.restore();
@@ -2137,7 +2142,7 @@ function loadLevel(i, obj) {
   if (hudCv.width !== cv.width || hudCv.height !== cv.height) { hudCv.width = cv.width; hudCv.height = cv.height; hudCv.getContext('2d').clearRect(0, 0, 1, 1); } // calque du fondu de fin prêt d'avance
   { const key = (obj ? 'p' : 'o') + i + ':' + ((obj || LV[i] || {}).name || ''); if (key !== nameKey || screen !== 'game') { nameT = sweepT = performance.now(); introPending = !obj && i === 40 && !tuto41Seen(); storyCard = -1; } nameKey = key; }
   lvl = i; L = obj || LV[i]; stripFrags(L); computeCamBase(); if (worldH(L) <= WORLD_H) camY = camBase;
-  curLook = !obj && typeof LOOKS !== 'undefined' && LEVELS[i] && LV[i] && LV[i].name === LEVELS[i].name ? LOOKS[i] || null : null; visCache = []; dawn = null; radioStep = -1; radio = null; radioQ = []; storyCard = storyCard === -1 && storyOf() && storyOf().i ? performance.now() : 0; radio = null; radioQ = []; radioStep = -1;
+  curLook = !obj && typeof LOOKS !== 'undefined' && LEVELS[i] && LV[i] && LV[i].name === LEVELS[i].name ? LOOKS[i] || null : null; visCache = []; dawn = null; radioStep = -1; radio = null; radioQ = []; storyCard = storyCard === -1 && introOf() ? performance.now() : 0; radio = null; radioQ = []; radioStep = -1;
   Object.defineProperty(L, '_lb', { value: curLook && curLook.b || null, writable: true, configurable: true, enumerable: false }); // ceintures retouchées (lues par le moteur)
   Object.defineProperty(L, '_lz', { value: curLook && curLook.z || null, writable: true, configurable: true, enumerable: false }); // zones d'étoiles ajoutées (hors empreinte)
   newSky();
@@ -2622,7 +2627,7 @@ cv.addEventListener('pointerdown', e => {
     levSwipe = { id: e.pointerId, x: e.clientX, y: e.clientY, t: levelTiles().find(b => inBox(e, b)) }; // case ouverte au relâchement, sauf glissé
     return;
   }
-  if (storyCard && storyOf() && !inBox(e, menuBtn())) { storyClose(); return; } // carte d'histoire : on la referme, rien d'autre ne réagit
+  if (storyCard && introOf() && !inBox(e, menuBtn())) { storyClose(); return; } // carte d'histoire : on la referme, rien d'autre ne réagit
   if (state === 'play' && !departed && !infMode && inBox(e, scoutBtn())) { scouting = !scouting; touches.clear(); taps = []; plan = null; if (!scouting) { view = { z: 1, px: 0, py: 0 }; buildTextures(); } return; }
   if (scouting && state === 'play' && !departed && !inBox(e, menuBtn()) && !inBox(e, restartBtn())) { // repérage : la carte suit le doigt, deux doigts zooment ; rien d'autre ne réagit
     gamePtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -2768,7 +2773,7 @@ addEventListener('keydown', e => {
   if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || document.querySelector('.modal')) return;
   const k = e.key.toLowerCase();
   if (screen !== 'game') return;
-  if (storyCard && storyOf() && k !== 'escape') { e.preventDefault(); storyClose(); return; }
+  if (storyCard && introOf() && k !== 'escape') { e.preventDefault(); storyClose(); return; }
   if (KEY_DIR[k]) {
     e.preventDefault();
     if (state !== 'play') return;
@@ -5572,7 +5577,7 @@ function drawLevels() {
 }
 
 // caméra des « grands voyages » : la vue (2000 m) suit le vaisseau ; à l'arrivée, balayage de la carte du haut vers le bas
-const SWEEP = 3.2;
+const SWEEP = 3.2, sweepDur = () => SWEEP * Math.max(1, Math.sqrt((worldH(L) - WORLD_H) / WORLD_H)); // balayage plus long sur une très grande carte
 let sweepT = -1e9, camLast = 0;
 // astre de départ caché par les commandes : la vue remonte juste assez pour qu'il passe au-dessus (camBase, en m), zoom inchangé ;
 // la caméra redescend vers le haut de la carte à mesure que le vaisseau s'élève
@@ -5589,7 +5594,7 @@ function updateCam() {
   if (infMode) camY = infCamY !== null && infEnd ? infCamY : camTarget(); // « Vers l'infini » : caméra calée sur le vaisseau (sans retard qui le ferait glisser et trembler)
   else if (worldH(L) <= WORLD_H) camY += (camTarget() - camY) * Math.min(1, dt * 4);
   else {
-    const a = (now - sweepT) / 1000 / SWEEP;
+    const a = (now - sweepT) / 1000 / sweepDur();
     if (a < 1) { const e = a < 0.15 ? 0 : (a - 0.15) / 0.85, k = e * e * (3 - 2 * e); camY = camTarget() * k; } // un temps en haut, puis descente douce
     else camY += (camTarget() - camY) * Math.min(1, dt * 4);
   }
@@ -5940,7 +5945,7 @@ function draw() {
   if (infMode) infDrawDust();
   if (infMode && infDefi && !homeTrHide()) infGhostDraw(Math.max(1, 1.15 / scale)); // le fantôme continue sa route, même après notre mort
   if (infMode || cruLv()) infCruDraw(); if (typeof infCrackDraw === "function") infCrackDraw();
-  if (cruLv() && state === 'play') { // avant le départ (et en repérage) : sur chaque croiseur, son numéro d'objectif et son nom
+  if (cruLv() && state === 'play' && !storyCard) { // avant le départ (et en repérage) : sur chaque croiseur, son numéro d'objectif et son nom
     const ba = badgeAlpha();
     if (ba > 0) for (const c of infCru) { if (c.dead || !c.in) continue; const q = L.cru[c.k] || {};
       const nums = L.steps.map((st, k) => k >= mission.step && ((st.type === 'cru' && (st.c === undefined || st.c === c.k)) || (st.type === 'graze' && st.c === c.k)) ? String(k + 1) : null).filter(Boolean);
@@ -6111,12 +6116,12 @@ function draw() {
   if (state === 'play') drawRadio();
   // nom du niveau, en fondu rapide à l'entrée
   if (!storyCard) {
-    const hold = worldH(L) > WORLD_H && !infMode ? SWEEP : 1.4; // plus long pendant le balayage d'un grand voyage
+    const hold = worldH(L) > WORLD_H && !infMode ? sweepDur() : 1.4; // plus long pendant le balayage d'un grand voyage
     const a = (performance.now() - nameT) / 1000, al = a < 0.25 ? a / 0.25 : a < hold ? 1 : a < hold + 0.35 ? (hold + 0.35 - a) / 0.35 : 0;
     if (al > 0 && L.name) {
       ctx.globalAlpha = al; ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       ctx.font = `700 26px ${FONT}`; ctx.fillText((curLook && curLook.title) || L.name, W / 2, H * 0.36, W - 40);
-      if (curLook && curLook.sector) { ctx.globalAlpha = al * 0.6; ctx.font = `600 12px ${FONT}`; ctx.fillText(curLook.sector.toUpperCase(), W / 2, H * 0.36 - 30, W - 40); } // le secteur traversé
+      const sec0 = curLook ? curLook.sector : persoPlay() && L.sector; if (sec0) { ctx.globalAlpha = al * 0.6; ctx.font = `600 12px ${FONT}`; ctx.fillText(String(sec0).toUpperCase(), W / 2, H * 0.36 - 30, W - 40); } // le secteur traversé
       ctx.globalAlpha = 1;
     }
   }
@@ -6346,7 +6351,7 @@ function loop(now) { // une erreur dans une image ne doit jamais figer le jeu : 
   requestAnimationFrame(loop);
 }
 function frame(now) {
-  const fdtR = Math.min(0.1, (now - last) / 1000); last = now;
+  const fdtR = Math.max(0, Math.min(0.1, (now - last) / 1000)); last = now; // (une horloge qui recule ne vole pas de temps au jeu)
   const fdt = fdtR * (infMode && infRewind && infRewind.ph === 'death' ? infRwSlow() : 1); // (4ᵉ dimension : après l'impact, le temps ralentit)
   acc += fdt; if (!(infMode && infRewind && infRewind.ph === 'back')) beltClk += fdt * (!infMode && L && L.bk || 1); // bk : ceintures plus vives (niveaux 61 à 80)
   renderAdapt(fdtR);

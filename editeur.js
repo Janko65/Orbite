@@ -241,6 +241,7 @@ function edBlur() { const a = document.activeElement; if (a && a.closest && a.cl
 // remet le niveau d'équerre après chaque modification : tout ce qui visait un astre ou un croiseur disparu (ou devenu étoile) part avec lui ;
 // renvoie le nombre d'objectifs retirés
 const ED_MAX = { planets: 30, steps: 10, belts: 10 };
+const MAP_H = [2000, 4000, 6000, 8000], INTRO_LEN = 400, EV_MAX = 10; // hauteurs de carte possibles ; texte d'ouverture ; événements
 const STAR_KEYS = ['temp', 'lum', 'dz', 'az', 'ez'], SOLID_KEYS = ['loose', 'core', 'coreR', 'crust', 'flow', 'roll', 'tint', 'shade', 'color', 'style'];
 function stepOk(Lv, s) {
   if (s.type === 'zone') return [s.x, s.y, s.r].every(Number.isFinite);
@@ -265,6 +266,8 @@ function fixLevel(Lv, opening) {
   fixStart(Lv);
   if (Lv.belts) { Lv.belts = Lv.belts.filter(b => P[b.p]); for (const b of Lv.belts) b.r = Math.max(b.r, Math.round(P[b.p].r + 30)); if (!Lv.belts.length) delete Lv.belts; }
   if (Lv.cru && !Lv.cru.length) delete Lv.cru;
+  if (Lv.ev) { Lv.ev = Lv.ev.filter(e => P[e.i] && (e.k === 'eveil' ? P[e.i].star : !P[e.i].star && P[e.to])); if (!Lv.ev.length) delete Lv.ev; }
+  if (Lv.sky2 && !(Array.isArray(Lv.sky2) && SKY[Lv.sky2[1]])) delete Lv.sky2;
   for (const s of Lv.steps) if (s.type === 'cru' && s.c === undefined && Lv.cru) s.n = Math.max(1, Math.min(Lv.cru.length, s.n || 1));
   for (const c of Lv.cru || []) for (const k of ['ts', 'te']) if (c[k] && !(c[k] >= 1 && c[k] < Lv.steps.length)) delete c[k];
   if (Lv.radio) for (const m of Lv.radio) m.n = Math.max(1, Math.min(Math.max(1, Lv.steps.length), m.n || 1)); // messages radio : objectif qui existe encore // arrivée / départ liés à un objectif qui n'existe plus
@@ -574,12 +577,13 @@ function panelBody(body) {
   }
   if (!p.star) look.push(slider('Axe', -90, 90, 1, p.axis || 0, v => `${v}°`, v => { p.axis = v; if (!v) delete p.axis; changed(false); }));
   body.append(sec('look', 'Apparence', p.star ? starName(p) : TYPE_LABEL[p.type], ...look));
+  if (!p.star) body.append(panelSkin(p)); // aspect des mondes de l'histoire : habillage et palette, atmosphère, marques
 
   // taille et gravité
   const gv = el('div', { class: 'hint' }, gText(p));
   body.append(sec('size', 'Taille et gravité', `${p.r} m · × ${(p.g || 1).toFixed(2)}`,
-    slider('Taille', 15, 300, 1, p.r, v => `${v} m`, v => { p.r = v; if (p.orbit) placeMoon(Lv, sel); placeTree(Lv, sel); changed(true); }),
-    slider('Gravité', 0.2, 3, 0.05, p.g || 1, v => `× ${v.toFixed(2)}`, v => { p.g = +v.toFixed(2); if (p.g === 1) delete p.g; gv.textContent = gText(p); changed(false); }),
+    slider('Taille', 8, 400, 1, p.r, v => `${v} m`, v => { p.r = v; if (p.orbit) placeMoon(Lv, sel); placeTree(Lv, sel); changed(true); }),
+    slider('Gravité', 0.2, p.star ? 15 : 5, 0.05, p.g || 1, v => `× ${v.toFixed(2)}`, v => { p.g = +v.toFixed(2); if (p.g === 1) delete p.g; gv.textContent = gText(p); changed(false); }),
     gv, el('div', { class: 'hint' }, 'Astuce : la poignée ↔ sur la carte change aussi la taille.')));
 
   // mouvement : orbite et rotations
@@ -629,6 +633,7 @@ function panelBody(body) {
       ...RING_COLORS.map(col => el('button', { title: col, style: `width:30px;height:30px;min-height:0;padding:0;border-radius:15px;flex:none;background:${col};border:${ringColor(p) === col ? '3px solid #fff' : '1px solid rgba(255,255,255,.25)'}`, onclick: () => { p.ring = col; changed(false); renderPanel(); } })),
       el('input', { type: 'color', value: ringColor(p), oninput: e => { p.ring = e.target.value; changed(false); } })));
     rg.push(slider('Inclinaison', -90, 90, 1, p.ringTilt ?? Math.round(ringForm({ ringForm: p.ringForm }).tilt * 180 / Math.PI), v => `${v}°`, v => { p.ringTilt = v; changed(false); }));
+    rg.push(slider('Aplatissement', 0.05, 1, 0.01, p.ringFlat ?? ringForm({ ringForm: p.ringForm }).flat, v => `${Math.round(v * 100)} %`, v => { p.ringFlat = +v.toFixed(2); changed(false); }));
   }
   body.append(sec('ring', 'Anneaux', hasRings(p) ? 'oui' : 'non', ...rg));
 
@@ -654,6 +659,29 @@ function panelBody(body) {
     el('button', { style: 'flex:1', onclick: () => dupBody(sel) }, '⧉ Dupliquer'),
     el('button', { class: 'dan', style: 'flex:1', onclick: () => removeBody(sel) }, 'Supprimer')));
 }
+const SKIN_TXT = { ...SKINS, glace: 'Banquise', ocean: 'Océan' }, MK_TXT = { balafre: 'Balafre', braises: 'Braises', calottes: 'Calottes polaires', cicatrice: 'Cicatrice', cratere: 'Cratères', cyclone: 'Cyclone', givre: 'Givre', lumieres: 'Lumières de villes', mer: 'Mers', nuages: 'Nuages', tache: 'Grande tache', taches: 'Taches' };
+function panelSkin(p) {
+  const kids = [];
+  kids.push(el('div', { class: 'row' }, el('label', {}, 'Habillage'),
+    el('select', { onchange: e => { const v = e.target.value; if (v) { p.skin = v; if (!Array.isArray(p.pal) || p.pal.length !== 4) p.pal = randPal(v); } else { delete p.skin; delete p.pal; } changed(true); renderPanel(); } },
+      [['', 'Selon le type'], ...SKIN_OK.map(k => [k, SKIN_TXT[k] || k])].map(([k, t]) => el('option', { value: k, selected: k === (p.skin || '') }, t))),
+    p.skin ? el('button', { style: 'flex:none', title: 'Autres couleurs', onclick: () => { p.pal = randPal(p.skin); changed(true); renderPanel(); } }, '🎲') : null));
+  if (p.skin) kids.push(el('div', { class: 'row' }, el('label', {}, 'Palette'), ...['fond', 'clair', 'sombre', 'accent'].map((t, k) =>
+    el('input', { type: 'color', title: t, value: p.pal[k], oninput: e => { p.pal[k] = e.target.value; changed(true); } }))));
+  kids.push(el('div', { class: 'row' }, el('label', {}, 'Atmosphère'),
+    el('input', { type: 'checkbox', checked: !!p.atmo, onchange: e => { if (e.target.checked) p.atmo = '#9ad8ff'; else delete p.atmo; changed(true); renderPanel(); } }),
+    p.atmo ? el('input', { type: 'color', value: p.atmo, oninput: e => { p.atmo = e.target.value; changed(true); } }) : el('span', { class: 'hint' }, 'aucune')));
+  const mk = p.mk || [];
+  mk.forEach((m, k) => kids.push(el('div', { class: 'row' },
+    el('select', { style: 'flex:1.4', onchange: e => { m[0] = e.target.value; changed(true); } }, MK_OK.map(t => el('option', { value: t, selected: t === m[0] }, MK_TXT[t] || t))),
+    el('input', { type: 'checkbox', title: 'couleur choisie', checked: !!m[1], onchange: e => { if (e.target.checked) m[1] = '#ffe0a0'; else m.length = 1; changed(true); renderPanel(); } }),
+    m[1] ? el('input', { type: 'color', value: m[1], oninput: e => { m[1] = e.target.value; changed(true); } }) : null,
+    m[1] ? el('select', { style: 'flex:.9', onchange: e => { const v = +e.target.value; if (v === 1) m.length = 2; else m[2] = v; changed(true); } }, [0.5, 0.7, 1, 1.5, 2, 3].map(v => el('option', { value: v, selected: v === (m[2] || 1) }, `× ${v}`))) : null,
+    el('button', { class: 'dan', onclick: () => { mk.splice(k, 1); if (!mk.length) delete p.mk; changed(true); renderPanel(); } }, '×'))));
+  kids.push(el('button', { disabled: mk.length >= 6, onclick: () => { (p.mk = mk).push(['cratere']); changed(true); renderPanel(); } }, '＋ Marque (cratères, nuages, lumières…)'));
+  kids.push(el('div', { class: 'hint' }, 'Les mondes de l’histoire : un habillage (dunes, cité-monde, cristal…) peint avec 4 couleurs, une atmosphère et jusqu’à 6 marques.'));
+  return sec('skin', 'Aspect détaillé', p.skin ? (SKIN_TXT[p.skin] || p.skin) : 'selon le type', ...kids);
+}
 const gText = p => `Gravité de surface : ${surfaceGravity(p).toFixed(0)} m/s²${p.star ? ' · une étoile brûle au contact' : ''}`;
 
 function panelBelt(body, k) {
@@ -665,9 +693,13 @@ function panelBelt(body, k) {
     el('select', { onchange: e => { b.p = +e.target.value; b.r = Math.max(b.r, Lv.planets[b.p].r + 30); changed(false); renderPanel(); } }, bodyOptions(Lv, b.p))));
   body.append(slider('Rayon', Math.round(host.r + 30), 1600, 1, Math.round(b.r), v => `${v} m`, v => { b.r = v; changed(false); }));
   body.append(slider('Épaisseur', 6, 300, 1, Math.round(b.w), v => `${v} m`, v => { b.w = v; changed(false); }));
-  body.append(slider('Ovale', 0.3, 1, 0.01, b.e ?? 1, v => v >= 1 ? 'rond' : `${Math.round(v * 100)} %`, v => { if (v >= 1) delete b.e; else b.e = +v.toFixed(2); changed(false); }));
+  body.append(slider('Ovale', 0.15, 1, 0.01, b.e ?? 1, v => v >= 1 ? 'rond' : `${Math.round(v * 100)} %`, v => { if (v >= 1) delete b.e; else b.e = +v.toFixed(2); changed(false); }));
   body.append(slider('Inclinaison', -90, 90, 1, b.tilt ?? 0, v => `${v}°`, v => { if (v) b.tilt = v; else delete b.tilt; changed(false); }));
   body.append(slider('Couleurs', 0, 1, 0.05, b.vc ?? 0, v => v ? `${Math.round(v * 100)} %` : 'unies', v => { if (v) b.vc = +v.toFixed(2); else delete b.vc; changed(false); }));
+  body.append(el('div', { class: 'row' }, el('label', {}, 'Teinte'),
+    el('input', { type: 'checkbox', checked: !!b.bc, onchange: e => { if (e.target.checked) b.bc = '#b4e7d4'; else delete b.bc; changed(false); renderPanel(); } }),
+    b.bc ? el('input', { type: 'color', value: b.bc, oninput: e => { b.bc = e.target.value; changed(false); } }) : el('span', { class: 'hint' }, 'roche grise')));
+  body.append(slider('Densité', 0.3, 2.5, 0.05, b.dn ?? 1, v => `× ${v.toFixed(2)}`, v => { if (Math.abs(v - 1) < 0.03) delete b.dn; else b.dn = +v.toFixed(2); changed(false); }));
   body.append(slider('Rochers', 0.5, 2.5, 0.05, b.rs ?? 1, v => `× ${v.toFixed(2)}`, v => { if (Math.abs(v - 1) < 0.03) delete b.rs; else b.rs = +v.toFixed(2); changed(false); }));
   body.append(el('div', { class: 'hint' }, 'Sur la carte : poignée ↔ pour le rayon, poignée ↕ pour l’épaisseur.'));
   body.append(el('div', { class: 'row' },
@@ -846,6 +878,9 @@ function removeBody(i) {
   Lv.planets = Lv.planets.filter((p, k) => !gone.has(k));
   Lv.planets.forEach(p => { if (p.orbit) p.orbit.p = map[p.orbit.p]; });
   if (Lv.belts) { Lv.belts = Lv.belts.filter(b => map[b.p] !== undefined).map(b => ({ ...b, p: map[b.p] })); if (!Lv.belts.length) delete Lv.belts; }
+  if (Lv.ev) { Lv.ev = Lv.ev.filter(e => map[e.i] !== undefined && (e.k !== 'libre' || map[e.to] !== undefined)).map(e => ({ ...e, i: map[e.i], ...(e.k === 'libre' ? { to: map[e.to] } : {}) })); if (!Lv.ev.length) delete Lv.ev; }
+  const keep = Lv.steps.map(s => s.p === undefined || map[s.p] !== undefined), rank = []; let r = 0; keep.forEach((k, j) => { rank[j + 1] = k ? ++r : 0; });
+  if (keep.some(k => !k)) stepsRemap(Lv, j => rank[j] || 0); // (messages radio, croiseurs, ciel et événements liés à un objectif supprimé)
   const n0 = Lv.steps.length; Lv.steps = Lv.steps.filter(s => s.p === undefined || map[s.p] !== undefined).map(s => s.p === undefined ? s : { ...s, p: map[s.p] });
   const ng = n0 - Lv.steps.length, also = [gone.size > 1 ? `${gone.size - 1} astre${gone.size > 2 ? 's' : ''} en orbite` : '', ng ? `${ng} objectif${ng > 1 ? 's' : ''}` : ''].filter(Boolean).join(' et ');
   Lv.start.p = map[Lv.start.p] !== undefined ? map[Lv.start.p] : -1;
@@ -958,6 +993,9 @@ const RADIO_MAX = 20, RADIO_LEN = 240;
 // (f : ancien rang → nouveau rang, 0 s'il n'existe plus ; un croiseur lié à un objectif supprimé se cale sur celui d'avant)
 function stepsRemap(Lv, f) {
   if (Lv.radio) { Lv.radio = Lv.radio.filter(m => f(m.n) > 0); for (const m of Lv.radio) m.n = f(m.n); if (!Lv.radio.length) delete Lv.radio; }
+  const g = j => { while (j > 0 && !f(j)) j--; return j ? f(j) : 0; }; // (objectif supprimé : à celui d'avant)
+  if (Lv.sky2) Lv.sky2[0] = g(Lv.sky2[0]);
+  for (const e of Lv.ev || []) e.s = g(e.s);
   for (const c of Lv.cru || []) for (const k of ['ts', 'te']) if (c[k] > 0) { let j = c[k]; while (j > 0 && !f(j)) j--; if (j) c[k] = f(j); else delete c[k]; }
 }
 function stepTimeline(Lv, n) {
@@ -1002,15 +1040,32 @@ function panelLevel(body) {
   body.append(el('div', { class: 'row' }, el('label', {}, 'Départ'),
     el('select', { onchange: e => { Lv.start.p = +e.target.value; changed(false); } }, bodyOptions(Lv, Lv.start.p, (q, i) => startOk(Lv, i)))));
   body.append(el('div', { class: 'hint' }, 'Glisse la fusée sur la carte pour choisir l’endroit exact du départ.'));
-  // grand voyage : carte deux fois plus haute, l'espace ajouté est au-dessus (tout le niveau descend de 2000 m)
-  body.append(toggle('Grand voyage', worldH(Lv) > WORLD_H, 'carte deux fois plus haute', on => {
-    const dy = on ? WORLD_H : -WORLD_H;
-    if (on) Lv.h = 2 * WORLD_H; else delete Lv.h;
-    Lv.planets.forEach(p => { p.y += dy; });
-    Lv.steps.forEach(s => { if (s.type === 'zone') s.y += dy; });
-    (Lv.cru || []).forEach(c => { c.y += dy; });
-    changed(false); fitView(); renderPanel();
-  }));
+  // taille de la carte : l'espace ajouté (ou retiré) est au-dessus, tout le niveau se décale d'autant
+  body.append(el('div', { class: 'row' }, el('label', {}, 'Carte'),
+    el('select', { onchange: e => { const h = +e.target.value, dy = h - worldH(Lv);
+      if (h > WORLD_H) Lv.h = h; else delete Lv.h;
+      Lv.planets.forEach(p => { p.y += dy; }); Lv.steps.forEach(s => { if (s.type === 'zone') s.y += dy; }); (Lv.cru || []).forEach(c => { c.y += dy; });
+      changed(false); fitView(); renderPanel(); } },
+      MAP_H.map((h, k) => el('option', { value: h, selected: h === worldH(Lv) }, k ? `Grand voyage × ${k + 1} (${h} m de haut)` : `Normale (${h} m de haut)`)))));
+  // histoire : carte d'ouverture (comme les niveaux 61 à 100) ; les messages radio sont sous les objectifs
+  body.append(sec('story', 'Histoire', Lv.intro ? 'carte d’ouverture' : 'aucune',
+    el('div', { class: 'row' }, el('label', {}, 'Secteur'), el('input', { type: 'text', value: Lv.sector || '', maxLength: 30, placeholder: 'ex. Acte V · La Ruche', onchange: e => { const v = e.target.value.trim().slice(0, 30); if (v) Lv.sector = v; else delete Lv.sector; edited(); } })),
+    el('textarea', { maxlength: INTRO_LEN, placeholder: 'Texte d’ouverture (affiché à l’entrée du niveau, avant le décollage)', style: 'width:100%;min-height:84px;font:16px system-ui,-apple-system,sans-serif;color:#fff;background:#1c1c20;border:1px solid rgba(255,255,255,.25);padding:8px;border-radius:10px;box-sizing:border-box',
+      onchange: e => { const v = e.target.value.slice(0, INTRO_LEN); if (v.trim()) Lv.intro = v; else delete Lv.intro; edited(); } }, Lv.intro || ''),
+    el('div', { class: 'hint' }, 'Le secteur et le nom du niveau s’affichent au-dessus du texte. Messages radio et message de victoire : onglet Objectifs.')));
+  // ciel qui change en cours de niveau (comme l'aube du niveau 80)
+  const s2 = Lv.sky2 || null;
+  body.append(sec('sky2', 'Changement de ciel', s2 ? `${SKY[s2[1]] ? SKY[s2[1]].name : '?'} · objectif ${s2[0]}` : 'non',
+    el('div', { class: 'row' }, el('label', {}, 'Nouveau ciel'),
+      el('select', { onchange: e => { const v = e.target.value; if (v) Lv.sky2 = [s2 ? s2[0] : 1, v, s2 ? s2[2] : 0]; else delete Lv.sky2; edited(); renderPanel(); } },
+        [['', 'Aucun'], ...Object.entries(SKY).map(([k, t]) => [k, t.name])].map(([k, t]) => el('option', { value: k, selected: k === (s2 ? s2[1] : '') }, t)))),
+    s2 ? el('div', { class: 'row' }, el('label', {}, 'Quand'),
+      el('select', { onchange: e => { s2[0] = +e.target.value; edited(); } }, Array.from({ length: Lv.steps.length + 1 }, (_, q) => el('option', { value: q, selected: q === s2[0] }, q ? `Objectif ${q} réussi` : 'Au décollage')))) : null,
+    s2 ? slider('Fondu', 0, 20, 0.5, s2[2] || 0, v => v ? `${v} s` : 'net', v => { s2[2] = v; edited(); }) : null));
+  // vitesse de rotation des ceintures (niveaux 61 à 80 : plus vives)
+  if ((Lv.belts || []).length) body.append(slider('Ceintures', 0.2, 6, 0.1, Lv.bk || 1, v => `vitesse × ${v.toFixed(1)}`, v => { if (Math.abs(v - 1) < 0.05) delete Lv.bk; else Lv.bk = +v.toFixed(1); changed(false); }));
+  body.append(panelEvents(Lv));
+  body.append(toggle('Règles classiques', Lv.classic === true, 'comme les niveaux 1 à 40 : sans jauge Gamma, astres en orbite sans collision', on => { if (on) Lv.classic = true; else delete Lv.classic; edited(); }));
   const loose = allLoose(Lv);
   body.append(el('div', { class: 'row' },
     el('button', { style: 'flex:1', onclick: () => { Lv.planets.forEach(p => { if (p.star) return; if (loose) delete p.loose; else p.loose = true; }); changed(false); renderPanel(); } }, loose ? 'Tout rendre fixe' : 'Tout rendre détachable')));
@@ -1028,6 +1083,30 @@ function panelLevel(body) {
     el('button', { style: 'flex:1', onclick: levelMenu }, 'Plus…')));
 }
 const allLoose = Lv => Lv.planets.some(p => !p.star) && Lv.planets.every(p => p.star || p.loose);
+// événements (comme les niveaux 64, 74, 79) : à un objectif réussi (et quelques secondes plus tard), un astre décroche et fonce
+// vers un autre (« libre »), ou une étoile se réveille et grossit (« éveil »)
+function panelEvents(Lv) {
+  const E = Lv.ev || [], nS = Lv.steps.length, solids = Lv.planets.map((p, i) => i).filter(i => !Lv.planets[i].star), stars = Lv.planets.map((p, i) => i).filter(i => Lv.planets[i].star);
+  const when = e => el('select', { style: 'flex:1', onchange: ev => { e.s = +ev.target.value; changed(false); } }, Array.from({ length: nS + 1 }, (_, q) => el('option', { value: q, selected: q === e.s }, q ? `Objectif ${q} réussi` : 'Au décollage')));
+  const opts = (cur, list) => list.map(i => el('option', { value: i, selected: i === cur }, bodyLabel(Lv, i)));
+  const card = (e, k) => el('div', { class: 'sub', style: 'margin-bottom:6px' },
+    el('div', { class: 'row' }, el('b', { style: 'flex:none' }, e.k === 'eveil' ? '☀️ Éveil' : '☄️ Décrochage'), when(e), el('button', { class: 'dan', onclick: () => { E.splice(k, 1); if (!E.length) delete Lv.ev; changed(false); renderPanel(); } }, '×')),
+    slider('Délai', 0, 30, 0.5, e.d || 0, v => v ? `${v} s après` : 'aussitôt', v => { e.d = v; changed(false); }),
+    e.k === 'eveil' ? el('div', {},
+      el('div', { class: 'row' }, el('label', {}, 'Étoile'), el('select', { onchange: ev => { e.i = +ev.target.value; changed(false); } }, opts(e.i, stars))),
+      slider('Grossit', 1.05, 4, 0.05, e.g || 1.6, v => `× ${v.toFixed(2)}`, v => { e.g = +v.toFixed(2); changed(false); }),
+      slider('Vitesse', 0.01, 1, 0.01, e.gv || 0.1, v => `${v.toFixed(2)} / s`, v => { e.gv = +v.toFixed(2); changed(false); }))
+    : el('div', {},
+      el('div', { class: 'row' }, el('label', {}, 'Astre'), el('select', { onchange: ev => { e.i = +ev.target.value; changed(false); } }, opts(e.i, solids))),
+      el('div', { class: 'row' }, el('label', {}, 'Fonce vers'), el('select', { onchange: ev => { e.to = +ev.target.value; changed(false); } }, opts(e.to, Lv.planets.map((p, i) => i).filter(i => i !== e.i)))),
+      slider('Élan', 0, 120, 1, e.v ?? 20, v => `${v} m/s`, v => { e.v = v; changed(false); })));
+  const add = k => { if (E.length >= EV_MAX) { edToast(`${EV_MAX} événements au plus`); return; }
+    const i = k === 'eveil' ? stars[0] : solids.find(j => j !== Lv.start.p) ?? solids[0], to = Lv.planets.findIndex((p, j) => j !== i && p.star) >= 0 ? Lv.planets.findIndex((p, j) => j !== i && p.star) : Lv.planets.findIndex((p, j) => j !== i);
+    (Lv.ev = E).push(k === 'eveil' ? { s: Math.min(1, nS), d: 0, k, i, g: 1.6, gv: 0.12 } : { s: Math.min(1, nS), d: 0, k, i, to, v: 25 }); changed(false); renderPanel(); };
+  return sec('ev', 'Événements', E.length ? `${E.length}` : 'aucun', ...E.map(card),
+    el('div', { class: 'row' }, el('button', { style: 'flex:1', disabled: solids.length < 2, onclick: () => add('libre') }, '＋ ☄️ Décrochage'), el('button', { style: 'flex:1', disabled: !stars.length, onclick: () => add('eveil') }, '＋ ☀️ Éveil')),
+    el('div', { class: 'hint' }, 'Décrochage : l’astre quitte son orbite et fonce vers un autre (collisions comprises). Éveil : l’étoile grossit d’un coup.'));
+}
 function setMan(k, v, lo, hi) {
   const Lv = EL(), x = +String(v).replace(',', '.'); if (!(x >= lo && x <= hi)) return;
   histRecord(); Lv[k] = Math.round(x * 10) / 10; Lv.manual = true; delete Lv.byFlight; delete Lv.dirty; saveDraft(); refreshTitle(); renderPanel();
@@ -1161,15 +1240,30 @@ function rerollLevel() {
 }
 
 // ===== Nouveau niveau : vierge, au hasard ou à partir d'un niveau officiel (copie, l'original n'est jamais modifié) =====
-function chooseTemplate() {
-  const make = (src, rnd) => {
-    const c = rnd ? randomLevel() : src ? JSON.parse(JSON.stringify(src, (k, v) => ['_B', 'hint', 'fuel', 'time', 'stars', 'margins', 'human'].includes(k) ? undefined : v)) : newLevel();
+// copie d'un niveau officiel (ou niveau vierge, ou tiré au hasard) : tout ce qui fait l'original — physique, gaz et chrono, histoire,
+// messages radio, ciel et son changement, aspect et noms des mondes, zones d'étoiles, ceintures, événements, croiseurs
+function officialCopy(src, rnd) {
+    const c = rnd ? randomLevel() : src ? JSON.parse(JSON.stringify(src, (k, v) => ['_B', 'hint', 'stars', 'margins', 'human'].includes(k) ? undefined : v)) : newLevel(); // (gaz et chrono gardés : la copie se joue comme l'original)
     const lk = src && typeof LOOKS !== 'undefined' && LOOKS[LEVELS.indexOf(src)]; // copie d'un niveau officiel : son ciel, l'aspect et le nom de ses mondes, ses zones d'étoiles et ses ceintures retouchées
     if (lk) { if (lk.sky && SKY[lk.sky]) c.sky = lk.sky;
       for (const [k, q] of Object.entries(lk.p || {})) if (c.planets[k]) Object.assign(c.planets[k], JSON.parse(JSON.stringify(q)));
       for (const [k, q] of Object.entries(lk.z || {})) if (c.planets[k] && c.planets[k].star) Object.assign(c.planets[k], q);
       for (const [k, q] of Object.entries(lk.b || {})) if (c.belts && c.belts[k]) Object.assign(c.belts[k], q); }
+    if (src) c.planets.forEach((p, i) => { if (p.orbit && (p.x === undefined || p.y === undefined)) { const [x, y] = bodyPos(c, i, 0); p.x = Math.round(x); p.y = Math.round(y); } }); // (les lunes des niveaux officiels n'ont que leur orbite)
+    if (src && LEVELS.indexOf(src) >= 0 && LEVELS.indexOf(src) < 40) c.classic = true; // règles des niveaux 1 à 40 : sans jauge Gamma
+    if (lk && lk.sky2) c.sky2 = lk.sky2.slice();
+    if (lk && lk.sector) c.sector = lk.sector;
+    if (lk && lk.story) { const st = lk.story, R = []; // l'histoire : texte d'ouverture, messages radio, message de victoire
+      if (st.i) c.intro = st.i.slice(0, INTRO_LEN);
+      for (const [k, who, txt, dl, col] of st.r || []) if (k < c.steps.length) R.push({ w: 'p', n: k + 1, dl: dl || 0, who: who.slice(0, 24), c: col || VOICES[who] || '#ffffff', txt: txt.slice(0, RADIO_LEN) });
+      if (st.e) R.push({ w: 'a', n: c.steps.length, dl: 0, who: st.e[0].slice(0, 24), c: VOICES[st.e[0]] || '#ffffff', txt: st.e[1].slice(0, RADIO_LEN) });
+      if (R.length) c.radio = R.slice(0, RADIO_MAX); }
     if (!rnd) c.name = src ? `${(lk && lk.title) || src.name} (perso)` : 'Mon niveau';
+    return c;
+}
+function chooseTemplate() {
+  const make = (src, rnd) => {
+    const c = officialCopy(src, rnd);
     c.dirty = true;
     if (screen === 'editor') { ED.levels.push(c); saveDraft(); selectLevel(ED.levels.length - 1); }
     else { const mine = persoList('mine'); mine.push(c); persoSave('mine', mine); closePerso(); openEditor(mine.length - 1); }
@@ -1385,7 +1479,7 @@ function renamePerso(kind, i) {
 const b64e = s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const b64d = s => decodeURIComponent(escape(atob(s.replace(/-/g, '+').replace(/_/g, '/'))));
 // ce qui part avec le niveau : tout sauf la solution
-const sharePayload = l => JSON.parse(JSON.stringify({ name: l.name || 'Niveau perso', h: l.h, sky: l.sky, planets: l.planets, start: l.start, steps: l.steps, belts: l.belts, cru: l.cru, radio: l.radio, fuel: l.fuel, time: l.time }, (k, v) => k[0] === '_' ? undefined : v));
+const sharePayload = l => JSON.parse(JSON.stringify({ name: l.name || 'Niveau perso', h: l.h, sky: l.sky, planets: l.planets, start: l.start, steps: l.steps, belts: l.belts, cru: l.cru, radio: l.radio, classic: l.classic, intro: l.intro, sector: l.sector, sky2: l.sky2, ev: l.ev, bk: l.bk, fuel: l.fuel, time: l.time }, (k, v) => k[0] === '_' ? undefined : v));
 
 function shareMenu(l) {
   if (!isReady(l)) {
@@ -1434,8 +1528,8 @@ function sanitizeLevel(o) {
   const n = o.planets.length;
   const planets = o.planets.map(p => {
     if (!BODY_TYPES.includes(p.type)) throw 0;
-    const q = { type: p.type, x: num(p.x, -5000, 6000), y: num(p.y, -5000, 7000), r: num(p.r, 5, 600) };
-    if (p.g !== undefined) q.g = num(p.g, 0.1, 5);
+    const q = { type: p.type, x: num(p.orbit && p.x === undefined ? 0 : p.x, -5000, 6000), y: num(p.orbit && p.y === undefined ? 0 : p.y, -5000, 13000), r: num(p.r, 5, 600) }; // (astre en orbite : sa place vient de l'orbite)
+    if (p.g !== undefined) q.g = num(p.g, 0.1, 15);
     if (p.type === 'soleil' || p.star) { q.star = true; if (p.temp !== undefined) q.temp = num(p.temp, 0, 1); if (p.lum !== undefined) q.lum = num(p.lum, 0.2, 3); }
     if (p.orbit) q.orbit = { p: int(p.orbit.p, n), d: num(p.orbit.d, 10, 5000), a0: num(p.orbit.a0, -100, 100), dir: p.orbit.dir === -1 ? -1 : 1 };
     if (p.ring === false) q.ring = false; else if (p.ring === true) q.ring = true; else if (hex(p.ring)) q.ring = hex(p.ring);
@@ -1458,11 +1552,12 @@ function sanitizeLevel(o) {
     if (Array.isArray(p.mk)) { const mk = p.mk.slice(0, 6).filter(m => Array.isArray(m) && MK_OK.includes(m[0])).map(m => hex(m[1]) ? (+m[2] ? [m[0], m[1], num(m[2], 0.1, 3)] : [m[0], m[1]]) : [m[0]]); if (mk.length) q.mk = mk; }
     if (hex(p.atmo) && !q.star) q.atmo = hex(p.atmo);
     if (p.ringFlat !== undefined) q.ringFlat = num(p.ringFlat, 0.05, 1);
+    if (p.deco === true) q.deco = true; // (astre ajouté au décor d'un niveau officiel : hors de son empreinte)
     return q;
   });
   planets.forEach((p, i) => { for (let k = i, n = 0; planets[k].orbit; n++) { k = planets[k].orbit.p; if (k === i || n > 8) throw 0; } }); // orbites imbriquées permises, sans boucle
   const steps = o.steps.map(s => {
-    if (s.type === 'zone') return { type: 'zone', x: num(s.x, -5000, 6000), y: num(s.y, -5000, 7000), r: num(s.r, 10, 500) };
+    if (s.type === 'zone') return { type: 'zone', x: num(s.x, -5000, 6000), y: num(s.y, -5000, 13000), r: num(s.r, 10, 500) };
     if (s.type === 'land') return { type: 'land', p: int(s.p, n) };
     if (s.type === 'orbit') return { type: 'orbit', p: int(s.p, n), n: Math.round(num(s.n, 1, 5)) };
     if (s.type === 'hit' || s.type === 'feed' || s.type === 'kill') return { type: s.type, p: int(s.p, n) };
@@ -1475,12 +1570,19 @@ function sanitizeLevel(o) {
   const sp = int(o.start && o.start.p, n);
   if (planets[sp].star || planets[sp].orbit) throw 0;
   const lv = { name: str(o.name, 40) || 'Niveau reçu', planets, start: { p: sp, a: num(o.start.a, -10, 10) }, steps, fuel: num(o.fuel, 0.1, 500), time: num(o.time, 1, 2000) };
-  if (o.h === 2 * WORLD_H) lv.h = o.h;
+  if (MAP_H.includes(o.h) && o.h > WORLD_H) lv.h = o.h;
   if (o.sky === 'hasard' || (typeof SKY !== 'undefined' && SKY[o.sky])) lv.sky = o.sky;
-  if (Array.isArray(o.belts) && o.belts.length) lv.belts = o.belts.slice(0, 10).map(b => { const q = { p: int(b.p, n), r: num(b.r, 10, 3000), w: num(b.w, 2, 400) }; if (b.e !== undefined && +b.e < 1) q.e = num(b.e, 0.3, 1); if (b.tilt) q.tilt = num(b.tilt, -90, 90); if (+b.vc) q.vc = num(b.vc, 0, 1); if (b.rs !== undefined && +b.rs !== 1) q.rs = num(b.rs, 0.5, 2.5); return q; });
-  if (Array.isArray(o.cru) && o.cru.length) lv.cru = o.cru.slice(0, CRU_MAX).map(c => ({ x: num(c.x, -5000, 6000), y: num(c.y, -5000, 7000), a: num(c.a, -180, 180), len: num(c.len, 120, 470), m: int(c.m, CRU_MODELS.length), pal: int(c.pal, CRU_PAL.length), ...(c.sk === undefined ? {} : { sk: int(c.sk, CRU_SKIN.length) }), ...(c.sd === undefined ? {} : { sd: int(c.sd, CRU_MAX) }), ...(typeof c.nom === 'string' && c.nom.trim() ? { nom: c.nom.trim().slice(0, 30) } : {}), sp: num(c.sp, 0, 60), t0: num(c.t0, 0, 60), out: num(c.out, 0, 60), back: num(c.back, 0, 60), las: c.las === true, lc: int(c.lc, CRU_LASER.length), lt: num(c.lt, 0, 30), li: num(c.li, 1, 30), ...(c.ts ? { ts: int(c.ts, 12) } : {}), ...(c.te ? { te: int(c.te, 12) } : {}), ...(c.w ? { w: num(c.w, -0.5, 0.5) } : {}), ...(c.warn === true ? { warn: true } : {}), ...(typeof c.aim === 'boolean' ? { aim: c.aim } : {}), ...(c.mort === true ? { mort: true } : {}), ...(typeof c.nom === 'string' && c.nom ? { nom: c.nom.slice(0, 24) } : {}) })); // (mise en scène des niveaux 61 à 80)
+  if (Array.isArray(o.belts) && o.belts.length) lv.belts = o.belts.slice(0, 10).map(b => { const q = { p: int(b.p, n), r: num(b.r, 10, 3000), w: num(b.w, 2, 400) }; if (b.e !== undefined && +b.e < 1) q.e = num(b.e, 0.15, 1); if (b.tilt) q.tilt = num(b.tilt, -90, 90); if (+b.vc) q.vc = num(b.vc, 0, 1); if (b.rs !== undefined && +b.rs !== 1) q.rs = num(b.rs, 0.5, 2.5); if (b.dn !== undefined && +b.dn !== 1) q.dn = num(b.dn, 0.3, 2.5); if (hex(b.bc)) q.bc = hex(b.bc); if (b.deco === true) q.deco = true; return q; });
+  if (Array.isArray(o.cru) && o.cru.length) lv.cru = o.cru.slice(0, CRU_MAX).map(c => ({ x: num(c.x, -5000, 6000), y: num(c.y, -5000, 13000), a: num(typeof c.a === 'number' ? ((c.a + 180) % 360 + 360) % 360 - 180 : c.a, -180, 180), len: num(c.len, 120, 470), m: int(c.m, CRU_MODELS.length), pal: int(c.pal, CRU_PAL.length), ...(c.sk === undefined ? {} : { sk: int(c.sk, CRU_SKIN.length) }), ...(c.sd === undefined ? {} : { sd: int(c.sd, CRU_MAX) }), ...(typeof c.nom === 'string' && c.nom.trim() ? { nom: c.nom.trim().slice(0, 30) } : {}), sp: num(c.sp, 0, 60), t0: num(c.t0, 0, 60), out: num(c.out, 0, 60), back: num(c.back, 0, 60), las: c.las === true, lc: int(c.lc, CRU_LASER.length), lt: num(c.lt, 0, 30), li: num(c.li, 1, 30), ...(c.ts ? { ts: int(c.ts, 12) } : {}), ...(c.te ? { te: int(c.te, 12) } : {}), ...(c.w ? { w: num(c.w, -0.5, 0.5) } : {}), ...(c.warn === true ? { warn: true } : {}), ...(typeof c.aim === 'boolean' ? { aim: c.aim } : {}), ...(c.mort === true ? { mort: true } : {}), ...(typeof c.nom === 'string' && c.nom ? { nom: c.nom.slice(0, 24) } : {}) })); // (mise en scène des niveaux 61 à 80)
   if (Array.isArray(o.radio) && o.radio.length) lv.radio = o.radio.slice(0, RADIO_MAX).filter(m => m && typeof m.txt === 'string' && m.txt.trim()).map(m => ({ w: m.w === 'a' ? 'a' : 'p', n: Math.round(num(m.n, 1, 10)), dl: num(m.dl || 0, 0, 60), who: str(m.who, 24) || 'RADIO', c: hex(m.c) || '#9ad8ff', txt: str(m.txt, RADIO_LEN) }));
   if (lv.radio && !lv.radio.length) delete lv.radio;
+  if (str(o.intro, INTRO_LEN) && o.intro.trim()) lv.intro = str(o.intro, INTRO_LEN);
+  if (str(o.sector, 30) && o.sector.trim()) lv.sector = str(o.sector, 30);
+  if (Array.isArray(o.sky2) && SKY[o.sky2[1]]) lv.sky2 = [Math.round(num(o.sky2[0], 0, 10)), o.sky2[1], num(o.sky2[2] ?? 0, 0, 30)];
+  if (o.bk !== undefined && +o.bk !== 1) lv.bk = num(o.bk, 0.2, 6);
+  if (o.classic === true) lv.classic = true;
+  if (Array.isArray(o.ev) && o.ev.length) { lv.ev = o.ev.slice(0, EV_MAX).map(e => { const q = { s: Math.round(num(e.s, 0, 10)), d: num(e.d || 0, 0, 120), k: e.k === 'eveil' ? 'eveil' : 'libre', i: int(e.i, n) };
+    if (q.k === 'libre') { if (planets[q.i].star) throw 0; q.to = int(e.to, n); q.v = num(e.v, 0, 200); } else { if (!planets[q.i].star) throw 0; q.g = num(e.g, 1, 4); q.gv = num(e.gv, 0.01, 1); } return q; }); }
   return lv;
 }
 
