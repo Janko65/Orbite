@@ -174,6 +174,23 @@ function influence(B, i) {
   return { soi: Math.min(soi, 1200), rin, rout, ok: rout > rin + 10, rorb: (rin + rout) / 2 };
 }
 
+// l'astre p cache-t-il l'étoile S vue du point (x, y) ? Astre entier : son cercle. Coupé ou abîmé : son vrai contour
+// (le même que celui de l'ombre dessinée), sinon la moitié manquante ferait encore de l'ombre
+function hidesStar(p, x, y, S) {
+  const dx = S.x - x, dy = S.y - y, l2 = dx * dx + dy * dy;
+  let t = ((p.x - x) * dx + (p.y - y) * dy) / l2; t = Math.max(0, Math.min(1, t));
+  const cx = x + dx * t - p.x, cy = y + dy * t - p.y;
+  if (cx * cx + cy * cy >= p.r * p.r) return false;
+  const h = p.h; if (!h || !h.some(r => r < p.r * 0.985)) return true;
+  const n = h.length, X = x - p.x, Y = y - p.y; let px = h[n - 1] * Math.cos((n - 1) / n * 2 * Math.PI), py = h[n - 1] * Math.sin((n - 1) / n * 2 * Math.PI);
+  for (let k = 0; k < n; k++) { // le rayon (point → étoile) coupe-t-il un des côtés du contour ?
+    const a = k / n * 2 * Math.PI, qx = h[k] * Math.cos(a), qy = h[k] * Math.sin(a), ex = qx - px, ey = qy - py;
+    const s1 = dx * (py - Y) - dy * (px - X), s2 = dx * (qy - Y) - dy * (qx - X), s3 = ex * (Y - py) - ey * (X - px), s4 = ex * (Y + dy - py) - ey * (X + dx - px);
+    if (s1 * s2 < 0 && s3 * s4 < 0) return true;
+    px = qx; py = qy;
+  }
+  return false;
+}
 // Ombre : le point ne voit aucune étoile (un astre masque chaque étoile). Sans étoile : jamais d'ombre.
 function inShadow(B, x, y) {
   let any = false;
@@ -181,12 +198,9 @@ function inShadow(B, x, y) {
     if (!S.star || S.bh || S.gone) continue; // un trou noir n'éclaire pas
     any = true;
     let blocked = false;
-    const dx = S.x - x, dy = S.y - y, l2 = dx * dx + dy * dy;
     for (const p of B) {
       if (p.star || p.gone) continue; // (les petits astres de décor font aussi de l'ombre)
-      let t = ((p.x - x) * dx + (p.y - y) * dy) / l2; t = Math.max(0, Math.min(1, t));
-      const cx = x + dx * t - p.x, cy = y + dy * t - p.y;
-      if (cx * cx + cy * cy < p.r * p.r) { blocked = true; break; }
+      if (hidesStar(p, x, y, S)) { blocked = true; break; }
     }
     if (!blocked) return false;
   }
@@ -630,6 +644,6 @@ function* calibrate(L0, margins, f = 1, seeds = null) {
 }
 
 if (typeof module !== 'undefined') module.exports = {
-  WORLD_W, WORLD_H, worldH, PROF_N, zoneOf, stabilityOf, beltPt, beltDist, beltAng, newDyn, aliasOf, surfR, pilot, pilotInit, K, THRUST, CRASH_SPEED, LAND_ANGLE, ZONE_TIME, TOL, snapshot, inShadow, startState, influence, fly, randP, mutate,
+  WORLD_W, WORLD_H, worldH, PROF_N, zoneOf, stabilityOf, beltPt, beltDist, beltAng, newDyn, aliasOf, surfR, pilot, pilotInit, K, THRUST, CRASH_SPEED, LAND_ANGLE, ZONE_TIME, TOL, snapshot, inShadow, hidesStar, startState, influence, fly, randP, mutate,
   ratioCost, bodyMass, calibrate, defaultMargins, decodeRec,
 };
