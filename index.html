@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 514; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 515; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -3647,13 +3647,36 @@ function destabilize(t) {
     if (hyp(axx - px, ayy - py) > UNSTABLE_K * hyp(px, py) + 0.05) freeBody(i);
   });
 }
+// un trou noir vient de naître : son emprise s'étend peu à peu sur la carte, et chaque planète qu'elle atteint (les plus proches d'abord)
+// quitte sa place tout en douceur : son orbite la tient de moins en moins, le trou noir l'attire de plus en plus, jusqu'à la chute
+const UNH_V = 120, UNH_T = 22, UNH_MIN = 0.12; // vitesse de l'emprise (m/s) ; durée du décrochage (s) ; attraction minimale, même très loin (m/s²)
+function bhUnhook(dt) {
+  const D = L._dyn; if (homeBg || !launched) return; let Bt = null;
+  for (const k in D.bhg) {
+    if (D.gone[k]) continue; const f = UNH_V * (wt - D.bhg[k].t0);
+    for (let i = 0; i < L.planets.length; i++) {
+      if (D.st[i] || !movable(i)) continue; Bt = Bt || snapshot(L, wt); const b = Bt[i], S = Bt[k]; if (!b || b.gone || !S || S.gone) continue;
+      const d = hyp(b.x - S.x, b.y - S.y); if (d > f || (infMode && d > 2600)) continue;
+      const o = L.planets[i].orbit, H = o ? Bt[o.p] : null, u = { t0: wt, p: -1, w2: 0 };
+      if (H && !H.gone && +k !== o.p) { const R = hyp(b.x - H.x, b.y - H.y) || 1, v = hyp(b.vx - H.vx, b.vy - H.vy); u.p = o.p; u.w2 = v * v / (R * R); }
+      freeBody(i); (D.unh = D.unh || {})[i] = u;
+    }
+  }
+}
+function unhookAcc(q, u, Bt, t) { // [ax, ay] : l'ancienne orbite qui lâche, le trou noir qui prend le relais
+  const D = L._dyn, e = Math.min(1, Math.max(0, (t - u.t0) / UNH_T)), k = e * e * (3 - 2 * e); let ax = 0, ay = 0;
+  const H = u.p >= 0 ? Bt[u.p] : null; if (H && !H.gone && k < 1) { ax -= u.w2 * (q.x - H.x) * (1 - k); ay -= u.w2 * (q.y - H.y) * (1 - k); }
+  for (const s in D.bhg) { const o = Bt[s]; if (!o || o.gone) continue; const dx = o.x - q.x, dy = o.y - q.y, d = hyp(dx, dy) || 1, Rs = q.r + o.r, g = Math.max(UNH_MIN, d < Rs ? o.m * d / (Rs * Rs * Rs) : o.m / (d * d)) * k;
+    ax += g * dx / d; ay += g * dy / d; const vt = (-(q.vx - o.vx) * dy + (q.vy - o.vy) * dx) / d, c = 0.05 * k * vt; ax += c * dy / d; ay -= c * dx / d; } // (il perd peu à peu son élan de côté : il finit toujours par tomber)
+  return [ax, ay];
+}
 function stepDyn(dt) {
   const D = L._dyn; if (!D) return;
   // (plus de décrochage « par contagion » : un astre ne quitte son orbite que s'il est percuté, jamais parce que la gravité autour de lui a changé)
   if (D.heavy || D.bhAt) starEvents(dt);
   if (L.ev) valseStep(dt);
   if (D.bin || D.merge) binaryStep(dt);
-  if (D.bhg) for (const k in D.bhg) bhGrow(+k, dt);
+  if (D.bhg) { for (const k in D.bhg) bhGrow(+k, dt); bhUnhook(dt); }
   if (L.belts) beltWatch(snapshot(L, wt));
   eatStep(dt); starGrowStep(dt); beltReleaseStep();
   if (D.heat) for (const k in D.heat) { const hd = D.heat[k]; if (!hd.full && !D.gone[k] && crustLoss(+k) - (hd.l0 || 0) >= 0.5 * (1 - (hd.l0 || 0))) { hd.full = true; hd.t0 = Math.min(hd.t0, wt - 0.9); } } // plus de la moitié de la croûte arrachée : la fusion gagne toute la planète
@@ -3662,7 +3685,7 @@ function stepDyn(dt) {
     const n = SUB, h = dt / n;
     for (let s = 0; s < n; s++) {
       const t = wt + s * h, Bt = snapshot(L, t);
-      const zone = D.nbody ? null : zonesOf(Bt), acc = ids.map(i => { const q = Bt[i], np = D.np && D.np[i]; let ax = 0, ay = 0; for (const o of Bt) { if (o.i === i || o.gone || !o.m || (np !== undefined && o.i === np)) continue; const dx = o.x - q.x, dy = o.y - q.y, d2 = dx * dx + dy * dy; if (d2 < 1 || (zone && d2 > zone[o.i] * zone[o.i])) continue; /* hors de sa zone de gravité : il n'attire pas */ const Rs = q.r + o.r, g = d2 < Rs * Rs ? o.m / (Rs * Rs * Rs) : o.m / (d2 * Math.sqrt(d2)); /* l'un dans l'autre : attraction douce, qui décroît vers le centre (pas d'emballement ni d'enroulement) */ ax += g * dx; ay += g * dy; } return [ax, ay]; });
+      const zone = D.nbody ? null : zonesOf(Bt), acc = ids.map(i => { if (D.unh && D.unh[i]) return unhookAcc(Bt[i], D.unh[i], Bt, t); const q = Bt[i], np = D.np && D.np[i]; let ax = 0, ay = 0; for (const o of Bt) { if (o.i === i || o.gone || !o.m || (np !== undefined && o.i === np)) continue; const dx = o.x - q.x, dy = o.y - q.y, d2 = dx * dx + dy * dy; if (d2 < 1 || (zone && d2 > zone[o.i] * zone[o.i])) continue; /* hors de sa zone de gravité : il n'attire pas */ const Rs = q.r + o.r, g = d2 < Rs * Rs ? o.m / (Rs * Rs * Rs) : o.m / (d2 * Math.sqrt(d2)); /* l'un dans l'autre : attraction douce, qui décroît vers le centre (pas d'emballement ni d'enroulement) */ ax += g * dx; ay += g * dy; } return [ax, ay]; });
       ids.forEach((i, k) => { const st = D.st[i]; st.x += st.vx * (t - st.t); st.y += st.vy * (t - st.t); st.t = t; if (L.planets[i].star) return; st.vx += acc[k][0] * h; st.vy += acc[k][1] * h; }); // les étoiles ne subissent pas la gravité // un trou noir garde sa lente dérive
     }
     for (const i of ids) { const st = D.st[i]; st.x += st.vx * (wt + dt - st.t); st.y += st.vy * (wt + dt - st.t); st.t = wt + dt; }
