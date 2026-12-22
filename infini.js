@@ -2012,6 +2012,7 @@ function infCruTick() {
     if (c.lv2 && cruHyper(c)) continue; // niveau de l'éditeur : départ en vitesse lumière, retour
     if (age >= CRU_JUMP && !c.in) c.in = true;
     if (!c.in) continue;
+    c.inLens = false;
     if (c.suck) { cruSuckStep(c); continue; } // aspiré par une étoile : il suit son canal en spirale et s'y désagrège
     { const [vx, vy] = cruV(c); c.x += vx * DT; c.y += vy * DT; if (c.w) c.a += c.w * DT;
       if (c.ck) { const k = Math.exp(-0.45 * DT); c.dvx = (c.dvx || 0) * k; c.dvy = (c.dvy || 0) * k; c.w = (c.w || 0) * k; } } // (après un choc doux, ses moteurs le ramènent peu à peu : il revient cogner au même endroit) // il glisse lentement vers l'avant (et dérive, s'il a été percuté)
@@ -2025,12 +2026,17 @@ function infCruTick() {
       const ux = (S.x - c.x) / (d || 1), uy = (S.y - c.y) / (d || 1), u = Math.max(0, Math.min(1, 1 - (d - c.len * 0.5 - za) / Math.max(1, dz - za)));
       if (!S.bh && d - c.len * 0.55 < za && c.pts.some(([lx, ly]) => { const [x, y] = cruWorld(c, lx, ly); return hyp(x - S.x, y - S.y) < za; })) { // happé : comme un astre, il s'enfonce lentement dans l'étoile et n'y perd que ce qui y entre
         cruStarPull(c, S); if ((c.id + Math.round(wt / DT)) % 4 === 0) cruStarEat(c, S, 4 * DT); break; }
+      if (S.bh) { // trou noir : la lentille l'attire, le ronge de façon irrégulière et le casse en morceaux (cruLensEat)
+        const RL = S.r * INF_LENS; c.inLens = d - c.len * 0.55 < RL && c.pts.some(([lx, ly]) => { const [x, y] = cruWorld(c, lx, ly); return hyp(x - S.x, y - S.y) < RL; });
+        if (c.inLens) { c.lensed = true; cruLensPull(c, S); } else { const acc = 4 + 30 * u * u; c.dvx = (c.dvx || 0) + ux * acc * DT; c.dvy = (c.dvy || 0) + uy * acc * DT; }
+        if ((c.id + Math.round(wt / DT)) % 4 === 0) cruLensEat(c, S, 4 * DT);
+        break; }
       const acc = 4 + 30 * u * u; c.dvx = (c.dvx || 0) + ux * acc * DT; c.dvy = (c.dvy || 0) + uy * acc * DT;
       if (d - c.len * 0.55 < za && c.pts.some(([lx, ly]) => { const [x, y] = cruWorld(c, lx, ly); return hyp(x - S.x, y - S.y) < za; })) { cruSuck(c, S); break; }
       if ((c.id + Math.round(wt / DT)) % 4 === 0) cruErode(c, S, c.cells.length * 0.004 * (0.2 + u * u) * 4 * DT * 60 / 60 + (Math.random() < 0.3 + u ? 1 : 0), 4 * DT); // décomposition : il s'effrite côté étoile
       break;
     }
-    if (c.dead || c.suck) continue;
+    if (c.dead || c.suck || c.inLens) continue; // (dans la lentille d'un trou noir : il ne tire plus)
     // l'environnement : un astre, une étoile, un trou noir ou une ceinture qui touche la coque le détruit
     for (const b of B) {
       if (!b || b.gone || b.star || hyp(b.x - c.x, b.y - c.y) > b.r + c.len * 0.55) continue; // (les étoiles : voir plus haut)
@@ -2648,7 +2654,7 @@ function cruWarnDraw() { // dessin : l'emplacement d'une arrivée, la visée d'u
       ctx.setLineDash([]); ctx.globalAlpha *= 0.8; ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.arc(x0, y0, (3 + 5 * (1 - s / CRU_SIGHT)) / scale, 0, Math.PI * 2); ctx.fill(); ctx.restore(); } }
 }
 function cruHyper(c) { // vrai : il est en train de partir (ou parti) en vitesse lumière
-  if (!c.out) { if (wt < c.tOut || !c.in || c.suck) return false; c.out = true; c.in = false; return true; }
+  if (!c.out) { if (wt < c.tOut || !c.in || c.suck || c.lensed) return false; c.out = true; c.in = false; return true; }
   if (wt - c.tOut < CRU_LEAVE) return true;
   if (!(c.lv2.back > 0)) { c.dead = true; c.gone = true; c.away = true; return true; } // (parti, pas détruit)
   c.out = false; c.x = c.lv2.x; c.y = c.lv2.y; c.a = c.lv2.a; c.dvx = c.dvy = 0; c.w = c.lv2.w || 0; c.t0 = c.tOut + CRU_LEAVE + c.lv2.back; c.tOut = c.t0 + CRU_JUMP + c.lv2.out; c.lasT = c.t0 + CRU_JUMP + c.lv2.lt; return true; // il reviendra, dans l'état où il est parti
@@ -2868,8 +2874,9 @@ function cruWreckLife() {
   for (const w of wrecks) {
     if (!w.cru || w.dead || !w.g) continue;
     if (w.full && wt < w.full.t) { const f = w.full; w.full = null; w.still = 0; w.n0 = 0; w.dead = false; w.ox = f.ox; w.oy = f.oy; w.rc = f.rc; cruSetPix(w, f.pix, f.g); } // (la 4D a remonté le temps : il est de nouveau entier)
-    let S = null; for (const q of stars) if (hyp(q.x - w.x, q.y - w.y) < Math.max(q.za || 0, q.r * 1.15) + w.rc) { S = q; break; }
+    let S = null; for (const q of stars) if (hyp(q.x - w.x, q.y - w.y) < Math.max(q.za || 0, q.r * (q.bh && w.born !== undefined ? 18 : 1.15)) + w.rc) { S = q; break; } // (un éclat projeté hors de la lentille y retombe)
     if (S && w.rel && wt < w.rel) S = null; // (un morceau de l'anneau rompu : il s'éloigne d'abord)
+    if (S && S.bh) { cruLensPull(w, S); if ((st + w.cru) % 4 === 0 && w.born !== wt) { cruLensEat(w, S, 4 * DT); dead = dead || w.dead; } continue; }
     if (S) { cruStarPull(w, S); if ((st + w.cru) % 4 === 0) { cruStarEat(w, S, 4 * DT); dead = dead || w.dead; } continue; }
     const b = w.tb !== undefined && wt >= w.tT && wt - w.tT < 0.6 ? B[w.tb] : null, calm = b && !b.gone && hyp(w.vx - (b.vx || 0), w.vy - (b.vy || 0)) < 12;
     w.still = calm ? (w.still || 0) + DT : Math.max(0, (w.still || 0) - DT * 0.5);
@@ -2932,6 +2939,75 @@ function cruComps(cells, min) { // parties d'un seul tenant (cases voisines)
   const at = new Map(cells.map(q => [q[0] * 1000 + q[1], q])), seen = new Set(), out = [];
   for (const k0 of at.keys()) { if (seen.has(k0)) continue; const l = [], q = [k0]; seen.add(k0); while (q.length) { const k = q.pop(); l.push(at.get(k)); for (const e of [1000, -1000, 1, -1]) if (at.has(k + e) && !seen.has(k + e)) { seen.add(k + e); q.push(k + e); } } if (l.length >= min) out.push(l); }
   return out;
+}
+// ===== Trou noir : la lentille désagrège un croiseur (ou un de ses morceaux) =====
+// il est attiré de plus en plus vite et entraîné dans la rotation ; sa coque est rongée case par case, plus vite près du trou, le long
+// de veines plus fragiles (bords déchiquetés, trous) ; et des fissures en zigzag la cassent en morceaux qui s'écartent
+function cruLensPull(o, S) {
+  const w = !!o.g, [vx, vy] = w ? [o.vx, o.vy] : cruV(o), [cx, cy] = !w && o.cen ? cruWorld(o, o.cen[0], o.cen[1]) : [o.x, o.y], dx = cx - S.x, dy = cy - S.y, d = hyp(dx, dy) || 1, ux = dx / d, uy = dy / d;
+  const sg = starSpin(visP(S.i), S.i) < 0 ? -1 : 1, RL = S.r * INF_LENS, e = Math.max(0, Math.min(1, (RL - d) / (RL - S.r))), k = 1 - Math.exp(-(0.9 + 1.6 * e) * DT);
+  const rvx = vx - (S.vx || 0), rvy = vy - (S.vy || 0), vr0 = rvx * ux + rvy * uy, vt0 = -rvx * uy + rvy * ux;
+  const V = Math.max(RL, 280), vr = vr0 + (-V * (0.1 + 0.22 * e) - vr0) * k, vt = vt0 + (sg * V * (0.06 + 0.26 * e) - vt0) * k, ax = (S.vx || 0) + ux * vr - uy * vt - vx, ay = (S.vy || 0) + uy * vr + ux * vt - vy;
+  if (w) { const [gx, gy] = gravity(B, o.x, o.y); o.vx += ax - gx * DT; o.vy += ay - gy * DT; o.w = (o.w || 0) + (sg * (0.25 + 0.9 * e) - (o.w || 0)) * k; } // (sa pesanteur est compensée)
+  else { o.dvx = (o.dvx || 0) + ax; o.dvy = (o.dvy || 0) + ay; o.w = (o.w || 0) + (sg * (0.12 + 0.3 * e) - (o.w || 0)) * k; }
+}
+const cruHash = (a, b, s) => { const h = Math.sin(a * 127.1 + b * 311.7 + s * 74.7) * 43758.5453; return h - Math.floor(h); };
+function cruVein(i, j, s) { // solidité de la tôle (0 fragile, 1 solide) : taches et veines irrégulières, fixes pour chaque croiseur
+  const f = (x, y, q) => { const a = Math.floor(x), b = Math.floor(y), u = x - a, v = y - b, U = u * u * (3 - 2 * u), V = v * v * (3 - 2 * v); return (cruHash(a, b, q) * (1 - U) + cruHash(a + 1, b, q) * U) * (1 - V) + (cruHash(a, b + 1, q) * (1 - U) + cruHash(a + 1, b + 1, q) * U) * V; };
+  return Math.min(1, Math.abs(f(i / 7, j / 7, s) - 0.5) * 2.6) * 0.65 + f(i / 2.6, j / 2.6, s + 9) * 0.35;
+}
+function cruLensEat(o, S, dt) {
+  const w = !!o.g, rnd = Math.random, id = w ? o.cru : o.id, N = w ? o.pix.length : o.cells.length, ang = w ? o.ang : o.a, c = Math.cos(ang), s = Math.sin(ang), cs = w ? o.cs : o.len / o.gw, csy = w ? o.csy : o.wd / o.gh, RL = S.r * INF_LENS;
+  if (!N) return; const I = new Int32Array(N), J = new Int32Array(N), X = new Float64Array(N), Y = new Float64Array(N), D0 = new Float64Array(N), at = new Set(), col = n => w ? o.pix[n][2] : o.cells[n][2]; let dm = 1e9;
+  for (let n = 0; n < N; n++) { let lx, ly; if (w) { [I[n], J[n]] = o.g[n]; lx = o.pix[n][0]; ly = o.pix[n][1]; } else { I[n] = o.cells[n][0]; J[n] = o.cells[n][1]; lx = ((I[n] + 0.5) / o.gw - 0.5) * o.len; ly = ((J[n] + 0.5) / o.gh - 0.5) * o.wd; }
+    X[n] = o.x + lx * c - ly * s; Y[n] = o.y + lx * s + ly * c; D0[n] = hyp(X[n] - S.x, Y[n] - S.y); if (D0[n] < dm) dm = D0[n]; at.add(I[n] * 1000 + J[n]); }
+  const edge = n => { const k = I[n] * 1000 + J[n]; return !at.has(k + 1000) || !at.has(k - 1000) || !at.has(k + 1) || !at.has(k - 1); }, out = new Set(), hot = [];
+  for (let n = 0; n < N; n++) {
+    const e = (RL - D0[n]) / (RL - S.r); if (e >= 1) { out.add(n); continue; } // avalé
+    const ed = edge(n), v = cruVein(I[n], J[n], id); let r;
+    if (e > 0) { r = (0.05 + 0.3 * e + 2.2 * e * e * e) * (ed ? 1.5 : 0.05) * (0.1 + 3.2 * (1 - v) ** 3); if (ed && e > 0.2 && rnd() < 0.3) hot.push([n, e]); }
+    else { if (!ed) continue; const f = 1 - (D0[n] - dm) / (cs * 26); if (f <= 0) continue; r = 0.3 * f * Math.max(0.15, 1 - (dm - RL) / (RL * 1.6)) * (0.05 + 3 * (1 - v) ** 3); } // hors de la lentille : la coque ne fait que s'effilocher
+    if (rnd() < r * dt) out.add(n);
+  }
+  // une fissure en zigzag, en travers, là où la lentille l'étire : la coque casse en morceaux
+  const inL = []; for (let n = 0; n < N; n += 3) if (D0[n] < RL * 0.92) inL.push(n);
+  if (inL.length > 8 && N >= 140 && wt >= (o.lcT || 0)) { const first = !o.lcT; o.lcT = wt + 0.55 + rnd() * 0.9;
+    if (!first && wrecks.reduce((a, q) => a + (q.cru === id && !q.dead ? 1 : 0), 0) < (infLite() ? 6 : 10)) {
+      let mx = 0, my = 0; for (let n = 0; n < N; n++) { mx += I[n] * cs; my += J[n] * csy; } mx /= N; my /= N; let xx = 0, yy = 0, xy = 0; for (let n = 0; n < N; n++) { const a = I[n] * cs - mx, b = J[n] * csy - my; xx += a * a; yy += b * b; xy += a * b; }
+      const ax = 0.5 * Math.atan2(2 * xy, xx - yy) + (rnd() - 0.5) * 0.9, ca = Math.cos(ax), sa = Math.sin(ax), p = inL[Math.floor(rnd() * inL.length)], u0 = I[p] * cs * ca + J[p] * csy * sa, sd = rnd() * 1000; // (en travers de sa longueur)
+      for (let n = 0; n < N; n++) { const u = I[n] * cs * ca + J[n] * csy * sa, v = (-I[n] * cs * sa + J[n] * csy * ca) / cs, b = Math.floor(v / 5), fr = v / 5 - b, z = ((cruHash(b, 0, sd) * (1 - fr) + cruHash(b + 1, 0, sd) * fr) - 0.5) * 11 + (cruHash(Math.floor(v), 1, sd) - 0.5) * 1.6; if (Math.abs(u - u0 - z * cs) < cs * 1.05) out.add(n); else if (Math.abs(u - u0 - z * cs) < cs * 2.4) hot.push([n, 0.55]); }
+      flashes.push({ x: X[p], y: Y[p], r: 14 + Math.sqrt(N) * 0.6, t0: performance.now(), rgb: '255,215,160', dur: 320 }); } }
+  { const cap = cruDustCap() + 60; if (out.size > cap) { const keep = [...out].sort((a, b) => D0[a] - D0[b]).slice(0, cap); out.clear(); for (const n of keep) out.add(n); } } // (jamais plus de cases que de grains)
+  if (!out.size && !hot.length) return;
+  // la matière arrachée : un grain de la couleur de la tôle par case, d'autres en fusion, et de brèves étincelles
+  const sg = starSpin(visP(S.i), S.i) < 0 ? -1 : 1, [cvx, cvy] = w ? [o.vx, o.vy] : cruV(o), room = Math.max(0, (infLite() ? 1300 : TIDE_MAX) - tideCount), more = Math.min(1.6, room / Math.max(1, out.size * 2));
+  for (const n of out) { const dl = D0[n] || 1, ux = (X[n] - S.x) / dl, uy = (Y[n] - S.y) / dl, e = Math.max(0, Math.min(1, (RL - dl) / (RL - S.r)));
+    for (let m = 0; m < 1 + Math.floor(more + rnd()); m++) { const kt = (10 + 34 * rnd()) * (0.5 + e), ki = 3 + rnd() * 14; tideCount++;
+      particles.push({ x: X[n] + (rnd() - 0.5) * cs, y: Y[n] + (rnd() - 0.5) * cs, vx: cvx - uy * sg * kt - ux * ki + (rnd() - 0.5) * 16, vy: cvy + ux * sg * kt - uy * ki + (rnd() - 0.5) * 16, life: Infinity, max: 1, sz: Math.max(0.5, cs * (m ? 0.14 + rnd() * 0.14 : 0.24 + rnd() * 0.18)), grav: true, slide: true, tide: S.i, tb: 0, nq: 1, fw: 0.1, c: !m || rnd() < 0.35 ? quantRGB(col(n)) : MOLT[1 + Math.floor(rnd() * 3)] }); }
+    if (rnd() < (infLite() ? 0.25 : 0.6)) { const a = rnd() * Math.PI * 2, v = 12 + rnd() * 55, lf = 0.35 + rnd() * 1.1; particles.push({ x: X[n], y: Y[n], vx: cvx + Math.cos(a) * v, vy: cvy + Math.sin(a) * v, life: lf, max: lf, rgb: rnd() < 0.3 ? '190,215,255' : MOLT[Math.floor(rnd() * 4)], sz: Math.max(0.4, cs * (0.1 + rnd() * 0.14)), nq: 1 }); } }
+  const glow = new Map(); for (const [n, e] of hot) if (!out.has(n)) glow.set(n, MOLT[Math.max(0, Math.min(4, Math.floor((1 - e) * 5 + rnd() - 0.5)))]); // les bords rongés rougeoient
+  if (w) {
+    if (!o.full) o.full = cruWhole(o);
+    for (const [n, q] of glow) { o.pix[n][2] = q; o.pix[n][3] = 0; } o.cvDirty = true;
+    if (out.size) cruTrim(o, n => !out.has(n)); if (o.pix.length < 8) { cruWreckEnd(o, S, true); return; }
+    if (out.size) { const l = cruComps(o.g.map(([i, j], n) => [i, j, o.pix[n][2]]), 8); // cassé : chaque partie devient un morceau
+      if (l.length > 1) cruLensPieces(o, l, { x: o.x, y: o.y, ang: o.ang, cs: o.cs, csy: o.csy, ox: o.ox, oy: o.oy }, o.cru, S, o.vx, o.vy, o.w || 0, o.hits || 1, o.lv || 1); }
+    return;
+  }
+  o.cells = o.cells.map((q, n) => glow.has(n) ? [q[0], q[1], glow.get(n)] : q).filter((_, n) => !out.has(n));
+  if (o.cells.length < 12) { cruDust(o, o.cells, S); o.dead = true; o.gone = true; flashes.push({ x: o.x, y: o.y, r: 24 + o.len * 0.06, t0: performance.now(), rgb: '255,220,170', dur: 450 }); return; }
+  { let mx = 0, my = 0; for (const q of o.cells) { mx += q[0] + 0.5; my += q[1] + 0.5; } o.cen = [(mx / o.cells.length / o.gw - 0.5) * o.len, (my / o.cells.length / o.gh - 0.5) * o.wd]; }
+  if (out.size) { const l = cruComps(o.cells, 8); if (l.length > (o.nc || (o.nc = cruParts(o)))) { cruLensPieces(o, l, cruSrc(o).F, o.id, S, cvx, cvy, o.w || 0, 1, 1); return; } }
+  cruRender(o);
+}
+function cruLensPieces(o, parts, F, cid, S, vx, vy, vw, hits, lv) { // les parties séparées s'écartent les unes des autres ; les miettes partent en grains
+  const kept = new Set(); o.dead = true; if (o.g && o.cv) { freeCv(o.cv); o.cv = null; }
+  for (const l of parts) { for (const q of l) kept.add(q[0] * 1000 + q[1]);
+    const p = cruPiece(l.map(([i, j, cc]) => ({ i, j, col: cc })), F, cid, hits), dx = p.x - o.x, dy = p.y - o.y, d = hyp(dx, dy) || 1, k = 16 + Math.random() * 16;
+    p.vx = vx - vw * dy + dx / d * k; p.vy = vy + vw * dx + dy / d * k; p.w = vw + (Math.random() - 0.5) * 0.9; p.lv = lv; p.born = wt; p.lcT = wt + 0.5 + Math.random() * 1.2; wrecks.push(p); }
+  const ca = Math.cos(F.ang), sa = Math.sin(F.ang), sg = starSpin(visP(S.i), S.i) < 0 ? -1 : 1, src = o.g ? o.g.map(([i, j], n) => [i, j, o.pix[n][2]]) : o.cells;
+  for (const [i, j, cc] of src) { if (kept.has(i * 1000 + j)) continue; const lx = (i + 0.5) * F.cs - F.ox, ly = (j + 0.5) * F.csy - F.oy, x = F.x + lx * ca - ly * sa, y = F.y + lx * sa + ly * ca, a = Math.atan2(S.y - y, S.x - x) - sg * Math.PI / 2, kt = 14 + Math.random() * 22;
+    tideCount++; particles.push({ x, y, vx: vx + Math.cos(a) * kt, vy: vy + Math.sin(a) * kt, life: Infinity, max: 1, sz: Math.max(0.5, F.cs * 0.35), grav: true, slide: true, tide: S.i, tb: 0, fw: 0.1, c: cc }); }
 }
 function cruRingCut(o, S) {
   if (o.dead || !o.hull || o.hull.length < 3 || o.cells.length < 24) return false;

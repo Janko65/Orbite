@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 503; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 504; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -129,7 +129,7 @@ function anchoredHit() {
   for (const b of B) {
     if (b.gone || b.i === gammaAtt.b) continue;
     const dx = ship.x - b.x, dy = ship.y - b.y, d = hyp(dx, dy) || 1;
-    if (b.za && d < b.za) return { crash: 'aspire', p: b.i };
+    if (b.za && d < b.za) { if (b.bh && d > b.r + HULL_R) continue; return { crash: 'aspire', p: b.i }; }
     if (d < Math.max(b.r, surfR(b, dx / d, dy / d)) + HULL_R * 0.9) return { crash: b.star ? 'star' : 'speed', p: b.i }; // (rayon d'origine : même dans le cratère qu'il creuse, l'astre écrase le vaisseau)
   }
   return null;
@@ -2034,6 +2034,33 @@ function shipWear(dt) {
     break;
   }
 }
+// lentille d'un trou noir (niveaux) : comme en mode infini, on y est englué et tiré vers lui, de plus en plus fort, au lieu d'être happé
+// dès le bord ; le vaisseau s'effrite pendant ce temps (sans effet sur le vol). Gaz à fond (ou Gamma), on peut s'en extirper ; seul son cœur tue
+const BH_LENS = 6.5; let bhTrap = null;
+const bhSoft = Bs => { if (!infMode && L._dyn && L._dyn.bh) for (const b of Bs) if (b.bh) b.za = 0; return Bs; }; // les astres vus par le vaisseau : la zone d'un trou noir ne tue plus d'un coup, seul son cœur
+const bhCore = r => { if (r.crash === 'star' && !infMode && L._dyn && L._dyn.bh && L._dyn.bh[r.p]) r.crash = 'aspire'; return r; }; // tombé dans son cœur : englouti
+function bhGlue(dt) {
+  if (infMode) return;
+  let H = null, best = 1e9; if (launched && B && L._dyn && L._dyn.bh) for (const b of B) if (b && b.bh && !b.gone) { const d = hyp(ship.x - b.x, ship.y - b.y); if (d < b.r * BH_LENS && d < best) { best = d; H = b; } }
+  if (!H) { bhTrap = null; return; }
+  if (!bhTrap || bhTrap.i !== H.i) bhTrap = { i: H.i, t: 0 };
+  const T = bhTrap; T.t += dt;
+  const dx = H.x - ship.x, dy = H.y - ship.y, d = Math.max(1, hyp(dx, dy)), ux = dx / d, uy = dy / d;
+  if (!gammaOn) { // sa vraie gravité est remplacée par la glu : une traction qui grandit, et un freinage qui retient tout mouvement
+    const [gx, gy] = shipGravity([H], ship.x, ship.y), pull = 7 + 15 * T.t, k = Math.max(0, 1 - 1.8 * dt);
+    ship.vx += (-gx + ux * pull) * dt; ship.vy += (-gy + uy * pull) * dt;
+    ship.vx = H.vx + (ship.vx - H.vx) * k; ship.vy = H.vy + (ship.vy - H.vy) * k;
+  }
+  // il se désagrège, d'abord du côté du trou noir : ses pixels filent en spirale, comme trop près d'une étoile
+  const e = Math.max(0, Math.min(1, 1 - (d - H.r) / (H.r * (BH_LENS - 1)))), dir = starSpin(visP(H.i), H.i) < 0 ? -1 : 1, n = Math.floor(dt * (22 + 95 * e) + Math.random());
+  ship.wear = Math.max(ship.wear || 0, Math.min(0.45, (ship.wear || 0) + dt * (0.03 + 0.12 * e)));
+  for (let k = 0; k < n && tideCount < TIDE_MAX + 800; k++) {
+    tideCount++; const a = Math.atan2(uy, ux) + (Math.random() - 0.5) * 2.2, rr = Math.random() * HULL_R * 0.8, ca = Math.cos(a), sa = Math.sin(a), ta = a - dir * Math.PI / 2, kt = 14 + Math.random() * 22, kin = 8 + Math.random() * 16;
+    particles.push({ x: ship.x + ca * rr, y: ship.y + sa * rr, vx: ship.vx + Math.cos(ta) * kt + ux * kin + (Math.random() - 0.5) * 6, vy: ship.vy + Math.sin(ta) * kt + uy * kin + (Math.random() - 0.5) * 6,
+      life: Infinity, max: 1, sz: 0.35 + Math.random() * 0.35, grav: true, slide: true, tide: H.i, free: 'ship', tb: 0, c: Math.random() < 0.6 ? '216,216,216' : Math.random() < 0.5 ? '255,168,72' : '120,140,170' });
+  }
+  banner('Piégé par le trou noir !', 'stab');
+}
 function drawShipWear(x, y, ang, unit, wear) {
   const k = measureShip(shipKind), n = Math.round(wear / 0.1 * 46), rnd = rng(9173);
   ctx.save(); ctx.translate(x, y); ctx.rotate(ang + Math.PI / 2); ctx.translate(0, HULL_R - 8.6 * unit); ctx.scale(unit, unit);
@@ -3070,7 +3097,7 @@ function tick() {
   if (infMode) infRecTick(); // recyclage en cours : la jauge Gamma descend, celle du gaz monte
   for (let k = 0; k < SUB && !hold && !gammaOn && (launched || !sp0.spin || sp0.star); k++) {
     if (th) fuel = Math.max(0, fuel - h * (th.fuel ?? th.p));
-    const r = physStep(launched ? snapshot(L, wt + k * h) : B0, ship, th, h);
+    const r = bhCore(physStep(launched ? bhSoft(snapshot(L, wt + k * h)) : B0, ship, th, h));
     if (r.crash && infMode && infCrash(r)) continue; // bouclier
     if (r.crash) { lose(r.crash, r.p ?? -1); return; }
     if (infMode && r.contact >= 0 && r.wasAir > 0) { if (infCrash({ crash: 'speed', p: r.contact })) continue; lose('speed', r.contact); return; } // « Vers l'infini » : impossible de se poser
@@ -3094,7 +3121,7 @@ function tick() {
     ship.x = b.x + dx; ship.y = b.y + dy; ship.vx = b.vx - w * dy + ux * q.vr - uy * q.vt; ship.vy = b.vy + w * dx + uy * q.vr + ux * q.vt; ship.ang = a; ship.airT += DT;
     if (q.rho <= floor) { // il touche le sol : pose (ou casse) par la physique normale, à la vitesse de sa descente
       q.vt = 0; ship.vx = b.vx - w * dy + ux * q.vr; ship.vy = b.vy + w * dx + uy * q.vr; // en se posant, il garde la vitesse de rotation du sol (aucun glissement)
-      const r = physStep(B, ship, null, h);
+      const r = bhCore(physStep(bhSoft(snapshot(L, wt)), ship, null, h));
       if (r.crash) { lose(r.crash, r.p ?? -1); return; }
       if (r.contact >= 0) { landed = true; if (r.wasAir > 0.5) landedOn = r.contact; }
     }
@@ -3105,7 +3132,7 @@ function tick() {
     const p = visP(b.i);
     if (hasRings(p) && !(L._dyn && L._dyn.ringFree && L._dyn.ringFree[b.i]) && inRings(p, b.x, b.y, ship.x, ship.y)) { breakRings(p, b.i, b.x, b.y); if (infMode) infMood('🫨'); } // (défi : le pilote traverse un anneau)
   }
-  shipWear(DT); shipOnGround = landed; assistTick(landed);
+  shipWear(DT); bhGlue(DT); shipOnGround = landed; assistTick(landed);
   { // « Se poser sur… » alors qu'on y est déjà posé : l'objectif est validé sans avoir à redécoller
     const st = L.steps[mission.step], ti = st && st.type === 'land' ? (B[st.p] && !B[st.p].gone ? st.p : aliasOf(L, st.p)) : -1, tb = ti >= 0 ? B[ti] : null;
     if (landedOn < 0 && landed && departed && tb && !tb.gone && !tb.star) { const dx = ship.x - tb.x, dy = ship.y - tb.y, d = hyp(dx, dy) || 1; if (d <= surfR(tb, dx / d, dy / d) + HULL_R + 1.5) landedOn = ti; }
