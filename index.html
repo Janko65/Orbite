@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 515; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 517; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -1413,7 +1413,7 @@ function drawBody0(Bs, b) {
       if (hp) profPath(x, y, hp, 1 / scale); else { ctx.beginPath(); ctx.arc(x, y, p.r + 1 / scale, 0, Math.PI * 2); } ctx.stroke();
     }
     if (hp && !(typeof gulpHp !== "undefined" && gulpHp)) { // fond des cratères : croûte sombre, magma rougeoyant (planètes), noyau à nu
-      const rc = D.rc[b.i], rm = p.r * magmaK(b.i);
+      const rc = D.rc[b.i], rm = p.r * magmaK(b.i), fd = D.bh && typeof gulpScar === 'function' ? gulpScar(b.i) : 1; if (fd < 1) ctx.lineCap = 'round'; // (fd : morceau pris dans la lentille d'un trou noir, son bord en feu s'éteint en douceur)
       for (let k = 0; k < PROF_N; k++) {
         const h0 = hp[k], h1 = hp[(k + 1) % PROF_N], H = D.h[b.i];
         const a0 = k / PROF_N * Math.PI * 2 + profOff, a1 = (k + 1) / PROF_N * Math.PI * 2 + profOff, hm = (h0 + h1) / 2;
@@ -1421,13 +1421,15 @@ function drawBody0(Bs, b) {
         const deep = Math.min(H[k], H[(k + 1) % PROF_N]) <= p.r - 0.6 && hm > rc + 0.4, open = deep && rm && hm < rm; // vrai relief (sans l'ondulation)
         const sc = D.scar && D.scar[b.i], sa = sc ? Math.max(0, 1 - (wt - Math.max(sc[k], sc[(k + 1) % PROF_N])) / SCAR_TIME) : 0;
         if (!deep) continue;
+        if (open && fd <= 0.02) continue;
         if (open) { // magma à nu : il rougeoie et palpite
           const fl = 0.75 + 0.25 * Math.sin(performance.now() / 180 + k * 1.7);
-          ctx.globalCompositeOperation = 'lighter'; seg(12, `rgba(255,80,10,${0.18 * fl})`); seg(6, `rgba(255,120,30,${0.35 * fl})`); ctx.globalCompositeOperation = 'source-over';
-          seg(2.5, `rgba(255,${190 + 40 * fl | 0},110,1)`);
+          ctx.globalCompositeOperation = 'lighter'; seg(12 * fd, `rgba(255,80,10,${0.18 * fl})`); seg(6 * fd, `rgba(255,120,30,${0.35 * fl})`); ctx.globalCompositeOperation = 'source-over';
+          seg(2.5 * fd, `rgba(255,${190 + 40 * fl | 0},110,1)`);
         }
         else if (sa <= 0.02) seg(1.6, 'rgba(25,20,16,0.6)');
       }
+      if (fd < 1) ctx.lineCap = 'butt';
     }
   } else if (hp) ctx.restore();
   if (rings) drawRings(p, x, y, true, b.i, hp);
@@ -3670,6 +3672,16 @@ function unhookAcc(q, u, Bt, t) { // [ax, ay] : l'ancienne orbite qui lâche, le
     ax += g * dx / d; ay += g * dy / d; const vt = (-(q.vx - o.vx) * dy + (q.vy - o.vy) * dx) / d, c = 0.05 * k * vt; ax += c * dy / d; ay -= c * dx / d; } // (il perd peu à peu son élan de côté : il finit toujours par tomber)
   return [ax, ay];
 }
+// vitesse limite près d'un trou noir : un astre y tombe toujours vers le centre, mais sans s'emballer, pour qu'on ait le temps de le
+// voir se défaire. Plein effet dans la lentille ; au-delà, la limite s'élargit puis disparaît. Celui qui arrive trop vite ralentit peu à peu.
+const BH_V = 0.62, BH_BRK = 2.2; // vitesse limite (en rayons du trou noir par seconde) ; douceur du ralentissement
+function bhNear(Bt, i) { const D = L._dyn, q = Bt[i]; let o = null; for (const k in D.bh) { const S = Bt[k]; if (!S || S.gone || +k === i) continue; const x = (hyp(q.x - S.x, q.y - S.y) - q.r) / (S.r * BH_LENS); if (x < 2.5 && (!o || x < o.x)) o = { S, x }; } return o; }
+const bhSpeeds = ids => { const D = L._dyn, Bt = snapshot(L, wt), V = {}; for (const i of ids) { if (D.bh[i] || (D.eat && D.eat[i])) continue; const o = bhNear(Bt, i); if (o) V[i] = hyp(D.st[i].vx - o.S.vx, D.st[i].vy - o.S.vy); } return V; };
+function bhSpeedCap(ids, V, dt) {
+  const D = L._dyn, Bt = snapshot(L, wt + dt);
+  for (const i of ids) { if (V[i] === undefined) continue; const o = bhNear(Bt, i); if (!o) continue; const st = D.st[i], S = o.S, x = Math.max(0, o.x - 1), vm = Math.max(12, Math.min(38, S.r * BH_V)) * (1 + 5 * x * x + 1.2 * x), vx = st.vx - S.vx, vy = st.vy - S.vy, v = hyp(vx, vy);
+    const to = Math.max(vm, V[i] - Math.max(0, V[i] - vm) * Math.min(1, BH_BRK * dt)); if (v > to) { st.vx = S.vx + vx / v * to; st.vy = S.vy + vy / v * to; } }
+}
 function stepDyn(dt) {
   const D = L._dyn; if (!D) return;
   // (plus de décrochage « par contagion » : un astre ne quitte son orbite que s'il est percuté, jamais parce que la gravité autour de lui a changé)
@@ -3682,6 +3694,7 @@ function stepDyn(dt) {
   if (D.heat) for (const k in D.heat) { const hd = D.heat[k]; if (!hd.full && !D.gone[k] && crustLoss(+k) - (hd.l0 || 0) >= 0.5 * (1 - (hd.l0 || 0))) { hd.full = true; hd.t0 = Math.min(hd.t0, wt - 0.9); } } // plus de la moitié de la croûte arrachée : la fusion gagne toute la planète
   const ids = Object.keys(D.st).map(Number).filter(i => !D.gone[i]);
   if (ids.length) {
+    const cap0 = D.bh ? bhSpeeds(ids) : null;
     const n = SUB, h = dt / n;
     for (let s = 0; s < n; s++) {
       const t = wt + s * h, Bt = snapshot(L, t);
@@ -3689,6 +3702,7 @@ function stepDyn(dt) {
       ids.forEach((i, k) => { const st = D.st[i]; st.x += st.vx * (t - st.t); st.y += st.vy * (t - st.t); st.t = t; if (L.planets[i].star) return; st.vx += acc[k][0] * h; st.vy += acc[k][1] * h; }); // les étoiles ne subissent pas la gravité // un trou noir garde sa lente dérive
     }
     for (const i of ids) { const st = D.st[i]; st.x += st.vx * (wt + dt - st.t); st.y += st.vy * (wt + dt - st.t); st.t = wt + dt; }
+    if (cap0) bhSpeedCap(ids, cap0, dt);
     if (D.bh) for (const i of ids) if (D.bh[i]) { const v = (D.bhv || {})[i] || [0, 0]; D.st[i].vx = v[0]; D.st[i].vy = v[1]; } // trou noir : lente dérive, insensible à la gravité
     if (D.eat) for (const i of ids) { const e = D.eat[i]; if (!e || e.saw) continue; const S = snapshot(L, wt)[e.s]; if (!S || S.gone) continue; // dévoré : il s'enfonce lentement dans l'étoile, en tournant avec elle
       const st = D.st[i], dx = st.x - S.x, dy = st.y - S.y, d = hyp(dx, dy) || 1, ux = dx / d, uy = dy / d, rvx = st.vx - S.vx, rvy = st.vy - S.vy, sg = starSpin(visP(e.s), e.s) < 0 ? -1 : 1;
@@ -3869,14 +3883,14 @@ function drawScars() {
   ctx.save(); ctx.lineCap = 'round';
   for (const k0 in D.scar) {
     const i = +k0, o = B[i], sc = D.scar[i], H = D.h[i], p = L.planets[i]; if (!o || o.gone || !H || D.gone[i] || (D.bh && typeof gulpOwn === 'function' && gulpOwn(i))) continue; // (en plaques ou liquide près d'un trou noir : la casse a sa propre lueur)
-    const rt = D.rot && D.rot[i], off = rt ? rt - (D.rotN[i] || 0) * 2 * Math.PI / PROF_N : 0;
+    const rt = D.rot && D.rot[i], off = rt ? rt - (D.rotN[i] || 0) * 2 * Math.PI / PROF_N : 0, fd = D.bh && typeof gulpScar === 'function' ? gulpScar(i) : 1;
     for (let k = 0; k < PROF_N; k++) {
-      const k1 = (k + 1) % PROF_N, sa = Math.max(0, 1 - (wt - Math.max(sc[k], sc[k1])) / SCAR_TIME) * glowK(i); if (sa <= 0.01) continue;
+      const k1 = (k + 1) % PROF_N, sa = Math.max(0, 1 - (wt - Math.max(sc[k], sc[k1])) / SCAR_TIME) * glowK(i) * fd; if (sa <= 0.01) continue;
       const a0 = k / PROF_N * Math.PI * 2 + off, a1 = (k + 1) / PROF_N * Math.PI * 2 + off, h0 = H[k] - 0.6, h1 = H[k1] - 0.6;
       const x0 = o.x + Math.cos(a0) * h0, y0 = o.y + Math.sin(a0) * h0, x1 = o.x + Math.cos(a1) * h1, y1 = o.y + Math.sin(a1) * h1;
       if (inOther(i, (x0 + x1) / 2, (y0 + y1) / 2)) continue; // ce bord est à l'intérieur d'un autre astre (en plein croisement) : caché
       const fl = 0.7 + 0.3 * Math.sin(now / 170 + k * 1.7), tw = Math.max(0, Math.sin(now / 95 + k * 2.3) * Math.sin(now / 260 + k * 0.9));
-      const seg = (w, c) => { ctx.strokeStyle = c; ctx.lineWidth = w / scale; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); };
+      const seg = (w, c) => { ctx.strokeStyle = c; ctx.lineWidth = w / scale * (0.15 + 0.85 * fd); ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke(); };
       ctx.globalCompositeOperation = 'lighter'; seg(11, `rgba(255,80,10,${0.18 * fl * sa})`); seg(5.5, `rgba(255,125,35,${0.35 * fl * sa})`); ctx.globalCompositeOperation = 'source-over';
       seg(2.3, `rgba(255,${165 + 70 * tw | 0},${80 + 80 * tw | 0},${(0.6 + 0.4 * tw) * Math.min(1, sa * 1.5)})`);
       if (tw > 0.75) { ctx.fillStyle = `rgba(255,245,200,${(tw - 0.75) * 4 * sa})`; ctx.beginPath(); ctx.arc((x0 + x1) / 2, (y0 + y1) / 2, 1.6 / scale, 0, Math.PI * 2); ctx.fill(); } // étincelle
@@ -4658,6 +4672,7 @@ function tidalStrip(dt, Bt) {
         ringRelease(o.i, o.x + dx / d * o.r * 2, o.y + dy / d * o.r * 2, 8); beltRelease(o.i, o.x + dx / d * o.r * 2, o.y + dy / d * o.r * 2);
         const u = Math.min(1, Math.max(0, (dz - (d - o.r)) / Math.max(1, dz - S.r))), A0 = Math.PI * p.r * p.r;
         D.zl = D.zl || {}; const lost = D.zl[o.i] || 0, kl = 1 - (d - surfR(o, dx, dy) - S.r) / (S.r * (BH_LENS - 1)); // kl : 0 au bord de la lentille, 1 au contact
+        if (kl > 0.35 && magmaK(o.i) && !(D.heat && D.heat[o.i] && D.heat[o.i].full)) (D.heat = D.heat || {})[o.i] = { lx: dx / d * o.r * 0.9, ly: dy / d * o.r * 0.9, t0: wt, full: true }; // planète magmatique à mi-chemin dans la lentille : la fusion part de la cassure et la gagne peu à peu
         if (kl > 0 && lost < (0.06 + 0.44 * Math.min(1, kl) ** 1.4) * A0) { // dans la lentille : il se décompose pour de bon, de plus en plus fort à mesure qu'il approche (jusqu'à la moitié avant le contact)
           const h = D.h[o.i], k = Math.min(1, kl); let a0 = 0; for (const r of h) a0 += r * r;
           const am = (1.5 + (3 + 0.11 * p.r) * k * (0.4 + 0.6 * k)) * dt;
