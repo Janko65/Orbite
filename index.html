@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 518; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 519; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -4680,6 +4680,7 @@ function tidalStrip(dt, Bt) {
           else lensWear(o.i, a, am, S, 0, infLite());
           let a1 = 0; for (const r of h) a1 += r * r; D.zl[o.i] = lost + (a0 - a1) * Math.PI / PROF_N;
           if (Math.random() < dt * 8 * k) zoneDust(o, S, k, 0.05); }
+        else if (heatOf(o.i) >= 0.5 && !rockGlow(o.i)) { if (kl <= 0) zoneDust(o, S, u, dt * 0.5); else zoneDust(o, S, u, dt); } // boule en fusion hors de la lentille : liquide, elle reste ronde (sa face tournée vers le trou n'est pas rabotée), quelques pixels seulement s'en échappent
         else if (lost < 0.06 * A0) { const h = D.h[o.i]; let a0 = 0; for (const r of h) a0 += r * r;
           surfWear(o.i, a, (1.5 + 8 * u * u) * dt, S);
           let a1 = 0; for (const r of h) a1 += r * r; D.zl[o.i] = lost + (a0 - a1) * Math.PI / PROF_N; }
