@@ -448,15 +448,28 @@ function fly(L, P, pts, tmax) {
   return res(false);
 }
 
+// l'étoile dont la zone d'aspiration contient ce point (le vaisseau y est happé, sans aucune chance) ; un trou noir a sa propre règle
+function suckedBy(B, x, y) { for (const b of B) if (b.star && !b.gone && !b.bh && b.za && hyp(x - b.x, y - b.y) < b.za) return b; return null; }
+// lentille d'un trou noir (niveaux) : la même glu que pour le vaisseau (bhGlue), pour que la trajectoire prévue soit la vraie
+function holeGlue(B, x, y, vx, vy, glu, gT, h, first) {
+  let H = null, best = 1e9; for (const b of B) if (b.bh && !b.gone) { const d = hyp(x - b.x, y - b.y); if (d < b.r * 6.5 && d < best) { best = d; H = b; } }
+  if (!H) return [vx, vy, -1, 0];
+  if (glu !== H.i) gT = first && typeof bhTrap !== 'undefined' && bhTrap && bhTrap.i === H.i ? bhTrap.t : 0; gT += h;
+  const d = Math.max(1, best), ux = (H.x - x) / d, uy = (H.y - y) / d, g = H.m / (d * d), p = 7 + 15 * gT - g, k = Math.max(0, 1 - 1.8 * h);
+  vx += ux * p * h; vy += uy * p * h; return [H.vx + (vx - H.vx) * k, H.vy + (vy - H.vy) * k, H.i, gT];
+}
 // Trajectoire sans poussée (10 s max) depuis l'état o (o.tw = temps monde) : s'arrête à l'impact ou hors de l'écran
 function predict(L, o) {
   let x = o.x, y = o.y, vx = o.vx, vy = o.vy;
-  const h = 1 / 120, path = [[x, y]], t0 = o.tw || 0;
+  const h = 1 / 120, path = [[x, y]], t0 = o.tw || 0; let glu = -1, gT = 0;
   for (let i = 1; i <= 1200; i++) {
     const B = snapshot(L, t0 + i * h);
     const [ax, ay] = gravity(B, x, y);
-    vx += ax * h; vy += ay * h; x += vx * h; y += vy * h;
+    vx += ax * h; vy += ay * h;
+    if (L._dyn && L._dyn.bh) [vx, vy, glu, gT] = holeGlue(B, x, y, vx, vy, glu, gT, h, i === 1);
+    x += vx * h; y += vy * h;
     if (i % 6 === 0) path.push([x, y]);
+    const S = suckedBy(B, x, y); if (S) { path.push([x, y]); return { path, hit: { x, y, t: i * h, p: S.i, star: true, crash: true, aspire: true } }; }
     if (inBelt(B, x, y)) { path.push([x, y]); return { path, hit: { x, y, t: i * h, crash: true } }; }
     for (const p of B) {
       const d = hyp(x - p.x, y - p.y);
@@ -468,6 +481,7 @@ function predict(L, o) {
     }
     if (x < -OUT_MARGIN || x > WORLD_W + OUT_MARGIN || y < -OUT_MARGIN || y > worldH(L) + OUT_MARGIN) break;
   }
+  if (glu >= 0) { path.push([x, y]); return { path, hit: { x, y, t: 10, p: glu, star: true, crash: true, aspire: true } }; } // englué dans la lentille d'un trou noir : il n'en sortira pas
   return { path, hit: null };
 }
 
