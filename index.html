@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 507; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 509; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -1200,6 +1200,7 @@ function drawBody(Bs, b) { // rotation dans le plan : le profil abîmé tourne p
   const D = L._dyn, rt = D && D.rot && D.rot[b.i];
   profOff = rt ? rt - (D.rotN[b.i] || 0) * 2 * Math.PI / PROF_N : 0;
   if (D && D.bh && D.bh[b.i]) { profOff = 0; drawBlackHole(b); return; }
+  if (D && D.bh && typeof gulpBody === 'function' && gulpBody(Bs, b)) return; // rocheux ou magmatique dans la lentille d'un trou noir : la casse (infini.js, pur décor)
   if (dawn && dawn.i === b.i || D && D.gr && D.gr[b.i] > 1) { // étoile qui a grossi : sa texture est repeinte dans sa nouvelle couleur (par paliers)
     const q = Math.round(liveTemp(b.i) * 40);
     if (texQCur[b.i] !== q) { texQCur[b.i] = q; const p = liveStarP(b.i); freeCv(textures[b.i]); textures[b.i] = paintBody(p, p.r * scale * dpr, lvl * 97 + b.i * 13 + 7); bodyRGB[b.i] = undefined; }
@@ -1253,9 +1254,10 @@ function drawBody0(Bs, b) {
   if (D && D.gone[b.i]) return; // absorbé par un autre astre
   if (infGlobeOk(b.i)) { if (!homeTrHide()) drawHomeGlobe(b.x, b.y, b.r, globeLight(b.x, b.y), globeFrac(), Infinity, scale); return; } // « Vers l'infini » : la planète de l'accueil
   let hp = D ? D.h[b.i] : null; // surface abîmée (une étoile aussi, quand un trou noir ou une étoile plus lourde l'arrache)
-  const hd = D && D.heat && D.heat[b.i], cov = hd ? heatOf(b.i) : 0, tt = performance.now() / 1000;
+  let hd = D && D.heat && D.heat[b.i]; if (hd && typeof gulpRaw !== "undefined" && gulpRaw) hd = null; if (typeof gulpRaw !== "undefined" && gulpRaw === 2) hp = null; /* (image d'une plaque : la peau intacte) */ const cov = hd ? heatOf(b.i) : 0, tt = performance.now() / 1000;
   const lava = D && D.lava ? D.lava[b.i] || 0 : 0;
   if (hp && cov > 0) hp = hp.map((v, k) => v + (cov * 1.4 + lava * 3) * Math.sin(k * 0.7 + tt * (1.1 + lava) + b.i) * Math.sin(k * 0.23 - tt * 0.6)); // en fusion : la surface ondule (fort tant qu'elle est lave)
+  if (hp && p.star && D.bh && typeof gulpSoft === 'function') hp = gulpSoft(b.i, hp, tt); // étoile entamée par un trou noir : contour de gaz
   if (p.star) {
     const c = liveRGB(b.i, p).join(','), lu = liveLum(b.i, p), R = p.r * (2 + lu); // halo de la couleur de l'étoile, plus grand si elle est intense
     const gl = ctx.createRadialGradient(x, y, p.r * 0.9, x, y, R);
@@ -3600,7 +3602,7 @@ function debris(i, cut, ivx, ivy, power, aim, vent) { // vent : direction de sor
         vx = b.vx + ox2 * v + (ivx - b.vx) * 0.15; vy = b.vy + oy2 * v + (ivy - b.vy) * 0.15;
       }
       n++;
-      if (aim) { if (tideCount < TIDE_MAX) { tideCount++; particles.push({ x, y, vx, vy, life: Infinity, max: 1, sz: 0.6 + Math.random() * 0.7, grav: true, slide: true, tide: aim.i, free: i, tb: 0, c: quantRGB(rr < rm ? '255,170,80' : texPixel(i, ca * rr, sa * rr) || bodyColor(i)) }); } continue; } // grain de sa surface (sa couleur), qui chauffe en approchant // la marée l'emporte : l'astre d'origine ne le retient plus // aspiré : un filet de matière brûlante
+      if (aim) { if (tideCount < TIDE_MAX) { tideCount++; particles.push({ x, y, vx, vy, life: Infinity, max: 1, sz: 0.6 + Math.random() * 0.7, grav: true, slide: true, tide: aim.i, free: i, tb: 0, c: p.star && aim.bh ? quantRGB(starRGB(p).join(',')) : quantRGB(rr < rm ? '255,170,80' : texPixel(i, ca * rr, sa * rr) || bodyColor(i)) }); } continue; } // grain de sa surface (sa couleur), qui chauffe en approchant // la marée l'emporte : l'astre d'origine ne le retient plus // aspiré : un filet de matière brûlante
       if (rr < rm) { // couche de magma : tout part en bulles brûlantes (une bulle pour ~3 cellules, plus grosses), qui refroidissent en vol
         if (Math.random() < 0.34) particles.push({ x, y, vx: vx * 0.85, vy: vy * 0.85, life: Infinity, max: 1, rgb: '255,210,120', sz: sz * (1.4 + Math.random() * 1.4), grav: true, slide: true, magma: 0 });
         continue;
@@ -3663,7 +3665,7 @@ function stepDyn(dt) {
     if (D.bh) for (const i of ids) if (D.bh[i]) { const v = (D.bhv || {})[i] || [0, 0]; D.st[i].vx = v[0]; D.st[i].vy = v[1]; } // trou noir : lente dérive, insensible à la gravité
     if (D.eat) for (const i of ids) { const e = D.eat[i]; if (!e || e.saw) continue; const S = snapshot(L, wt)[e.s]; if (!S || S.gone) continue; // dévoré : il s'enfonce lentement dans l'étoile, en tournant avec elle
       const st = D.st[i], dx = st.x - S.x, dy = st.y - S.y, d = hyp(dx, dy) || 1, ux = dx / d, uy = dy / d, rvx = st.vx - S.vx, rvy = st.vy - S.vy, sg = starSpin(visP(e.s), e.s) < 0 ? -1 : 1;
-      const k = Math.min(1, (e.fast ? 1.2 : 2.5) * dt), vr = (rvx * ux + rvy * uy) * (1 - k) + (-(8 + 0.1 * L.planets[i].r)) * k, vt = (-rvx * uy + rvy * ux) * (1 - k) + sg * 8 * k;
+      const k = Math.min(1, (e.fast ? 1.2 : 2.5) * dt), vr = (rvx * ux + rvy * uy) * (1 - k) + (-(8 + 0.1 * L.planets[i].r)) * (S.bh ? 0.5 : 1) * k, vt = (-rvx * uy + rvy * ux) * (1 - k) + sg * 8 * k;
       st.vx = S.vx + ux * vr - uy * vt; st.vy = S.vy + uy * vr + ux * vt; }
     if (D.asp) for (const i of ids) { if ((D.eat && D.eat[i]) || (D.saw && D.saw[i])) continue; const S = D.asp[i] !== undefined ? snapshot(L, wt)[D.asp[i]] : null; if (!S || S.gone) continue; // zone d'aspiration : il glisse lentement vers l'étoile (chute bridée), en tournant
       const st = D.st[i], dx = st.x - S.x, dy = st.y - S.y, d = hyp(dx, dy) || 1, ux = dx / d, uy = dy / d, rvx = st.vx - S.vx, rvy = st.vy - S.vy;
@@ -3672,6 +3674,7 @@ function stepDyn(dt) {
     if (D.drift) for (const i of ids) { const H = D.drift[i] !== undefined && !D.gone[D.drift[i]] ? snapshot(L, wt)[D.drift[i]] : null; if (!H || (D.bh && D.bh[i]) || (D.bin && (D.bin.a === i || D.bin.b === i)) || (D.merge && D.merge.s === i)) continue; // (en pleine danse avec une autre étoile : c'est la danse qui la mène) // étoile attirée, très très lentement, par une étoile alourdie
       const st = D.st[i], dx = H.x - st.x, dy = H.y - st.y, d = hyp(dx, dy) || 1; st.vx += dx / d * 0.25 * dt; st.vy += dy / d * 0.25 * dt; const v = hyp(st.vx, st.vy); if (v > 3) { st.vx *= 3 / v; st.vy *= 3 / v; } }
   }
+  if (D.bh && ids.length) lensBrake(ids, dt);
   L.planets.forEach((p0, i) => { const p = visP(i); // rotation dans le plan de l'écran : le profil (cratères, lave) tourne avec l'astre, secteur par secteur
     const bt = D.bhTurn && D.bhTurn[i], tw = bt && wt - bt.t < 0.25 ? bt.v : 0; // (+ la lente rotation qui tourne sa pointe vers un trou noir)
     const wi = (D.w && D.w[i]) || 0; // + la rotation donnée par les chocs (en roue)
@@ -3736,6 +3739,17 @@ function stepDyn(dt) {
     for (let n = 0; n < PROF_N; n++) h[n] = Math.max(rc, o[n] + al * (o[(n + PROF_N - 1) % PROF_N] + o[(n + 1) % PROF_N] - 2 * o[n]));
     D.rmax[k] = Math.max(rc, ...h);
   }
+}
+// lentille d'un trou noir : le temps s'y étire. Un astre libre qui y entre ralentit peu à peu (dès que son bord la touche),
+// jusqu'à presque flotter au contact : sa destruction se voit petit à petit. Ni le vaisseau ni les croiseurs ne sont concernés.
+function lensBrake(ids, dt) {
+  const D = L._dyn, Bt = snapshot(L, wt + dt);
+  for (const S of Bt) { if (!S.bh || S.gone) continue;
+    for (const i of ids) { const st = D.st[i], b = Bt[i]; if (i === S.i || !st || !b || b.gone || b.bh || (D.bin && (D.bin.a === i || D.bin.b === i)) || (D.merge && D.merge.s === i)) continue;
+      const dx = S.x - b.x, dy = S.y - b.y, k = Math.min(1, 1 - (hyp(dx, dy) - surfR(b, dx, dy) - S.r) / (S.r * (BH_LENS - 1))); if (k <= 0) continue; // k : 0 au bord de la lentille, 1 au contact
+      if (k >= 0.5 && !(D.fedL && D.fedL[i]) && !(D.eat && D.eat[i])) { (D.fedL = D.fedL || {})[i] = true; (D.fedN = D.fedN || {})[S.i] = (D.fedN[S.i] || 0) + 1; } // happé pour de bon : l'objectif « Nourrir » compte dès la mi-lentille (le contact, freiné, vient bien plus tard)
+      const rx = st.vx - S.vx, ry = st.vy - S.vy, v = hyp(rx, ry), cap = 7 + 0.06 * b.r + 75 * (1 - k) * (1 - k); if (v <= cap) continue;
+      const f = 1 - (1 - cap / v) * (1 - Math.exp(-(0.8 + 3.2 * k) * dt)); st.vx = S.vx + rx * f; st.vy = S.vy + ry * f; } }
 }
 // part de l'astre déjà incandescente (0 → 1) : le front de chaleur part du point d'impact et traverse l'astre en ~4 s
 function heatOf(i) {
@@ -4579,6 +4593,7 @@ function starEvents(dt) {
     const i = +k, p = L.planets[i]; if (D.gone[i] || (D.bh && D.bh[i])) { delete D.bhAt[k]; continue; }
     const c = (wt - D.bhAt[k]) / 3; if (c < 0) continue;
     const e = Math.min(1, c), sk = 1 - 0.62 * e * e; (D.sk = D.sk || {})[i] = sk; D.rmax[i] = p.r * sk * (D.gr && D.gr[i] || 1); (D.cond = D.cond || {})[i] = e; // condensation : elle rapetisse et brille de plus en plus
+    if (c >= 1 && homeBg && Object.keys(D.bh || {}).some(q => !D.gone[q])) { delete D.bhAt[k]; continue; } // accueil : jamais deux trous noirs en même temps
     if (c >= 1) { delete D.bhAt[k]; delete D.cond[i]; collapseBH(i, Bt[i], 1); } // effondrement : trou noir
   }
 }
@@ -4623,8 +4638,13 @@ function tidalStrip(dt, Bt) {
         if (!D.h[o.i]) dynBody(o.i);
         ringRelease(o.i, o.x + dx / d * o.r * 2, o.y + dy / d * o.r * 2, 8); beltRelease(o.i, o.x + dx / d * o.r * 2, o.y + dy / d * o.r * 2);
         const u = Math.min(1, Math.max(0, (dz - (d - o.r)) / Math.max(1, dz - S.r))), A0 = Math.PI * p.r * p.r;
-        D.zl = D.zl || {}; const lost = D.zl[o.i] || 0;
-        if (lost < 0.06 * A0) { const h = D.h[o.i]; let a0 = 0; for (const r of h) a0 += r * r;
+        D.zl = D.zl || {}; const lost = D.zl[o.i] || 0, kl = 1 - (d - surfR(o, dx, dy) - S.r) / (S.r * (BH_LENS - 1)); // kl : 0 au bord de la lentille, 1 au contact
+        if (kl > 0 && lost < (0.06 + 0.44 * Math.min(1, kl) ** 1.4) * A0) { // dans la lentille : il se décompose pour de bon, de plus en plus fort à mesure qu'il approche (jusqu'à la moitié avant le contact)
+          const h = D.h[o.i], k = Math.min(1, kl); let a0 = 0; for (const r of h) a0 += r * r;
+          lensWear(o.i, a, (1.5 + (3 + 0.11 * p.r) * k * (0.4 + 0.6 * k)) * dt, S);
+          let a1 = 0; for (const r of h) a1 += r * r; D.zl[o.i] = lost + (a0 - a1) * Math.PI / PROF_N;
+          if (Math.random() < dt * 8 * k) zoneDust(o, S, k, 0.05); }
+        else if (lost < 0.06 * A0) { const h = D.h[o.i]; let a0 = 0; for (const r of h) a0 += r * r;
           surfWear(o.i, a, (1.5 + 8 * u * u) * dt, S);
           let a1 = 0; for (const r of h) a1 += r * r; D.zl[o.i] = lost + (a0 - a1) * Math.PI / PROF_N; }
         else zoneDust(o, S, u, dt); // usé autant qu'il peut l'être : seule la spirale de poussière continue
@@ -4648,7 +4668,8 @@ function tidalStrip(dt, Bt) {
         if (!(D.asp && D.asp[o.i] !== undefined) && hyp(st.vx - S.vx, st.vy - S.vy) > sawSpeed(S, d)) (D.saw = D.saw || {})[o.i] = S.i; // il fonce : rien ne le freine (il ira se faire trancher)
         if (!(D.saw && D.saw[o.i] !== undefined)) { st.vx += dx / d * pull * dt; st.vy += dy / d * pull * dt; (D.asp = D.asp || {})[o.i] = S.i; } // sinon sa chute est bridée (voir stepDyn)
         D.heat = D.heat || {}; if (!D.heat[o.i]) D.heat[o.i] = { lx: dx / d * o.r, ly: dy / d * o.r, t0: wt, full: true };
-        const u = Math.min(1, (az - (d - o.r)) / Math.max(1, az - S.r)), rate = (10 + 60 * u) * dt;
+        const u = Math.min(1, (az - (d - o.r)) / Math.max(1, az - S.r)), rate = (10 + 60 * u) * (S.bh ? 0.4 : 1) * dt; // (trou noir : tout y va plus lentement)
+       
         stripSide(o.i, stripAng(S, o, a), rate, o.r * 0.55, S); stripSide(o.i, a + Math.PI, rate * 0.3, o.r * 0.35, S);
         const h = D.h[o.i]; let ar = 0; for (const r of h) ar += r * r;
         if (ar < 0.3 * PROF_N * p.r * p.r) startEat(o.i, S, false); // il n'en reste qu'un tiers : l'étoile le dévore jusqu'au bout
@@ -4685,7 +4706,7 @@ function zoneDust(o, S, u, dt) {
 // retombent. Une étoile plus légère subit le même sort (elle rapetisse en s'effilochant).
 const sawSpeed = (S, d) => 1.7 * Math.sqrt(S.m / Math.max(1, d)) + 30; // au-delà, l'astre entre dans l'étoile comme dans une scie circulaire
 function startEat(i, S, fast) {
-  { const D0 = L._dyn; if (!(D0.eat && D0.eat[i])) { D0.fedN = D0.fedN || {}; D0.fedN[S.i] = (D0.fedN[S.i] || 0) + 1; } } // (objectif « Nourrir une étoile »)
+  { const D0 = L._dyn; if (!(D0.eat && D0.eat[i]) && !(D0.fedL && D0.fedL[i])) { D0.fedN = D0.fedN || {}; D0.fedN[S.i] = (D0.fedN[S.i] || 0) + 1; } } // (objectif « Nourrir une étoile »)
   const D = L._dyn, p = L.planets[i];
   if (S.bh) fast = false; // un trou noir engloutit lentement
   if (D.gone[i] || i === S.i || (D.eat && D.eat[i])) return;
@@ -4712,7 +4733,8 @@ function eatStep(dt) {
       shed(b, S, Math.floor((e.fast ? 260 : 140) * dt + Math.random()), starRGB(p).join(','), e.fast);
       continue;
     }
-    const R = Math.max(...D.h[i]), rate = (e.fast ? 2 : 1) * (3 + 0.12 * p.r) * dt; // la face tournée vers l'étoile s'effiloche (marée)
+    const R = Math.max(...D.h[i]), rate = (e.fast ? 2 : 1) * (3 + 0.12 * p.r) * (S.bh ? p.star ? 0.8 : 0.55 : 1) * dt; // (trou noir : moitié moins vite, comme sa chute)
+    // la face tournée vers l'étoile s'effiloche (marée)
     stripSide(i, stripAng(S, b, a), rate, R * 0.6, aim, 0);
     eatOverlap(i, b, S, e.fast); // ce qui entre dans l'étoile est arraché à sa surface et part en spirale
     if (e.saw && d > S.r + Math.max(...D.h[i]) + 2) { delete D.eat[k]; if (D.saw) delete D.saw[i]; continue; } // tranché net, il est ressorti : il file avec ce qui reste
@@ -4749,7 +4771,7 @@ function eatOverlap(i, b, S, fast) {
   for (const [k, nh, old] of cut) {
     const ar = (old * old - nh * nh) / 2 * dth, n = Math.min(Math.max(0, TIDE_MAX + 800 - tideCount), Math.floor(ar / (cell * cell) + Math.random()));
     const a = k * dth, rr = (nh + old) / 2, px = b.x + Math.cos(a) * rr - S.x, py = b.y + Math.sin(a) * rr - S.y, pl = hyp(px, py) || 1, ux = px / pl, uy = py / pl;
-    const lx = Math.cos(a) * old * 0.9, ly = Math.sin(a) * old * 0.9, c = quantRGB(rr < L.planets[i].r * magmaK(i) ? '255,170,80' : texPixel(i, lx, ly) || bodyColor(i));
+    const lx = Math.cos(a) * old * 0.9, ly = Math.sin(a) * old * 0.9, c = L.planets[i].star && S.bh ? quantRGB(starRGB(L.planets[i]).join(',')) : quantRGB(rr < L.planets[i].r * magmaK(i) ? '255,170,80' : texPixel(i, lx, ly) || bodyColor(i));
     for (let j = 0; j < n; j++) {
       const sp = (Math.random() - 0.5) * 0.5, cx = ux * Math.cos(sp) - uy * Math.sin(sp), cy = ux * Math.sin(sp) + uy * Math.cos(sp), R = S.r + 2 + Math.random() * S.r * 0.3;
       const vc = Math.sqrt(S.m / R) * (fast ? 1 + Math.random() * 0.38 : 0.75 + Math.random() * 0.32), vo = fast ? 8 + Math.random() * 35 : 2 + Math.random() * 10; // presque l'orbite : la matière tourne longtemps avant de tomber (en trombe : des jets qui bouclent et reviennent) // le long du bord, dans le sens de rotation
@@ -4865,6 +4887,15 @@ function surfWear(i, ang, amt, S) {
   for (let k = 0; k < PROF_N; k++) { let d = k * dth - ang; d = Math.atan2(Math.sin(d), Math.cos(d)); const c = Math.cos(d); if (c <= 0.1) continue;
     const old = h[k], nh = Math.max(coreAt(i, k), old - amt * c * c); if (nh < old - 0.005) { cut.push([k, nh, old]); h[k] = nh; } }
   if (cut.length) debris(i, cut, 0, 0, 0, S);
+}
+// usure dans la lentille d'un trou noir : la face tournée vers lui recule de façon irrégulière, noyau compris
+function lensWear(i, ang, amt, S) {
+  const D = L._dyn, h = D.h[i], R = L.planets[i].r, dth = 2 * Math.PI / PROF_N, cut = [];
+  for (let k = 0; k < PROF_N; k++) { let d = k * dth - ang; d = Math.atan2(Math.sin(d), Math.cos(d)); const c = Math.cos(d); if (c <= 0) continue;
+    const old = h[k], nh = Math.max(R * 0.12, old - amt * Math.pow(c, 1.5) * (0.45 + 1.1 * Math.random())); if (nh < old - 0.005) { cut.push([k, nh, old]); h[k] = nh; } }
+  if (!cut.length) return;
+  D.rc[i] = Math.min(D.rc[i], Math.min(...h)); // le noyau s'use aussi
+  debris(i, cut, 0, 0, 0, S);
 }
 function stripSide(i, ang, depth, hw, S, floor) {
   const D = L._dyn, h = D.h[i], p = L.planets[i], rc = floor ?? D.rc[i], dth = 2 * Math.PI / PROF_N, span = Math.min(Math.PI / 2, Math.max(0.3, hw / Math.max(1, p.r) * 1.6));
@@ -5241,6 +5272,7 @@ const randBody = () => { // tout au hasard, comme dans l'éditeur : type, couleu
 };
 const randStar = () => { const dz = +rndR(1.8, 4).toFixed(1); return { type: 'soleil', star: true, x: 0, y: 0, r: Math.round(rndR(25, 110)), g: +rndR(0.3, 1).toFixed(2), temp: +rndSrc().toFixed(2), lum: +rndR(0.5, 1.5).toFixed(2), spin: +(rndR(0.08, 0.3) * (rndChance(0.5) ? -1 : 1)).toFixed(2), dz, az: +rndR(1.1, Math.min(1.8, dz - 0.3)).toFixed(1) }; }; // zones de décomposition et d'aspiration au hasard
 
+const HOME_BH = 0.38; // un trou noir fait 38 % du rayon de l'étoile dont il vient (comme après un effondrement)
 function homeLevel() {
   const R = rndR, pickOf = rndPick, chance = rndChance, body = randBody;
   const sa = Math.random() * Math.PI * 2; // une étoile lointaine, hors de l'écran (couleur et intensité au hasard)
@@ -5252,6 +5284,8 @@ function homeLevel() {
   if (chance(0.2)) { // de temps en temps, l'un des deux est une étoile, l'autre une planète ou une lune (jamais deux étoiles)
     const k = chance(0.5) ? 1 : 2; P[k] = mkStar();
   }
+  { const k = P.findIndex((q, i) => i && q.star); // une étoile sur trois est un trou noir, de taille très variable (jamais deux à la fois : il n'y a jamais deux étoiles)
+    if (k > 0 && chance(1 / 3)) { P[k].r = Math.round(R(34, 170)); Lh.trou = k; } }
   if (chance(0.35)) { // de temps en temps, une lune autour de l'un des deux (planète assez grosse)
     const ks = [1, 2].filter(k => !P[k].star && P[k].r >= 35);
     if (ks.length) {
@@ -5275,6 +5309,7 @@ function homeLevel() {
 function startHomeBg() {
   const keep = lvl, Lh = homeLevel();
   loadLevel(keep, Lh); lvl = keep; homeBg = true; homeBgT = 0; homeSeen = false; homeFade = 0; homeOut = null;
+  const kt = Lh.trou || 0;
   launched = true; departed = true; state = 'lost'; stateT = 99; ship.dead = true; ship.x = ship.y = -1e5; endHide = true; endVis = 0;
   screen = 'game'; updateCam(); screen = 'home'; // repères écran ↔ monde de ce niveau
   // point de rencontre : le plus souvent entre les boutons et la Terre
@@ -5293,7 +5328,7 @@ function startHomeBg() {
   };
   // décalage au moment de la rencontre (perpendiculaire à la vitesse relative) : rarement plein centre,
   // le plus souvent de biais — ça racle, ça frôle, parfois ça se manque de peu
-  const rs = Lh.planets[1].r + Lh.planets[2].r, u = Math.random(), b = rs * (u < 0.1 ? 1.02 + Math.random() * 0.2 : 0.15 + 0.75 * Math.sqrt(u)) * (Math.random() < 0.5 ? -1 : 1);
+  const rs = Lh.planets[1].r * (kt === 1 ? HOME_BH : 1) + Lh.planets[2].r * (kt === 2 ? HOME_BH : 1), u = Math.random(), b = rs * (u < 0.1 ? 1.02 + Math.random() * 0.2 : 0.15 + 0.75 * Math.sqrt(u)) * (Math.random() < 0.5 ? -1 : 1);
   let tm = 14; const vT = 18 + Math.random() * 17; // arrivée lente (18 à 35 m/s) : c'est la gravité qui accélère, comme en jeu (chocs aux vitesses des niveaux)
   const fast = [1, 1]; if (Math.random() < 0.2) fast[Math.random() < 0.5 ? 0 : 1] = 1.3 + Math.random() * 0.7; // de temps en temps, un des deux arrive en trombe (il part de plus loin)
   for (let it = 0; it < 3; it++) {
@@ -5331,6 +5366,11 @@ function startHomeBg() {
     const ang = dirs[j], dist = vel[j] * tm, dx = Math.cos(ang), dy = Math.sin(ang), st = freeBody(k);
     st.x = P[j][0] + dx * dist; st.y = P[j][1] + dy * dist; st.vx = -dx * vel[j]; st.vy = -dy * vel[j]; st.t = wt;
   });
+  if (kt) { // déjà formé en arrivant : pas d'éclair, il traverse l'écran à son allure
+    const D = L._dyn, st = D.st[kt], p = L.planets[kt], m = bodyMass(p) * 2;
+    (D.bh = D.bh || {})[kt] = true; (D.sk = D.sk || {})[kt] = HOME_BH; D.rmax[kt] = p.r * HOME_BH; D.m[kt] = m; (D.bhg = D.bhg || {})[kt] = { m0: m, t0: wt }; bhGrow(kt, 0);
+    (D.bhv = D.bhv || {})[kt] = [st.vx, st.vy];
+  }
   B = snapshot(L, wt);
 }
 function homeBgStep(fdt) { // nouvelle rencontre quand plus rien n'est visible, ou au bout de 90 s
@@ -5952,6 +5992,7 @@ function draw() {
     });
     ctx.lineCap = 'butt'; ctx.globalCompositeOperation = 'source-over';
   }
+  if (typeof gulpDraw === 'function') gulpDraw(); // astres avalés par un trou noir : plaques, langues de lave, bras de plasma
   drawBigBlobs(); drawFlyRocks();
   if (blobs.length) { // bulles de magma : un halo tant qu'elles sont chaudes, puis une goutte sombre
     ctx.globalCompositeOperation = 'lighter';
