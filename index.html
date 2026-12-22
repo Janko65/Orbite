@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 504; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 505; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -54,6 +54,7 @@ const safeEl = document.getElementById('safe');
 
 let W, H, dpr, safeTop, safeBot, bandTop, gameH, scale, ox, oy, baseOy = 0, camY = 0, baseScale = 1, baseOx = 0, ctrl = { x: 0, y: 0, r: 50 }, bgStars = [];
 let lvl = 0, L, ship, fuel, state = 'play', stateT = 0, msg = '', sub = '', idleT = 0;
+let leftStart = false; // le vaisseau a quitté l'astre de départ (en vol plus d'une seconde) : « coincé dans l'ombre » ne peut plus arriver
 let mission, departed = false, elapsed = 0, result = null, textures = [], nightTex = [];
 let wt = 0, launched = false, B = []; // temps monde (depuis le premier jet), astres à cet instant
 // niveaux officiels : ceux de niveaux.js (l'ancien mode développeur, qui pouvait les remplacer sur l'appareil, n'existe plus)
@@ -2185,7 +2186,7 @@ function loadLevel(i, obj) {
   ship = startState(L); assist = null; stabT = 0; assistMsgT = -1e9;
   gammaFired = false; gamma = 0; gammaZ = 0; gammaOn = false; gammaUsed = false; gammaAtt = null; gammaTh = null; groundBody = -1;
   fuel = L.fuel; flashes = []; particles = []; sparks = []; shocks = []; contactGlow = {}; touchT = {}; tideCount = 0; levEv = {}; wrecks = []; bigBlobs = []; delete L._dyn; texCache = new WeakMap(); texQCur = {}; touches.clear(); idleT = 0; waitLight = null; view = { z: 1, px: 0, py: 0 }; pinch = null; gamePtrs.clear(); endPan = null; infCamY = null; endTap = null; endHide = false; endVis = 1;
-  mission = missionInit(); departed = false; elapsed = 0; result = null; scouting = false; stepA = 0; stepAT = 0; starA = 1;
+  mission = missionInit(); departed = leftStart = false; elapsed = 0; result = null; scouting = false; stepA = 0; stepAT = 0; starA = 1;
   selPlanet = -1; taps = []; plan = null; showHelp = false; helpRes = null;
   auto = null; simFlight = false; curTh = null; tip = null; predHit = -1; ringHoles = {}; beltGone = {}; flyRocks = [];
   if (typeof crackReset === 'function') { crackReset(); cruLevelInit(); }
@@ -3141,11 +3142,12 @@ function tick() {
   if (infMode) infAfterTick(landedOn);
   else if (launched && cruLv()) { infCruTick(); if (state !== 'play') return; }
   if (mission.done) { win(); return; }
+  if (departed && ship.airT > 1) leftStart = true;
   if (landed && (fuel <= 0 || shadowNow) && !gammaOn && !gammaReady() && Math.hypot(ship.vx, ship.vy) < 2) {
     idleT += DT;
     if (idleT > 1.5) {
       if (fuel <= 0) lose('fuel');
-      else { // dans l'ombre : on attend si un astre en mouvement doit laisser repasser la lumière ; sinon c'est perdu
+      else if (!leftStart) { // dans l'ombre, encore sur l'astre de départ (en cours de jeu, on peut attendre posé à l'ombre) : on attend si un astre en mouvement doit laisser repasser la lumière ; sinon c'est perdu
         if (waitLight === null) waitLight = lightReturns();
         if (!waitLight) lose('shadow');
       }
