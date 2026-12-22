@@ -2092,12 +2092,12 @@ function infCruTick() {
   for (const l of infLasers.slice()) {
     const c = infCru.find(o => o.id === l.cid); if (c && !c.dead) { l.hx = Math.cos(c.a); l.hy = Math.sin(c.a); l.x0 = c.x + l.hx * c.len / 2; l.y0 = c.y + l.hy * c.len / 2; }
     if (l.hx === undefined) { const d = hyp(l.x1 - l.x0, l.y1 - l.y0) || 1; l.hx = (l.x1 - l.x0) / d; l.hy = (l.y1 - l.y0) / d; l.nB = 0; l.cutB = []; l.key = l.cid + ':' + l.t0; } // (laser d'avant : 4D)
-    lasRay(l); // le rayon traverse tout ce qu'il croise
-    if (!ship.dead && state === 'play' && !infRage) { const sx = l.x1 - l.x0, sy = l.y1 - l.y0, s2 = sx * sx + sy * sy || 1, t = Math.max(0, Math.min(1, ((ship.x - l.x0) * sx + (ship.y - l.y0) * sy) / s2));
-      if (hyp(ship.x - l.x0 - sx * t, ship.y - l.y0 - sy * t) < HULL_R + 3 && !l.hit) {
+    lasRay(l);
+    if (!ship.dead && state === 'play' && !infRage) {
+      if (!l.hit && lasPt(l, ship.x, ship.y) < HULL_R + 3) {
         if (infShield > 0) { l.hit = true; infShield--; infShieldBelt = null; infMood('🤕'); flashes.push({ x: ship.x, y: ship.y, r: 70, t0: performance.now(), rgb: l.rgb, dur: 450 }); } // le bouclier encaisse le rayon, et il est détruit
         else lose('laser'); } }
-    if (l.len < 2599 && Math.random() < 0.7) particles.push({ x: l.x1, y: l.y1, vx: (Math.random() - 0.5) * 80, vy: (Math.random() - 0.5) * 80, life: 0.5, max: 0.5, rgb: l.rgb, sz: 1.2 });
+    if (l.stop === 'star' && Math.random() < 0.7) particles.push({ x: l.x1, y: l.y1, vx: (Math.random() - 0.5) * 80, vy: (Math.random() - 0.5) * 80, life: 0.5, max: 0.5, rgb: l.rgb, sz: 1.2 });
   }
   // planètes touchées : elles se consument lentement, jusqu'à une texture morte
   for (const [i, s] of infBurn) {
@@ -2160,11 +2160,12 @@ function infCruDraw() { // mode Niveaux : chaque coque passe par le calque des o
   }
   for (const l of infLasers) { // laser : bref, intense
     const e = (wt - l.t0) / 0.8, al = Math.sin(Math.PI * Math.min(1, e)), w = 3 + 4 * al;
-    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = 'round';
-    ctx.strokeStyle = `rgba(${l.rgb},${0.35 * al})`; ctx.lineWidth = w * 3; ctx.beginPath(); ctx.moveTo(l.x0, l.y0); ctx.lineTo(l.x1, l.y1); ctx.stroke();
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.strokeStyle = `rgba(${l.rgb},${0.35 * al})`; ctx.lineWidth = w * 3; ctx.beginPath(); lasTrace(l.P || [[l.x0, l.y0], [l.x1, l.y1]]); ctx.stroke();
     ctx.strokeStyle = `rgba(255,255,255,${0.85 * al})`; ctx.lineWidth = w * 0.6; ctx.stroke(); ctx.restore();
   }
 }
+const lasTrace = P => P.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
 function cruGlow(c, now) { // réacteurs et feu de position (ils brillent : pas assombris par les ombres)
     ctx.globalCompositeOperation = 'lighter';
     for (const [u, v] of c.eng) { const x = (u - 0.5) * c.len - c.len * 0.015, y = v * c.wd / 2, r = c.len * 0.045 * (0.85 + 0.15 * Math.sin(now / 90 + u * 40)); // réacteurs
@@ -2318,13 +2319,14 @@ function cruBaseCols(cells, cid) {
     if (!c || MOLT_SET.has(c)) { c = null; for (let r = 1; r <= 3 && !c; r++) for (let di = -r; di <= r && !c; di++) for (let dj = -r; dj <= r && !c; dj++) c = ok.get((q.i + di) * 1000 + q.j + dj) || null; }
     q.col = c || any || q.col; }
 }
+let cruNoG = new Set(); // croiseurs de l'éditeur dont les morceaux, une fois détachés, ignorent la gravité des astres (q.ng)
 function cruPiece(cells, F, cid, hits) { // F : { x, y, ang, cs, csy, ox, oy } (cellule (i, j) au point local ((i + .5)·cs − ox, (j + .5)·csy − oy))
   cruBaseCols(cells, cid);
   let mx = 0, my = 0; for (const q of cells) { mx += (q.i + 0.5) * F.cs - F.ox; my += (q.j + 0.5) * F.csy - F.oy; } mx /= cells.length; my /= cells.length;
   const ca = Math.cos(F.ang), sa = Math.sin(F.ang), ox = F.ox + mx, oy = F.oy + my;
   const pix = cells.map(q => [(q.i + 0.5) * F.cs - ox, (q.j + 0.5) * F.csy - oy, q.col]), rc = Math.max(...pix.map(p => hyp(p[0], p[1]))) + Math.max(F.cs, F.csy);
   const w = { x: F.x + mx * ca - my * sa, y: F.y + mx * sa + my * ca, vx: 0, vy: 0, ang: F.ang, w: 0, pix, g: cells.map(q => [q.i, q.j]), rc, cs: F.cs, csy: F.csy, ox, oy,
-    sz: Math.max(0.6, F.cs * scale * 0.5), body: true, cru: cid, hits, cvDirty: true };
+    sz: Math.max(0.6, F.cs * scale * 0.5), body: true, cru: cid, hits, cvDirty: true }; if (cruNoG.has(cid)) w.ng = true;
   const step = Math.max(1, Math.round(pix.length / 50)); w.cp = pix.filter((_, k) => k % step === 0); // points de contact (allégés)
   return w;
 }
@@ -2629,9 +2631,10 @@ const cruFromDef = (q, k) => ({ x: q.x, y: q.y, a: (q.a || 0) * Math.PI / 180, l
 function cruLevelInit() { // au chargement d'un niveau (et à chaque nouvel essai)
   if (infCru.length || infLasers.length) { infCru = []; infLasers = []; } infCruFx = []; infWreckAdd = []; infCruHitBd = null;
   if (L) { delete L._cruK; for (const p of L.planets) if (p._sk0) { const o = p._sk0; delete p._sk0; delete p.skin; delete p.pal; Object.assign(p, o); } } // (astre brûlé par un laser à l'essai d'avant : il retrouve son aspect)
+  cruNoG = new Set();
   if (!L || !L.cru || !L.cru.length) { cruFree(); return; }
   infShield = 0; infRage = null; infRewind = null; infTime4D = false; infG4 = 0; infDefi = null; infBurn = new Map(); infCruGot = new Set(); infHist = [];
-  infCru = L.cru.map((q, k) => { const t0 = q.ts > 0 ? Infinity : q.t0 > 0 ? q.t0 : -CRU_JUMP - 1, c = cruNew(cruFromDef(q, k), t0); if (!(q.t0 > 0) && !(q.ts > 0)) c.in = true; c.k = k; if (q.w) c.w = q.w;
+  infCru = L.cru.map((q, k) => { const t0 = q.ts > 0 ? Infinity : q.t0 > 0 ? q.t0 : -CRU_JUMP - 1, c = cruNew(cruFromDef(q, k), t0); if (!(q.t0 > 0) && !(q.ts > 0)) c.in = true; c.k = k; if (q.w) c.w = q.w; if (q.ng) cruNoG.add(c.id);
     c.lv2 = { las: !!q.las, li: Math.max(1, q.li || 6), lt: q.lt ?? 3, out: q.out || 0, back: q.back || 0, x: c.x, y: c.y, a: c.a, w: q.w || 0, ts: q.ts || 0, te: q.te || 0, dl: q.t0 || 0, warn: !!q.warn, aim: q.aim ?? !!q.warn }; if (q.ts > 0) { c.lasT = c.tOut = Infinity; return c; } c.lasT = (q.t0 || 0) + (q.t0 > 0 ? CRU_JUMP : 0) + c.lv2.lt; c.tOut = q.out > 0 ? (q.t0 > 0 ? q.t0 + CRU_JUMP : 0) + q.out : Infinity; return c; });
   cruFree();
 }
@@ -2648,9 +2651,8 @@ function cruWarnDraw() { // dessin : l'emplacement d'une arrivée, la visée d'u
     if (c.lv2.warn && d > 0 && d < CRU_WARN) { const k = 1 - d / CRU_WARN, s = 1.25 - 0.25 * k, hl = c.len / 2 * s, hw = Math.max(26, c.wd / 2) * s, q = Math.min(hl, hw) * 0.5; ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.a);
       ctx.globalAlpha = (0.35 + 0.4 * Math.abs(Math.sin(wt * 9))) * Math.min(1, k * 4); ctx.strokeStyle = '#bfe4ff'; ctx.lineWidth = 2 / scale; for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { ctx.beginPath(); ctx.moveTo(a * hl, b * (hw - q)); ctx.lineTo(a * hl, b * hw); ctx.lineTo(a * (hl - q), b * hw); ctx.stroke(); }
       ctx.restore(); }
-    const s = c.lasT - wt; if (c.lv2.aim && c.in && !c.out && c.lv2.las && s > 0 && s < CRU_SIGHT) { const hx = Math.cos(c.a), hy = Math.sin(c.a), x0 = c.x + hx * c.len / 2, y0 = c.y + hy * c.len / 2; let R = 2600;
-      for (const b of B) { if (!b || b.gone) continue; const dx = b.x - x0, dy = b.y - y0, al = dx * hx + dy * hy, of = Math.abs(dx * hy - dy * hx); if (al > 0 && of < b.r) R = Math.min(R, al - Math.sqrt(b.r * b.r - of * of)); }
-      ctx.save(); ctx.globalAlpha = (0.2 + 0.5 * (1 - s / CRU_SIGHT)) * (0.6 + 0.4 * Math.sin(wt * 40)); ctx.strokeStyle = `rgb(${c.las})`; ctx.lineWidth = 1.4 / scale; ctx.setLineDash([10 / scale, 7 / scale]); ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x0 + hx * R, y0 + hy * R); ctx.stroke();
+    const s = c.lasT - wt; if (c.lv2.aim && c.in && !c.out && c.lv2.las && s > 0 && s < CRU_SIGHT) { const hx = Math.cos(c.a), hy = Math.sin(c.a), x0 = c.x + hx * c.len / 2, y0 = c.y + hy * c.len / 2; // (la visée suit la même ligne que le tir)
+      ctx.save(); ctx.globalAlpha = (0.2 + 0.5 * (1 - s / CRU_SIGHT)) * (0.6 + 0.4 * Math.sin(wt * 40)); ctx.strokeStyle = `rgb(${c.las})`; ctx.lineWidth = 1.4 / scale; ctx.setLineDash([10 / scale, 7 / scale]); ctx.beginPath(); lasTrace(lasPath(x0, y0, hx, hy).P); ctx.stroke();
       ctx.setLineDash([]); ctx.globalAlpha *= 0.8; ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.arc(x0, y0, (3 + 5 * (1 - s / CRU_SIGHT)) / scale, 0, Math.PI * 2); ctx.fill(); ctx.restore(); } }
 }
 function cruHyper(c) { // vrai : il est en train de partir (ou parti) en vitesse lumière
@@ -2741,33 +2743,58 @@ function cruWreckSoft(w, hb, hx, hy, nx, ny) { // un morceau de croiseur : vrai 
 function infWreckFlush() { if (infWreckAdd.length) { wrecks.push(...infWreckAdd); infWreckAdd = []; } }
 // traversé avec un bouclier : coupé net en deux le long du passage du vaisseau. Un tout petit éclair blanc ; les bords de la coupe en
 // fusion (blanc, jaune, orange, rouge) qui refroidissent ; les deux carcasses s'écartent lentement
-// laser : le rayon, refait à chaque image jusqu'au premier obstacle encore là (astre, croiseur, épave de croiseur).
-// Il coupe net ce qu'il touche : un astre déjà là au tir (une fois ; les étoiles, rien), un croiseur, une épave (même déjà coupée)
-function lasRay(l) { // le rayon traverse tout : il va jusqu'au bout de sa portée et coupe net chaque planète, croiseur et épave sur sa ligne
-  const hx = l.hx, hy = l.hy, x0 = l.x0, y0 = l.y0, R = 2600; let end = R;
-  for (const b of B) { if (!b || b.gone || !b.bh) continue; // seul un trou noir l'avale (une étoile, il la traverse : c'est de la lumière)
-    const dx = b.x - x0, dy = b.y - y0, along = dx * hx + dy * hy, off = Math.abs(dx * hy - dy * hx), rr = Math.max(b.r, b.za || 0); if (along <= 0 || off >= rr) continue;
-    const t = along - Math.sqrt(rr * rr - off * off); if (t > 0 && t < end) end = t; }
-  l.len = end; l.x1 = x0 + hx * end; l.y1 = y0 + hy * end;
-  const cutP = [];
-  for (const b of B) { // les planètes et lunes traversées : chacune coupée une fois par tir
-    if (!b || b.gone || b.star || b.bh || (b.i === 0 && infMode) || b.i >= l.nB || l.cutB.includes(b.i)) continue;
-    const dx = b.x - x0, dy = b.y - y0, along = dx * hx + dy * hy, off = Math.abs(dx * hy - dy * hx); if (off >= b.r) continue;
-    const t = along - Math.sqrt(b.r * b.r - off * off); if (t > 0 && t < end) cutP.push([b.i, t]); }
-  const cutC = [];
-  for (const o of infCru) { if (o.id === l.cid || o.dead || !o.in) continue; // les croiseurs traversés
-    const dx = o.x - x0, dy = o.y - y0, along = dx * hx + dy * hy, off = Math.abs(dx * hy - dy * hx), rr = o.len * 0.55; if (along + rr <= 0 || off >= rr) continue;
-    const st = o.len / o.gw; for (let t = Math.max(0, along - rr); t < Math.min(end, along + rr); t += st) if (cruCellHit(o, x0 + hx * t, y0 + hy * t)) { cutC.push([o, t]); break; } }
-  const cutW = [];
-  for (const w of wrecks) { if (!w.cru || w.dead || !w.pix || !w.pix.length || w.lasK === l.key) continue; // les épaves traversées
-    const dx = w.x - x0, dy = w.y - y0, along = dx * hx + dy * hy; if (along + w.rc <= 0 || along - w.rc >= end || Math.abs(dx * hy - dy * hx) >= w.rc) continue;
-    const c = Math.cos(w.ang), s = Math.sin(w.ang), m = Math.max(w.cs, w.csy) * 0.6; let tw = Infinity;
-    for (const p of w.pix) { const px = w.x + p[0] * c - p[1] * s - x0, py = w.y + p[0] * s + p[1] * c - y0, t = px * hx + py * hy; if (t > 0 && t < end && t < tw && Math.abs(px * hy - py * hx) < m) tw = t; }
-    if (tw < Infinity) cutW.push([w, tw]); }
-  for (const [w, t] of cutW) wreckSlice(w, x0 + hx * t, y0 + hy * t, hx, hy, l.key);
-  for (const [o, t] of cutC) { const n0 = wrecks.length; cruSlice(o, x0 + hx * t, y0 + hy * t, hx, hy); for (let k = n0; k < wrecks.length; k++) wrecks[k].lasK = l.key; }
-  for (const [i, t] of cutP) { l.cutB.push(i); cruLaserCut(i, x0 + hx * t, y0 + hy * t, hx, hy); }
-  l.hits = cutP.length + cutC.length + cutW.length > 0 || end < R;
+// laser : le rayon, refait à chaque image. Il traverse tout et coupe net ce qu'il croise (planète, croiseur, épave) ; seule une étoile
+// l'arrête. Un trou noir le dévie dès sa lentille, comme de la lumière : il se courbe du côté où il passe et tombe dedans en spirale ovale
+const LAS_R = 2600;
+function lasPath(x, y, hx, hy) { // la ligne suivie : { P : points, stop : 'star' | 'hole' | null }
+  const P = [[x, y]]; let end = LAS_R, H = null, stop = null;
+  for (const b of B) { if (!b || b.gone || !b.star) continue;
+    const dx = b.x - x, dy = b.y - y, along = dx * hx + dy * hy, rr = b.bh ? b.r * INF_LENS : b.r, d = hyp(dx, dy), off = Math.abs(dx * hy - dy * hx);
+    let t; if (d < rr) t = 0; else { if (along <= 0 || off >= rr) continue; t = along - Math.sqrt(rr * rr - off * off); }
+    if (t < end) { end = t; H = b.bh ? b : null; stop = b.bh ? 'hole' : 'star'; } }
+  x += hx * end; y += hy * end; if (end > 0) P.push([x, y]); if (!H) return { P, stop };
+  // dans la lentille : de la lumière lancée dans le trou noir. Elle garde son élan et se courbe vers lui, toujours du côté où elle passe
+  // (jamais dans l'autre sens, quelle que soit la rotation du trou), de plus en plus serré, puis tombe dans la même spirale ovale que les
+  // particules (repère étiré : grand axe vers le point d'entrée, comme leur canal). Visé en plein centre, elle y tombe tout droit
+  const KE = 0.62, ph = Math.atan2(y - H.y, x - H.x), ce = Math.cos(ph), se = Math.sin(ph), PM = Math.atan(1 / 0.2); // (PM : pente de la spirale des particules)
+  let u = (x - H.x) * ce + (y - H.y) * se, v = (-(x - H.x) * se + (y - H.y) * ce) / KE, a = Math.atan2((-hx * se + hy * ce) / KE, hx * ce + hy * se);
+  const sd = u * Math.sin(a) - v * Math.cos(a) < 0 ? -1 : 1; // de quel côté du trou il passe
+  for (let n = 0; n < 420; n++) {
+    const d = hyp(u, v) || 1, ds = Math.max(1.2, d * 0.045), psi = Math.abs(Math.atan2(Math.sin(a - Math.atan2(-v, -u)), Math.cos(a - Math.atan2(-v, -u))));
+    a += sd * Math.sin(psi) / d * ds * (0.25 + 0.75 * (psi / PM) ** 3); u += Math.cos(a) * ds; v += Math.sin(a) * ds;
+    x = H.x + u * ce - v * KE * se; y = H.y + u * se + v * KE * ce;
+    if (hyp(x - H.x, y - H.y) <= H.r) break;
+    const S = B.find(b => b && b.star && !b.gone && !b.bh && hyp(b.x - x, b.y - y) < b.r); if (S) { P.push([x, y]); return { P, stop: 'star' }; }
+    if (n % 2) P.push([x, y]);
+  }
+  P.push([x, y]); return { P, stop };
+}
+function lasPt(l, x, y) { // distance du point (x, y) au rayon
+  const P = l.P || [[l.x0, l.y0], [l.x1, l.y1]]; let m = Infinity;
+  for (let k = 1; k < P.length; k++) { const [ax, ay] = P[k - 1], sx = P[k][0] - ax, sy = P[k][1] - ay, s2 = sx * sx + sy * sy || 1, t = Math.max(0, Math.min(1, ((x - ax) * sx + (y - ay) * sy) / s2)); m = Math.min(m, hyp(x - ax - sx * t, y - ay - sy * t)); }
+  return m;
+}
+function lasRay(l) {
+  const T = lasPath(l.x0, l.y0, l.hx, l.hy), P = T.P; l.P = P; l.stop = T.stop; [l.x1, l.y1] = P[P.length - 1];
+  const cutP = [], cutC = [], cutW = [], sC = new Set(), sW = new Set(), sP = new Set();
+  for (let k = 1; k < P.length; k++) { // tronçon par tronçon (un seul tant qu'aucun trou noir ne le dévie)
+    const [x0, y0] = P[k - 1], end = hyp(P[k][0] - x0, P[k][1] - y0); if (end < 1e-6) continue; const hx = (P[k][0] - x0) / end, hy = (P[k][1] - y0) / end;
+    for (const b of B) { // les planètes et lunes traversées : chacune coupée une fois par tir
+      if (!b || b.gone || b.star || b.bh || (b.i === 0 && infMode) || b.i >= l.nB || l.cutB.includes(b.i) || sP.has(b.i)) continue;
+      const dx = b.x - x0, dy = b.y - y0, along = dx * hx + dy * hy, off = Math.abs(dx * hy - dy * hx); if (off >= b.r) continue;
+      const t = along - Math.sqrt(b.r * b.r - off * off); if (t > 0 && t < end) { sP.add(b.i); cutP.push([b.i, x0 + hx * t, y0 + hy * t, hx, hy]); } }
+    for (const o of infCru) { if (o.id === l.cid || o.dead || !o.in || sC.has(o)) continue; // les croiseurs traversés
+      const dx = o.x - x0, dy = o.y - y0, along = dx * hx + dy * hy, off = Math.abs(dx * hy - dy * hx), rr = o.len * 0.55; if (along + rr <= 0 || off >= rr) continue;
+      const st = o.len / o.gw; for (let t = Math.max(0, along - rr); t < Math.min(end, along + rr); t += st) if (cruCellHit(o, x0 + hx * t, y0 + hy * t)) { sC.add(o); cutC.push([o, x0 + hx * t, y0 + hy * t, hx, hy]); break; } }
+    for (const w of wrecks) { if (!w.cru || w.dead || !w.pix || !w.pix.length || w.lasK === l.key || sW.has(w)) continue; // les épaves traversées
+      const dx = w.x - x0, dy = w.y - y0, along = dx * hx + dy * hy; if (along + w.rc <= 0 || along - w.rc >= end || Math.abs(dx * hy - dy * hx) >= w.rc) continue;
+      const c = Math.cos(w.ang), s = Math.sin(w.ang), m = Math.max(w.cs, w.csy) * 0.6; let tw = Infinity;
+      for (const p of w.pix) { const px = w.x + p[0] * c - p[1] * s - x0, py = w.y + p[0] * s + p[1] * c - y0, t = px * hx + py * hy; if (t > 0 && t < end && t < tw && Math.abs(px * hy - py * hx) < m) tw = t; }
+      if (tw < Infinity) { sW.add(w); cutW.push([w, x0 + hx * tw, y0 + hy * tw, hx, hy]); } }
+  }
+  for (const [w, x, y, hx, hy] of cutW) wreckSlice(w, x, y, hx, hy, l.key);
+  for (const [o, x, y, hx, hy] of cutC) { const n0 = wrecks.length; cruSlice(o, x, y, hx, hy); for (let k = n0; k < wrecks.length; k++) wrecks[k].lasK = l.key; }
+  for (const [i, x, y, hx, hy] of cutP) { l.cutB.push(i); cruLaserCut(i, x, y, hx, hy); }
 }
 function wreckSlice(w, px, py, ux, uy, key) { // une épave de croiseur coupée net par un laser, le long du rayon
   w.dead = true;
@@ -2902,7 +2929,7 @@ function cruStarPull(o, S) {
      d = hyp(dx, dy) || 1, ux = dx / d, uy = dy / d, sg = starSpin(visP(S.i), S.i) < 0 ? -1 : 1;
   const rvx = vx - (S.vx || 0), rvy = vy - (S.vy || 0), k = 1 - Math.exp(-2.5 * DT), size = w ? o.rc : o.len * 0.5, vr0 = rvx * ux + rvy * uy, vt0 = -rvx * uy + rvy * ux;
   const vr = vr0 + (-(14 + size * 0.08) - vr0) * k, vt = vt0 + (sg * 9 - vt0) * k, ax = (S.vx || 0) + ux * vr - uy * vt - vx, ay = (S.vy || 0) + uy * vr + ux * vt - vy;
-  if (w) { const [gx, gy] = gravity(B, o.x, o.y); o.vx += ax - gx * DT; o.vy += ay - gy * DT; o.w += (sg * 0.12 - o.w) * k; } // (sa pesanteur est compensée : la chute reste lente)
+  if (w) { const [gx, gy] = o.ng ? [0, 0] : gravity(B, o.x, o.y); o.vx += ax - gx * DT; o.vy += ay - gy * DT; o.w += (sg * 0.12 - o.w) * k; } // (sa pesanteur est compensée : la chute reste lente)
   else { o.dvx = (o.dvx || 0) + ax; o.dvy = (o.dvy || 0) + ay; o.w = (o.w || 0) + (sg * 0.1 - (o.w || 0)) * k; }
 }
 // ce qui est entré dans l'étoile est arraché à la coque : la matière ressort au bord, là où elle y entre, et tourne dans le sens de
@@ -2948,7 +2975,7 @@ function cruLensPull(o, S) {
   const sg = starSpin(visP(S.i), S.i) < 0 ? -1 : 1, RL = S.r * INF_LENS, e = Math.max(0, Math.min(1, (RL - d) / (RL - S.r))), k = 1 - Math.exp(-(0.9 + 1.6 * e) * DT);
   const rvx = vx - (S.vx || 0), rvy = vy - (S.vy || 0), vr0 = rvx * ux + rvy * uy, vt0 = -rvx * uy + rvy * ux;
   const V = Math.max(RL, 280), vr = vr0 + (-V * (0.1 + 0.22 * e) - vr0) * k, vt = vt0 + (sg * V * (0.06 + 0.26 * e) - vt0) * k, ax = (S.vx || 0) + ux * vr - uy * vt - vx, ay = (S.vy || 0) + uy * vr + ux * vt - vy;
-  if (w) { const [gx, gy] = gravity(B, o.x, o.y); o.vx += ax - gx * DT; o.vy += ay - gy * DT; o.w = (o.w || 0) + (sg * (0.25 + 0.9 * e) - (o.w || 0)) * k; } // (sa pesanteur est compensée)
+  if (w) { const [gx, gy] = o.ng ? [0, 0] : gravity(B, o.x, o.y); o.vx += ax - gx * DT; o.vy += ay - gy * DT; o.w = (o.w || 0) + (sg * (0.25 + 0.9 * e) - (o.w || 0)) * k; } // (sa pesanteur est compensée)
   else { o.dvx = (o.dvx || 0) + ax; o.dvy = (o.dvy || 0) + ay; o.w = (o.w || 0) + (sg * (0.12 + 0.3 * e) - (o.w || 0)) * k; }
 }
 const cruHash = (a, b, s) => { const h = Math.sin(a * 127.1 + b * 311.7 + s * 74.7) * 43758.5453; return h - Math.floor(h); };
