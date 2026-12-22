@@ -3519,6 +3519,15 @@ function gulpDust(H, x, y, S, c, n, o = {}) {
   const cap = gulpLite() ? 90 : gulpLow() ? 300 : 1300; for (let k = 0; k < n && gulpS.dust.length < cap; k++) { const px = x + (Math.random() - 0.5) * (o.sp || 4), py = y + (Math.random() - 0.5) * (o.sp || 4);
     gulpS.dust.push({ H, r: hyp(px - S.x, py - S.y), th: Math.atan2(py - S.y, px - S.x), vr: (Math.random() - 0.4) * (o.v || 16), f: o.ft ? 1 + (Math.random() - 0.5) * o.ft * 2 : 0.75 + Math.random() * 0.5, c, sz: (o.sz || 0.8) * (0.6 + Math.random() * 0.8), hot: o.hot || 0, len: o.len || 0, own: o.own || false, t: 0 }); }
 }
+// le morceau part pour de vrai : la matière qu'il occupait est retirée du contour de l'astre (ce qu'on voit = ce sur quoi on se pose)
+function gulpCarve(b, c) {
+  const D = L._dyn, h = D.h && D.h[b.i]; if (!h || D.gone[b.i] || L.planets[b.i].star) return; const ca = Math.cos(c.wa), sa = Math.sin(c.wa), n = h.length;
+  const P = c.poly.map(q => [c.lx + q[0] * ca - q[1] * sa, c.ly + q[0] * sa + q[1] * ca]); let hit = false;
+  for (let k = 0; k < n; k++) { const t = k / n * Math.PI * 2, ux = Math.cos(t), uy = Math.sin(t); if (ux * c.lx + uy * c.ly <= 0) continue; let m = Infinity;
+    for (let q = 0; q < P.length; q++) { const A = P[q], Z = P[(q + 1) % P.length], sA = A[0] * uy - A[1] * ux, sZ = Z[0] * uy - Z[1] * ux; if ((sA > 0) === (sZ > 0)) continue; const f = sA / (sA - sZ), r = (A[0] + (Z[0] - A[0]) * f) * ux + (A[1] + (Z[1] - A[1]) * f) * uy; if (r > 0 && r < m) m = r; }
+    if (m < h[k] - 0.05) { h[k] = Math.max(0.5, m); hit = true; } }
+  if (hit) { D.rc[b.i] = Math.min(D.rc[b.i], Math.min(...h)); D.rmax[b.i] = Math.max(...h); }
+}
 function gulpFree(g, c, S, b) { // un morceau casse : dès cet instant il a sa vitesse, sa rotation et sa trajectoire à lui
   c.free = true; const H = g.hole, r = Math.max(S.r * 1.02, hyp(c.wx - S.x, c.wy - S.y)), th = Math.atan2(c.wy - S.y, c.wx - S.x), mag = g.kind === 'magma', s = g.snap; if (!s) return;
   gulpBake(c, s.c, -s.H0 - c.x, -s.H0 - c.y, s.res, mag); gulpDust(H, c.wx, c.wy, S, mag ? '255,170,80' : g.col, gulpLite() ? 2 : gulpLow() ? 5 : 14, { sp: c.sz * 1.4, hot: mag ? 1 : 0.35, v: 30 });
@@ -3544,15 +3553,16 @@ function gulpStep() {
   for (const [p, g] of gulpS.m) {
     const i = L.planets.indexOf(p), b = i >= 0 ? B[i] : null, S = gulpHoleOf(g.hole);
     if (!S || !b) { if (g.snap) freeCv(g.snap.c); gulpS.m.delete(p); continue; }
+    if (b.gone && B[aliasOf(L, i)] !== S) { if (g.snap) freeCv(g.snap.c); gulpS.m.delete(p); continue; } // (coupé en deux ou absorbé par un autre astre : le trou n'y est pour rien)
     if (b.gone) { // avalé : ce qui se voyait encore ne disparaît pas d'un coup, il achève sa spirale
       if (g.liq > 0.5 && g.tip) gulpDust(g.hole, b.x, b.y, S, '255,170,80', gulpLite() ? 10 : 60, { hot: 1, v: 30, sp: g.tip[1] * 2 }); // la dernière poche s'évapore
       if (g.snap && !(g.liq > 0.5)) for (const c of g.cells) if (!c.free && c.wx !== undefined && hyp(c.wx - S.x, c.wy - S.y) > S.r) gulpFree(g, c, S);
-      if (g.snap) freeCv(g.snap.c); gulpS.flash = { H: g.hole, t: wt, c: g.kind === 'etoile' ? starRGB(p).join(',') : '255,190,110' }; gulpS.m.delete(p); continue; }
+      if (g.snap) freeCv(g.snap.c); gulpS.flash = { H: g.hole, t: wt, R: Math.min(g.R, S.r * 1.2), c: g.kind === 'etoile' ? starRGB(p).join(',') : '255,190,110' }; gulpS.m.delete(p); continue; }
     if (wt - g.last > 0.25) { g.k *= 1 - dt * 2; if (g.k < 0.02 && !(g.cells && g.cells.some(c => c.free))) { if (g.snap) freeCv(g.snap.c); gulpS.m.delete(p); continue; } }
     g.v = [b.vx - S.vx, b.vy - S.vy]; const lite = gulpLite(), liq = g.liq > 0.5, sg = gulpSense(S), dx = S.x - b.x, dy = S.y - b.y, d = hyp(dx, dy) || 1, a = Math.atan2(dy, dx), mag = g.kind === 'magma' || liq, star = g.kind === 'etoile', eat = star ? g.eat : !!g.on && !g.anc;
     if (g.cells && !liq && g.snap) { g.rel -= dt; for (const c of g.cells) if (!c.free && c.wx !== undefined && hyp(c.wx - S.x, c.wy - S.y) < S.r) { c.free = true; gulpDust(g.hole, S.x + (c.wx - S.x || 1) / (hyp(c.wx - S.x, c.wy - S.y) || 1) * S.r * 1.1, S.y + (c.wy - S.y) / (hyp(c.wx - S.x, c.wy - S.y) || 1) * S.r * 1.1, S, '255,225,160', lite ? 2 : 10, { hot: 1, v: 40, sp: c.sz }); } // entré dans le trou : avalé, sans morceau
       if (g.rel <= 0) { let n = null, m = 1e9; for (const c of g.cells) if (!c.free && c.wx !== undefined) { const v = (surfR(b, c.lx, c.ly) - hyp(c.lx, c.ly)) / c.sz; if (v < 0.12 && v < m) { m = v; n = c; } } // le plus entamé casse et s'en va, un à la fois
-        if (n) { g.rel = lite ? 0.25 : 0.1; gulpFree(g, n, S); } } }
+        if (n) { g.rel = D.eat && D.eat[i] ? lite ? 0.12 : 0.045 : lite ? 0.25 : 0.1; gulpFree(g, n, S); gulpCarve(b, n); } } }
     if (!liq && !lite && g.kind !== 'etoile' && g.k > 0.02) { g.chip -= dt * g.k; if (g.chip <= 0) { g.chip = 0.25 + Math.random() * 0.4; // (de plus en plus souvent en approchant)
         // au bord : de petits éclats de roche se décollent de la surface
         const aa = a + (Math.random() - 0.5) * 1.3, q = surfR(b, Math.cos(aa), Math.sin(aa)) * 0.98, x = b.x + Math.cos(aa) * q, y = b.y + Math.sin(aa) * q, s0 = Math.min(6, 2 + g.R * 0.05 * Math.random()), n = 7, P = []; for (let k = 0; k < n; k++) { const z = k / n * Math.PI * 2, u = s0 * (0.6 + 0.6 * Math.random()); P.push([Math.cos(z) * u, Math.sin(z) * u]); }
@@ -3588,8 +3598,9 @@ function gulpDraw() { // au-dessus des astres ; rien ne se dessine dans le disqu
   const put = (m, al) => m.forEach((q, c) => { ctx.fillStyle = ctx.strokeStyle = `rgba(${c},${al})`; ctx.beginPath(); for (let k = 0; k < q.length; k += 7) { const r = q[k + 2] / Math.min(1, scale * 1.4); if (!q[k + 4]) { ctx.moveTo(q[k] + r, q[k + 1]); ctx.arc(q[k], q[k + 1], r, 0, 7); } } ctx.fill();
     ctx.beginPath(); for (let k = 0; k < q.length; k += 7) if (q[k + 4]) { const l = 3 + 9 * q[k + 5]; ctx.moveTo(q[k], q[k + 1]); ctx.lineTo(q[k] + Math.sin(q[k + 3]) * l * q[k + 6], q[k + 1] - Math.cos(q[k + 3]) * l * q[k + 6]); } ctx.lineWidth = 1.2 / scale; ctx.stroke(); });
   put(cold, 0.95); ctx.globalCompositeOperation = 'lighter'; put(hot, 0.85);
-  ctx.globalCompositeOperation = 'source-over'; { const an = L._dyn.eat || {}, seen = new Set(); for (const k in an) { const b = B[k], S = b && !b.gone && B[aliasOf(L, an[k].s)]; if (S && S.bh && !S.gone && !seen.has(S.i) && hyp(b.x - S.x, b.y - S.y) < S.r + b.r * 1.3) { seen.add(S.i); ctx.restore(); ctx.save(); drawBlackHole(S); } } } // un astre à cheval sur le trou : le disque noir passe devant
-  ctx.globalCompositeOperation = 'lighter'; const f = Z.flash; if (f) { const u = (tt - f.t) / 0.9, S = gulpHoleOf(f.H); if (u >= 1 || u < 0 || !S) Z.flash = null; else { ctx.strokeStyle = `rgba(${f.c},${0.55 * (1 - u) ** 2})`; ctx.lineWidth = S.r * 0.5 * (1 - u) + 0.5; ctx.beginPath(); ctx.arc(S.x, S.y, S.r * (1.15 + 1.3 * u), 0, 7); ctx.stroke(); } }
+  ctx.globalCompositeOperation = 'source-over'; { const an = L._dyn.eat || {}, seen = new Set(); for (const k in an) { const b = B[k], S = b && !b.gone && B[aliasOf(L, an[k].s)]; if (S && S.bh && !S.gone && !seen.has(S.i) && hyp(b.x - S.x, b.y - S.y) < S.r + b.r * 1.3) { seen.add(S.i); ctx.restore(); ctx.save(); ctx.fillStyle = '#000'; ctx.beginPath(); ctx.arc(S.x, S.y, S.r, 0, Math.PI * 2); ctx.fill(); // (sans redessiner son halo : il ne s'illumine pas d'un coup)
+    ctx.strokeStyle = 'rgba(255,215,160,0.8)'; ctx.lineWidth = S.r * 0.14; ctx.beginPath(); ctx.arc(S.x, S.y, S.r * 1.1, 0, Math.PI * 2); ctx.stroke(); ctx.strokeStyle = 'rgba(255,250,235,0.9)'; ctx.lineWidth = Math.max(S.r * 0.04, 1 / scale); ctx.beginPath(); ctx.arc(S.x, S.y, S.r * 1.04, 0, Math.PI * 2); ctx.stroke(); } } } // un astre à cheval sur le trou : le disque noir passe devant
+  ctx.globalCompositeOperation = 'lighter'; const f = Z.flash; if (f) { const u = (tt - f.t) / 0.9, S = gulpHoleOf(f.H); if (u >= 1 || u < 0 || !S) Z.flash = null; else { ctx.strokeStyle = `rgba(${f.c},${0.3 * Math.min(1, u * 8) * (1 - u) ** 2})`; ctx.lineWidth = f.R * 0.12 * (1 - u) + 0.5; ctx.beginPath(); ctx.arc(S.x, S.y, S.r * 1.12 + f.R * 0.6 * u, 0, 7); ctx.stroke(); /* (une fine onde, à la mesure de l'astre avalé) */ } }
   ctx.restore();
 }
 function gulpPiece(o) {
