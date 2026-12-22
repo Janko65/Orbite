@@ -737,7 +737,7 @@ function panelCru(body, k) {
     el('button', { style: 'margin-left:auto;min-height:40px;padding:0 12px', onclick: () => { ED.sel = null; renderPanel(); } }, '‹ Tout')));
   body.append(el('div', { class: 'row' }, el('label', {}, 'Nom'), el('input', { type: 'text', value: c.nom || '', maxLength: 30, placeholder: 'ex. : le Veilleur', style: 'flex:1;min-width:0', onchange: e => { const v = e.target.value.trim().slice(0, 30); if (v) c.nom = v; else delete c.nom; changed(false); renderPanel(); } })));
   body.append(sl('Orientation', -180, 180, 1, 'a', v => `${v}°`), sl('Vitesse', 0, 40, 1, 'sp', v => v ? `${v} m/s` : 'immobile'), sl('Taille', 120, 470, 5, 'len', v => `${v} m`));
-  body.append(toggle('Sans gravité', !!c.ng, 'ses morceaux détachés par un choc ne sont plus attirés par les astres', on => { if (on) c.ng = true; else delete c.ng; changed(false); }));
+  body.append(toggle('Sans gravité', !!c.ng, 'ni lui ni ses morceaux ne sont attirés par les astres, les étoiles et les trous noirs', on => { if (on) c.ng = true; else delete c.ng; changed(false); }));
   body.append(sec('cruLook', 'Apparence', CRU_LABEL[c.m], pick('Modèle', CRU_LABEL, 'm'), pick('Couleurs', CRU_PAL_LABEL, 'pal'), pick('Habillage', CRU_SKIN, 'sk')));
   body.append(sec('cruLas', 'Tir laser', c.las ? `toutes les ${c.li} s` : 'non',
     toggle('Laser', c.las, 'droit devant ; il tue, et coupe les astres', on => { c.las = on; changed(false); renderPanel(); }),

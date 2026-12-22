@@ -2026,6 +2026,10 @@ function infCruTick() {
       const ux = (S.x - c.x) / (d || 1), uy = (S.y - c.y) / (d || 1), u = Math.max(0, Math.min(1, 1 - (d - c.len * 0.5 - za) / Math.max(1, dz - za)));
       if (!S.bh && d - c.len * 0.55 < za && c.pts.some(([lx, ly]) => { const [x, y] = cruWorld(c, lx, ly); return hyp(x - S.x, y - S.y) < za; })) { // happé : comme un astre, il s'enfonce lentement dans l'étoile et n'y perd que ce qui y entre
         cruStarPull(c, S); if ((c.id + Math.round(wt / DT)) % 4 === 0) cruStarEat(c, S, 4 * DT); break; }
+      if (cruNoG.has(c.id)) { // « Sans gravité » (éditeur) : rien ne l'attire ni ne l'use à distance ; il reste en place, et seul ce qui est dans la lentille (ou dans l'étoile) est désagrégé
+        const R = S.bh ? S.r * INF_LENS : S.r * 1.15;
+        if ((c.id + Math.round(wt / DT)) % 4 === 0 && c.cells.some(([i, j]) => { const [x, y] = cruWorld(c, ((i + 0.5) / c.gw - 0.5) * c.len, ((j + 0.5) / c.gh - 0.5) * c.wd); return hyp(x - S.x, y - S.y) < R; })) (S.bh ? cruLensEat : cruStarEat)(c, S, 4 * DT);
+        if (c.dead) break; continue; }
       if (S.bh) { // trou noir : la lentille l'attire, le ronge de façon irrégulière et le casse en morceaux (cruLensEat)
         const RL = S.r * INF_LENS; c.inLens = d - c.len * 0.55 < RL && c.pts.some(([lx, ly]) => { const [x, y] = cruWorld(c, lx, ly); return hyp(x - S.x, y - S.y) < RL; });
         if (c.inLens) { c.lensed = true; cruLensPull(c, S); } else { const acc = 4 + 30 * u * u; c.dvx = (c.dvx || 0) + ux * acc * DT; c.dvy = (c.dvy || 0) + uy * acc * DT; }
@@ -2993,7 +2997,7 @@ function cruLensEat(o, S, dt) {
     const e = (RL - D0[n]) / (RL - S.r); if (e >= 1) { out.add(n); continue; } // avalé
     const ed = edge(n), v = cruVein(I[n], J[n], id); let r;
     if (e > 0) { r = (0.05 + 0.3 * e + 2.2 * e * e * e) * (ed ? 1.5 : 0.05) * (0.1 + 3.2 * (1 - v) ** 3); if (ed && e > 0.2 && rnd() < 0.3) hot.push([n, e]); }
-    else { if (!ed) continue; const f = 1 - (D0[n] - dm) / (cs * 26); if (f <= 0) continue; r = 0.3 * f * Math.max(0.15, 1 - (dm - RL) / (RL * 1.6)) * (0.05 + 3 * (1 - v) ** 3); } // hors de la lentille : la coque ne fait que s'effilocher
+    else { if (!ed || cruNoG.has(id)) continue; const f = 1 - (D0[n] - dm) / (cs * 26); if (f <= 0) continue; r = 0.3 * f * Math.max(0.15, 1 - (dm - RL) / (RL * 1.6)) * (0.05 + 3 * (1 - v) ** 3); } // hors de la lentille : la coque ne fait que s'effilocher
     if (rnd() < r * dt) out.add(n);
   }
   // une fissure en zigzag, en travers, là où la lentille l'étire : la coque casse en morceaux
