@@ -3454,7 +3454,7 @@ function gulpBody(Bs, b) {
   const o = gulpHole(b); if (!o) return false;
   const g = gulpGet(b), mag = g.kind === 'magma', S = o.S, rot = gulpRot(b); g.hole = L.planets[S.i]; g.last = wt; g.anc = o.anc || null;
   g.k += (o.k - g.k) * 0.06; if (g.a0 === null) g.a0 = rot; const A = o.anc, lite = gulpLite();
-  { const l = heatOf(b.i) >= 0.5 && (mag || !g.on); g.liq = g.liq === undefined ? +l : Math.max(0, Math.min(1, g.liq + (l ? 0.02 : -0.02))); if (g.liq >= 1 || (g.liq > 0 && !g.on)) { if (g.on) for (const c of g.cells) c.free = true; return gulpLiquid(b, S, g, o, wt); } } // en fusion : un liquide, sans fissure ni plaque
+  { const l = heatOf(b.i) >= 0.5 && !rockGlow(b.i); g.liq = g.liq === undefined ? +l : Math.max(0, Math.min(1, g.liq + (l ? 0.02 : -0.02))); if (g.liq >= 1 || (g.liq > 0 && !g.on)) { if (g.on) for (const c of g.cells) c.free = true; return gulpLiquid(Bs, b, S, g, o, wt); } } // en fusion : un liquide, sans fissure ni plaque
   const ra = rot - g.a0, ca = Math.cos(ra), sa = Math.sin(ra), dS = hyp(S.x - b.x, S.y - b.y) || 1, ux = (S.x - b.x) / dS, uy = (S.y - b.y) / dS;
   if (!o.eat && !(A && A.p > 0.1)) { g.pre = heatOf(b.i); // dès la lentille : les fissures courent, s'élargissent, et les plaques partent une à une
     const q = Math.min(1, g.k), po = profOff, at = [];
@@ -3510,26 +3510,19 @@ function gulpLava(b, S, h, g, tt) {
     ctx.setLineDash([g.R * 0.8, g.R * 0.5]); ctx.lineDashOffset = -u * g.R * 1.3; ctx.strokeStyle = 'rgba(255,190,80,0.13)'; ctx.lineWidth = g.R * 0.08; ctx.stroke(); }
   ctx.setLineDash([]); ctx.restore(); ctx.lineCap = 'butt';
 }
-// bulle en fusion : un liquide. Elle s'étire en poire vers le trou, ondule, gonfle une goutte au bout de sa pointe, la lâche, se
-// remet en boule… et se vide ainsi, sans jamais craquer
-function gulpLiquid(b, S, g, o, tt) {
-  const D = L._dyn, h = D.h[b.i], n = 72, lite = gulpLite(), A = o.anc, k = A ? Math.min(1, 0.15 + A.p * 1.2) : g.k * 0.6, a = Math.atan2(S.y - b.y, S.x - b.x), ac = a - gulpSense(S) * 0.28;
-  let m = g.R; if (h) { let t = 0; for (const q of h) t += q * q; m = Math.sqrt(t / n); }
-  const du = g.dr ? Math.min(1, (tt - g.dr.t) / g.dr.d) : 0, bead = du * du * (3 - 2 * du) * 0.42 * k, e = 0.05 + 0.2 * k, r = new Array(n);
-  for (let q = 0; q < n; q++) { const t = q / n * Math.PI * 2, c = Math.cos(t - ac), base = h ? (h[q] + h[(q + 1) % n] + h[(q + n - 1) % n]) / 3 * 0.35 + m * 0.65 : m;
-    r[q] = Math.max(1, base * (1 - 0.35 * e + e * (0.62 * (2 * c * c - 1) + 0.75 * Math.max(0, c) ** 5) + bead * Math.max(0, c) ** 26 + 0.02 * Math.sin(3 * t + tt * 1.7 + g.sd) + 0.016 * Math.sin(5 * t - tt * 2.3) + 0.009 * Math.sin(9 * t + tt * 3.4))); }
-  g.vis = r; const st = lite ? 3 : 1, pt = q => { const t = q / n * Math.PI * 2, z = r[(q + n) % n]; return [b.x + Math.cos(t) * z, b.y + Math.sin(t) * z]; };
-  const path = () => { ctx.beginPath(); let Z = pt(n - st), P0 = pt(0); ctx.moveTo((Z[0] + P0[0]) / 2, (Z[1] + P0[1]) / 2); for (let q = 0; q < n; q += st) { const P = pt(q), Q = pt((q + st) % n); ctx.quadraticCurveTo(P[0], P[1], (P[0] + Q[0]) / 2, (P[1] + Q[1]) / 2); } ctx.closePath(); };
-  const tx = b.x + Math.cos(ac) * m * 0.9, ty = b.y + Math.sin(ac) * m * 0.9;
-  if (!lite) { const hg = ctx.createRadialGradient(b.x, b.y, m * 0.7, b.x, b.y, m * 1.75); hg.addColorStop(0, 'rgba(255,120,35,0.34)'); hg.addColorStop(1, 'rgba(255,80,20,0)'); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = hg; ctx.beginPath(); ctx.arc(b.x, b.y, m * 1.75, 0, 7); ctx.fill(); ctx.globalCompositeOperation = 'source-over'; }
-  const gr = ctx.createRadialGradient(tx, ty, 0, tx, ty, m * 2.2); gr.addColorStop(0, 'rgb(255,244,190)'); gr.addColorStop(0.2, 'rgb(255,206,98)'); gr.addColorStop(0.45, 'rgb(255,140,42)'); gr.addColorStop(0.75, 'rgb(226,78,22)'); gr.addColorStop(1, 'rgb(150,36,14)');
-  path(); ctx.fillStyle = gr; ctx.fill();
-  if (!lite) { ctx.save(); ctx.clip(); const cx = Math.cos(ac), cy = Math.sin(ac); // marbrures : des langues plus sombres et plus claires que le courant étire vers la pointe
-    for (let q = 0; q < 12; q++) { const u = (tt * (0.05 + 0.05 * cruHash(q, g.sd, 21)) * (0.6 + k) + cruHash(q, g.sd, 22)) % 1, v = (cruHash(q, g.sd, 23) - 0.5) * 1.7, x = (u * 2.2 - 1.1) * m, y = v * m * (1 - 0.6 * Math.max(0, u * 2 - 1)) + Math.sin(tt * 0.8 + q) * m * 0.05, R = m * (0.2 + 0.16 * cruHash(q, g.sd, 24)), al = Math.sin(u * Math.PI);
-      ctx.save(); ctx.translate(b.x + cx * x - cy * y, b.y + cy * x + cx * y); ctx.rotate(ac); ctx.scale(1.5 + u, 0.62); const mg = ctx.createRadialGradient(0, 0, 0, 0, 0, R); const dk = q % 3 !== 2; mg.addColorStop(0, dk ? `rgba(120,26,8,${0.5 * al})` : `rgba(255,238,160,${0.5 * al})`); mg.addColorStop(1, dk ? 'rgba(120,26,8,0)' : 'rgba(255,220,130,0)'); ctx.fillStyle = mg; ctx.beginPath(); ctx.arc(0, 0, R, 0, 7); ctx.fill(); ctx.restore(); }
-    path(); ctx.strokeStyle = 'rgba(96,18,6,0.35)'; ctx.lineWidth = m * 0.16; ctx.stroke(); ctx.restore();
-    path(); ctx.globalCompositeOperation = 'lighter'; ctx.strokeStyle = 'rgba(255,170,80,0.55)'; ctx.lineWidth = Math.max(0.8, m * 0.022); ctx.stroke(); ctx.globalCompositeOperation = 'source-over'; }
-  g.tip = [ac, m]; profOff = 0; return true;
+// bulle en fusion : la même boule de lave, avec son dessin d'origine, mais liquide. Elle s'étire en poire vers le trou, ondule, une
+// goutte gonfle à sa pointe et se détache, puis elle se remet en boule ; elle s'évapore en pixels (ni fissure, ni flamme)
+let gulpHp = null;
+function gulpLiquid(Bs, b, S, g, o, tt) {
+  const D = L._dyn, h = D.h[b.i], p = L.planets[b.i], n = 72, A = o.anc, k = A ? Math.min(1, 0.15 + A.p * 1.2) : g.k * 0.6, ac = Math.atan2(S.y - b.y, S.x - b.x) - gulpSense(S) * 0.2;
+  let m = p.r; if (h) { let t = 0; for (const q of h) t += q * q; m = Math.sqrt(t / n); }
+  const du = g.dr ? Math.min(1, (tt - g.dr.t) / g.dr.d) : 0, bead = du * du * (3 - 2 * du) * 0.34 * k, e = 0.04 + 0.13 * k, sx = 1 + 0.2 * k + 0.03 * Math.sin(tt * 1.9), sy = 1 / sx, r = new Array(n); let mx = 0;
+  for (let q = 0; q < n; q++) { const t = q / n * Math.PI * 2, c = Math.cos(t - ac);
+    r[q] = 1 + e * (0.3 * (2 * c * c - 1) + 0.9 * Math.max(0, c) ** 5) + bead * Math.max(0, c) ** 30 + 0.018 * Math.sin(3 * t + tt * 1.7 + g.sd) + 0.014 * Math.sin(5 * t - tt * 2.3); mx = Math.max(mx, r[q]); }
+  const kf = m / p.r * mx; g.vis = r.map((v, q) => { const f = q / n * Math.PI * 2 - ac; return v * m * hyp(sx * Math.cos(f), sy * Math.sin(f)); });
+  gulpHp = r.map(v => v / mx * p.r); profOff = 0; ctx.save(); ctx.translate(b.x, b.y); ctx.rotate(ac); ctx.scale(kf * sx, kf * sy); ctx.rotate(-ac); ctx.translate(-b.x, -b.y);
+  try { drawBody0(Bs, b); } finally { ctx.restore(); gulpHp = null; profOff = 0; }
+  g.tip = [ac, m]; return true;
 }
 function gulpSoft(i, hp, tt) { // étoile entamée : une goutte de gaz étirée vers le trou, jamais des facettes (même surface totale)
   const D = L._dyn, g = D.bh && gulpS.m.get(L.planets[i]), S = g && gulpHoleOf(g.hole); if (!S || !B[i]) return hp;
@@ -3544,7 +3537,7 @@ const gulpR = (g, b, a) => { const D = L._dyn, h = g.vis; if (!h) return surfR(b
 function gulpFly(o) { if (gulpS.fly.length < (gulpLite() ? 14 : gulpLow() ? 26 : 90)) gulpS.fly.push(o); else { freeCv(o.im); freeCv(o.hot); } }
 function gulpDust(H, x, y, S, c, n, o = {}) {
   const cap = gulpLite() ? 90 : gulpLow() ? 260 : 800; for (let k = 0; k < n && gulpS.dust.length < cap; k++) { const px = x + (Math.random() - 0.5) * (o.sp || 4), py = y + (Math.random() - 0.5) * (o.sp || 4);
-    gulpS.dust.push({ H, r: hyp(px - S.x, py - S.y), th: Math.atan2(py - S.y, px - S.x), vr: (Math.random() - 0.4) * (o.v || 16), f: 0.75 + Math.random() * 0.5, c, sz: (o.sz || 0.8) * (0.6 + Math.random() * 0.8), hot: o.hot || 0, len: o.len || 0, t: 0 }); }
+    gulpS.dust.push({ H, r: hyp(px - S.x, py - S.y), th: Math.atan2(py - S.y, px - S.x), vr: (Math.random() - 0.4) * (o.v || 16), f: o.ft ? 1 + (Math.random() - 0.5) * o.ft * 2 : 0.75 + Math.random() * 0.5, c, sz: (o.sz || 0.8) * (0.6 + Math.random() * 0.8), hot: o.hot || 0, len: o.len || 0, t: 0 }); }
 }
 function gulpFree(g, c, S, late) { // une plaque se détache de l'astre et prend la spirale
   c.free = true; const H = g.hole, r = hyp(c.wx - S.x, c.wy - S.y), mag = g.kind === 'magma';
@@ -3572,7 +3565,7 @@ function gulpStep() {
     const i = L.planets.indexOf(p), b = i >= 0 ? B[i] : null, S = gulpHoleOf(g.hole);
     if (!S || !b) { for (const c of g.cells || []) { freeCv(c.im); freeCv(c.hot); } gulpS.m.delete(p); continue; }
     if (b.gone) { // avalé : ce qui se voyait encore ne disparaît pas d'un coup, il achève sa spirale
-      if (g.liq > 0.5 && g.tip) for (let q = 0; q < (gulpLite() ? 4 : 12); q++) { const z = Math.random() * 6.28, R = g.tip[1] * (0.4 + 0.6 * Math.random()), x = b.x + Math.cos(z) * R, y = b.y + Math.sin(z) * R; gulpFly({ H: g.hole, k: 'goutte', r: Math.max(S.r * 1.1, hyp(x - S.x, y - S.y)), th: Math.atan2(y - S.y, x - S.x), a: 0, w: 0, sp: 0.1, f: 0.7 + Math.random() * 0.5, t: 0, sz: 1.5 + Math.random() * 4, s: 1, cut: 9 }); } // la dernière poche de lave éclate en gouttes
+      if (g.liq > 0.5 && g.tip) gulpDust(g.hole, b.x, b.y, S, '255,170,80', gulpLite() ? 10 : 60, { hot: 1, v: 30, sp: g.tip[1] * 2 }); // la dernière poche s'évapore
       if (g.on) { let n = 0; for (const c of g.cells) if (!c.free) { c.wx ??= S.x; c.wy ??= S.y; gulpFree(g, c, S, n++ * 0.07); } }
       if (g.arm) { g.arm.end = wt; gulpS.arms.push(g.arm); } gulpS.flash = { H: g.hole, t: wt, c: g.kind === 'etoile' ? starRGB(p).join(',') : '255,190,110' }; gulpS.m.delete(p); continue; }
     if (wt - g.last > 0.25) { g.k *= 1 - dt * 2; if (g.k < 0.02 && !g.on) { gulpS.m.delete(p); continue; } }
@@ -3586,15 +3579,19 @@ function gulpStep() {
         const aa = a + (Math.random() - 0.5) * 1.3, q = surfR(b, Math.cos(aa), Math.sin(aa)) * 0.98, x = b.x + Math.cos(aa) * q, y = b.y + Math.sin(aa) * q, s0 = Math.min(6, 2 + g.R * 0.05 * Math.random()), n = 7, P = []; for (let k = 0; k < n; k++) { const z = k / n * Math.PI * 2, u = s0 * (0.6 + 0.6 * Math.random()); P.push([Math.cos(z) * u, Math.sin(z) * u]); }
         const c = { poly: P, sz: s0 * 1.2 }, t = gulpMk(4, 4), q2 = t.getContext('2d'); q2.fillStyle = `rgb(${texPixel(b.i, Math.cos(aa) * q * 0.94, Math.sin(aa) * q * 0.94) || g.col})`; q2.fillRect(0, 0, 4, 4); const res = Math.min(4, scale * dpr); { const big = gulpMk(s0 * 3 * res, s0 * 3 * res), bg = big.getContext('2d'); bg.fillStyle = q2.fillStyle; bg.fillRect(0, 0, big.width, big.height); gulpBake(c, big, -s0 * 1.5, -s0 * 1.5, res); freeCv(big); }
         gulpFly({ H: g.hole, k: 'plaque', ...c, r: hyp(x - S.x, y - S.y), th: Math.atan2(y - S.y, x - S.x), a: Math.random() * 6, w: (Math.random() - 0.5) * 4, sp: 0, f: 0.9 + Math.random() * 0.4, t: 0, col: g.col, s: 1, cut: 2, res }); gulpDust(g.hole, x, y, S, g.col, 4, { sp: 5, v: 14 }); } }
-    if (star || mag) { // bras de matière : des filets qui quittent la surface et s'enroulent autour du trou
-      const n = lite ? star ? 3 : 2 : liq ? 3 : star ? (low ? 5 : 9) : (low ? 3 : 5), A = g.arm || (g.arm = { H: g.hole, star, c: star ? starRGB(p) : null, s: [], k: 0, sd: g.sd }); A.c = star ? liveRGB(i) : null; A.k += ((eat ? 1 : Math.max(0, g.k) ** 0.7 * (star ? 1 : 0.9)) - A.k) * Math.min(1, dt * 2); A.sg = sg;
+    if (liq && g.tip) { // bulle : tout part en pixels, du bout de sa pointe et de toute sa surface
+      if (g.arm) { g.arm.end = wt; gulpS.arms.push(g.arm); g.arm = null; }
+      const [ac, m] = g.tip, u = g.anc ? 0.3 + g.anc.p : g.k * 0.5, em = (z, n, o) => { const R = gulpR(g, b, z) * 0.98; gulpDust(g.hole, b.x + Math.cos(z) * R, b.y + Math.sin(z) * R, S, o.c, n, o); }, pick = () => ['255,210,120', '255,170,80', '255,130,50', '235,95,35'][Math.random() * 4 | 0], cnt = v => Math.floor(v * dt + Math.random());
+      em(ac + (Math.random() - 0.5) * 0.3, cnt((lite ? 7 : 55) * u), { c: pick(), hot: 0.9, v: 8, sp: m * 0.12, sz: 0.9 }); // le filet qui coule
+      for (let q = cnt((lite ? 4 : 45) * u); q > 0; q--) em(Math.random() * 6.283, 1, { c: pick(), hot: 0.75, v: 34, sp: 2, sz: 0.65 }); // l'évaporation
+      g.dr = g.dr || { t: wt, d: 0.8 }; if (wt - g.dr.t >= g.dr.d) { if (m > 4) em(ac, lite ? 7 : Math.round(16 + m * 0.5), { c: '255,190,95', hot: 1, v: 0, ft: 0.02, sp: Math.max(3, m * 0.3), sz: 1.15 }); g.dr = { t: wt, d: (0.9 + Math.random() * 1.3) * (lite ? 2 : 1) }; } } // la goutte se détache : une petite boule de pixels, que la spirale étire
+    else if (star || mag) { // bras de matière : des filets qui quittent la surface et s'enroulent autour du trou
+      const n = lite ? star ? 3 : 2 : star ? (low ? 5 : 9) : (low ? 3 : 5), A = g.arm || (g.arm = { H: g.hole, star, c: star ? starRGB(p) : null, s: [], k: 0, sd: g.sd }); A.c = star ? liveRGB(i) : null; A.k += ((eat ? 1 : Math.max(0, g.k) ** 0.7 * (star ? 1 : 0.9)) - A.k) * Math.min(1, dt * 2); A.sg = sg;
       const R = surfR(b, dx, dy); A.R = Math.max(R, g.R * 0.35);
-      for (let q = 0; q < n; q++) { const u = (q + 0.5) / n, dl = liq ? -sg * 0.28 + (u - 0.5) * 0.5 : -sg * (eat ? 0.45 + 1.15 * u : -0.25 + 0.95 * u) + 0.12 * Math.sin(wt * 0.9 + q * 2), aa = a + dl, rr = gulpR(g, b, aa) * (star ? 0.72 + 0.2 * cruHash(q, g.sd, 4) : 0.9), x = b.x + Math.cos(aa) * rr, y = b.y + Math.sin(aa) * rr;
-        A.s[q] = { r: Math.max(S.r * 1.25, hyp(x - S.x, y - S.y)), th: Math.atan2(y - S.y, x - S.x), T: (star ? 0.7 : 0.5) + 0.6 * cruHash(q, g.sd, 3), w: star ? (q % 3 === 1 ? 0.3 : 0.08) : liq ? (q === 1 ? 0.46 : 0.17) : (q % 2 ? 0.14 : 0.36), ph: q * 1.9, bead: liq }; }
+      for (let q = 0; q < n; q++) { const u = (q + 0.5) / n, dl = -sg * (eat ? 0.45 + 1.15 * u : -0.25 + 0.95 * u) + 0.12 * Math.sin(wt * 0.9 + q * 2), aa = a + dl, rr = gulpR(g, b, aa) * (star ? 0.72 + 0.2 * cruHash(q, g.sd, 4) : 0.9), x = b.x + Math.cos(aa) * rr, y = b.y + Math.sin(aa) * rr;
+        A.s[q] = { r: Math.max(S.r * 1.25, hyp(x - S.x, y - S.y)), th: Math.atan2(y - S.y, x - S.x), T: (star ? 0.7 : 0.5) + 0.6 * cruHash(q, g.sd, 3), w: star ? (q % 3 === 1 ? 0.3 : 0.08) : (q % 2 ? 0.14 : 0.36), ph: q * 1.9 }; }
       if (A.k > 0.15 && Math.random() < dt * (star ? 26 : 9) * A.k * (lite ? 0.2 : low ? 0.5 : 1)) { const z = A.s[Math.random() * n | 0]; if (star) gulpDust(g.hole, S.x + Math.cos(z.th) * z.r, S.y + Math.sin(z.th) * z.r, S, A.c.join(','), 1, { hot: 1, len: 1, v: 30, sz: 0.7 });
         else if (z.r > S.r * 1.5) gulpFly({ H: g.hole, k: 'goutte', r: z.r, th: z.th, a: 0, w: 0, sp: 0.2, f: 0.8 + Math.random() * 0.4, t: 0, sz: Math.min(7, 1.4 + g.R * 0.05 * (0.4 + Math.random())), s: 1, cut: 9 }); }
-      if (liq && g.tip) { // la goutte qui pend à la pointe grossit, puis se détache
-        g.dr = g.dr || { t: wt, d: 0.8 }; if (wt - g.dr.t >= g.dr.d) { const [ac, m] = g.tip, R = gulpR(g, b, ac) * 1.02, x = b.x + Math.cos(ac) * R, y = b.y + Math.sin(ac) * R; if (A.k > 0.2 && m > 5) gulpFly({ H: g.hole, k: 'goutte', r: hyp(x - S.x, y - S.y), th: Math.atan2(y - S.y, x - S.x), a: 0, w: 0, sp: 0.25, f: 0.85 + Math.random() * 0.3, t: 0, sz: Math.max(2, m * (0.09 + 0.12 * Math.random())), s: 1, cut: 9 }); g.dr = { t: wt, d: (0.9 + Math.random() * 1.3) * (lite ? 2 : 1) }; } }
       if (star && !lite && A.k > 0.3) { g.flr = (g.flr ?? 0.4) - dt; if (g.flr <= 0) { g.flr = (low ? 0.8 : 0.4) + Math.random() * 0.7; (A.fl = (A.fl || []).filter(f => wt - f.t < f.d)).push({ t: wt, d: 0.9 + Math.random() * 0.7, a: (Math.random() - 0.5) * 2.2, w: 0.4 + Math.random() * 0.25, h: 0.1 + Math.random() * 0.26, p }); } }
     }
   }
@@ -3616,7 +3613,7 @@ function gulpArm(A, S, tt) { // les filets, du plus large voile au cœur brillan
   const veil = mk(0, [[0, A.star ? '190,212,255' : '255,190,90', (A.star ? 0.13 : 0.24) * k], [0.35, c, (A.star ? 0.11 : 0.18) * k], [1, c, 0.05 * k]]), body = A.star ? mk(0, [[0, '205,224,255', 0.3 * k], [0.35, c, 0.24 * k], [1, c, 0.16 * k]]) : mk(0, [[0, '255,240,190', k], [0.25, '255,176,66', k], [0.6, '244,104,26', k], [1, '206,62,18', k]]), core = mk(0, A.star ? [[0, '255,255,255', 0.6 * k], [0.4, w, 0.42 * k], [1, w, 0.2 * k]] : [[0, '255,250,220', 0.8 * k], [0.4, w, 0.5 * k], [1, w, 0.15 * k]]);
   const lite = gulpLite(), N = lite ? 14 : gulpLow() ? 22 : 34;
   for (const z of A.s) { const L1 = [], L2 = [], C = [], tot = Math.min(6.2, Math.max(1.3, Math.log(z.r / S.r) / 0.2)) * z.T, W0 = Math.min(A.R, S.r * 2.4) * z.w; let px = 0, py = 0;
-    for (let n = 0; n <= N; n++) { const s = e + (1 - e) * n / N, r = S.r * 0.98 * Math.pow(z.r / (S.r * 0.98), Math.pow(1 - s, 0.85)) * (1 + 0.025 * Math.sin(s * 9 - tt * 3 + z.ph)), th = z.th + A.sg * tot * s; C.push([S.x + Math.cos(th) * r, S.y + Math.sin(th) * r, W0 * Math.pow(1 - s * 0.86, 0.8) * (0.72 + (z.bead ? 0.34 + 0.4 * s : 0.34) * Math.sin(s * 17 - tt * (z.bead ? 4 : 6.5) + z.ph) + 0.16 * Math.sin(s * 31 - tt * 9 + z.ph * 2)) * Math.min(1, (n + 0.3) / 6)]); }
+    for (let n = 0; n <= N; n++) { const s = e + (1 - e) * n / N, r = S.r * 0.98 * Math.pow(z.r / (S.r * 0.98), Math.pow(1 - s, 0.85)) * (1 + 0.025 * Math.sin(s * 9 - tt * 3 + z.ph)), th = z.th + A.sg * tot * s; C.push([S.x + Math.cos(th) * r, S.y + Math.sin(th) * r, W0 * Math.pow(1 - s * 0.86, 0.8) * (0.72 + 0.34 * Math.sin(s * 17 - tt * 6.5 + z.ph) + 0.16 * Math.sin(s * 31 - tt * 9 + z.ph * 2)) * Math.min(1, (n + 0.3) / 6)]); }
     C.forEach((q, n) => { const u = C[Math.min(N, n + 1)], v = C[Math.max(0, n - 1)], l = hyp(u[0] - v[0], u[1] - v[1]) || 1; px = -(u[1] - v[1]) / l; py = (u[0] - v[0]) / l; L1.push([q[0], q[1], px * q[2] / 2, py * q[2] / 2]); });
     const rib = f => { ctx.beginPath(); L1.forEach((q, n) => n ? ctx.lineTo(q[0] + q[2] * f, q[1] + q[3] * f) : ctx.moveTo(q[0] + q[2] * f, q[1] + q[3] * f)); for (let n = N; n >= 0; n--) { const q = L1[n]; ctx.lineTo(q[0] - q[2] * f, q[1] - q[3] * f); } ctx.closePath(); };
     ctx.globalCompositeOperation = 'lighter'; if (!lite && z.w > 0.13) { ctx.fillStyle = veil; rib(2.7); ctx.fill(); } if (!A.star) ctx.globalCompositeOperation = 'source-over'; ctx.fillStyle = body; rib(1); ctx.fill(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = core; rib(A.star ? 0.32 : 0.36); ctx.fill();

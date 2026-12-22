@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 510; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 511; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -1254,7 +1254,7 @@ function drawBody0(Bs, b) {
   if (D && D.gone[b.i]) return; // absorbé par un autre astre
   if (infGlobeOk(b.i)) { if (!homeTrHide()) drawHomeGlobe(b.x, b.y, b.r, globeLight(b.x, b.y), globeFrac(), Infinity, scale); return; } // « Vers l'infini » : la planète de l'accueil
   let hp = D ? D.h[b.i] : null; // surface abîmée (une étoile aussi, quand un trou noir ou une étoile plus lourde l'arrache)
-  let hd = D && D.heat && D.heat[b.i]; if (hd && typeof gulpRaw !== "undefined" && gulpRaw) hd = null; if (typeof gulpRaw !== "undefined" && gulpRaw === 2) hp = null; /* (image d'une plaque : la peau intacte) */ const cov = hd ? heatOf(b.i) : 0, tt = performance.now() / 1000;
+  let hd = D && D.heat && D.heat[b.i]; if (hd && typeof gulpRaw !== "undefined" && gulpRaw) hd = null; if (typeof gulpRaw !== "undefined" && gulpRaw === 2) hp = null; if (typeof gulpHp !== "undefined" && gulpHp) hp = gulpHp; /* (bulle en fusion étirée : son contour du moment) */ /* (image d'une plaque : la peau intacte) */ const cov = hd ? heatOf(b.i) : 0, tt = performance.now() / 1000;
   const lava = D && D.lava ? D.lava[b.i] || 0 : 0;
   if (hp && cov > 0) hp = hp.map((v, k) => v + (cov * 1.4 + lava * 3) * Math.sin(k * 0.7 + tt * (1.1 + lava) + b.i) * Math.sin(k * 0.23 - tt * 0.6)); // en fusion : la surface ondule (fort tant qu'elle est lave)
   if (hp && p.star && D.bh && typeof gulpSoft === 'function') hp = gulpSoft(b.i, hp, tt); // étoile entamée par un trou noir : contour de gaz
@@ -1408,7 +1408,7 @@ function drawBody0(Bs, b) {
       ctx.strokeStyle = p.type === 'venus' ? 'rgba(255,230,170,0.35)' : 'rgba(150,200,255,0.4)'; ctx.lineWidth = 2 / scale;
       if (hp) profPath(x, y, hp, 1 / scale); else { ctx.beginPath(); ctx.arc(x, y, p.r + 1 / scale, 0, Math.PI * 2); } ctx.stroke();
     }
-    if (hp) { // fond des cratères : croûte sombre, magma rougeoyant (planètes), noyau à nu
+    if (hp && !(typeof gulpHp !== "undefined" && gulpHp)) { // fond des cratères : croûte sombre, magma rougeoyant (planètes), noyau à nu
       const rc = D.rc[b.i], rm = p.r * magmaK(b.i);
       for (let k = 0; k < PROF_N; k++) {
         const h0 = hp[k], h1 = hp[(k + 1) % PROF_N], H = D.h[b.i];
@@ -3770,7 +3770,7 @@ function ancWear(i, b, S, A, dt) {
   if (p.star) { const o = D.sk && D.sk[i] || 1, n = A.sk * Math.sqrt(f); (D.sk = D.sk || {})[i] = n; D.rmax[i] = p.r * n * (D.gr && D.gr[i] || 1); D.m[i] = (D.m[i] ?? bodyMass(p)) * Math.pow(n / o, 3); // étoile : elle rapetisse, son plasma se dévide
     shed({ ...b, r: D.rmax[i] }, S, Math.floor((lite ? 14 : 34) * dt + Math.random()), quantRGB(liveRGB(i).join(',')), false); return; }
   const h = D.h[i], R = p.r; let ar = 0; for (const q of h) ar += q * q; const over = ar / A.a0 - f; if (over < (lite ? 0.006 : 0.002)) return;
-  if (heatOf(i) >= 0.5) { // en fusion : une goutte. Elle fond de partout à la fois et se remet en boule (jamais de cassure)
+  if (heatOf(i) >= 0.5 && !rockGlow(i)) { // en fusion : une goutte. Elle fond de partout à la fois et se remet en boule (jamais de cassure)
     const m = Math.sqrt(ar / PROF_N), k = Math.sqrt(A.a0 * f / Math.max(1, ar)); for (let q = 0; q < PROF_N; q++) h[q] = Math.max(0.5, (h[q] + (m - h[q]) * 0.12) * k); D.rc[i] = Math.min(D.rc[i], m * k * 0.5); D.rmax[i] = Math.max(...h);
     if (Math.random() < (lite ? 0.1 : 0.4)) shed(b, S, 1, '255,170,80', false); return; }
   lensWear(i, Math.atan2(S.y - b.y, S.x - b.x), Math.min(R * 0.03, R * 2.2 * over), S, Math.max(0, A.p - 0.35) * 2.4, lite);
