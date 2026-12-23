@@ -269,7 +269,8 @@ function missionTick(L, B, m, s, dt, landedOn) {
   } else if (o.type === 'land') {
     ok = landedOn === o.p || (landedOn >= 0 && aliasOf(L, o.p) === landedOn); // astre absorbé : on se pose sur celui qui l'a avalé
   } else if (o.type === 'hit' || o.type === 'feed') { // un astre percuté par un autre élément ; une étoile qui avale quelque chose
-    const D = L._dyn, cnt = (D && (o.type === 'hit' ? D.hitN : D.fedN) || {})[o.p] || 0;
+    const D = L._dyn, N = D && (o.type === 'hit' ? D.hitN : D.fedN) || {}, tw = o.type === 'feed' && L.ev ? L.ev.find(e => e.k === 'trou' && (e.i === o.p || e.j === o.p)) : null; // (deux étoiles réservées à un trou noir : nourrir l'une ou l'autre compte)
+    const cnt = (N[o.p] || 0) + (tw ? N[tw.i === o.p ? tw.j : tw.i] || 0 : 0);
     if (m.base === undefined) m.base = m.step === 0 ? 0 : cnt; ok = cnt > m.base; // (ce qui arrive après le début de cet objectif)
   } else if (o.type === 'cru') { // détruire un croiseur : celui choisi (c), ou n au total (ceux déjà détruits comptent, une seule fois par objectif)
     const K = L._cruK || {}; let need = 0; if (o.c === undefined) for (let i = 0; i <= m.step; i++) { const q = L.steps[i]; if (q.type === 'cru' && q.c === undefined) need += q.n || 1; }
