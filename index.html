@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 525; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 552; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -152,9 +152,11 @@ function infShowOn() { // la vue ne bouge pas ; on garde l'écran et 10 % autour
   infEndBox = { x: -W * INF_END_M, y: -H * INF_END_M, w: W * (1 + 2 * INF_END_M), h: H * (1 + 2 * INF_END_M) };
 }
 const INF_END_M = 0.1, INF_END_Z = 1 / (1 + 2 * INF_END_M); let infEndBox = null; // zone gardée après la mort (en pixels de la vue normale) ; INF_END_Z : dézoom qui la montre en entier
-const cruLv = () => !infMode && !!L && !!L.cru && L.cru.length > 0 && screen === 'game' && typeof infCruTick === 'function'; // niveau de l'éditeur avec des croiseurs
+const worldW = L => (L && L.w > WORLD_W ? L.w : WORLD_W); // largeur du monde (l’arène « Élite » est carrée)
+const cruLv = () => !infMode && !!L && ((!!L.cru && L.cru.length > 0 && screen === 'game') || eliteMode || (homeBg && typeof elHomeOn === 'function' && elHomeOn())) && typeof infCruTick === 'function'; // niveau de l'éditeur avec des croiseurs
+let eliteMode = false; // partie « Élite » (elite.js) : une arène, des croiseurs
 let infMode = false; // partie « Vers l'infini » (infini.js) : un niveau sans fin, généré au hasard à mesure qu'on monte
-const customPlay = () => !!(testMode || playCtx || lvl >= 40 || infMode) && !homeBg && !(!infMode && L && L.classic === true); // classic : niveau de l'éditeur aux règles des niveaux 1 à 40 // niveau de l'éditeur, niveau perso ou niveau 41 et suivants (pas les niveaux 1 à 40)
+const customPlay = () => !!(testMode || playCtx || lvl >= 40 || infMode || eliteMode) && !homeBg && !(!infMode && L && L.classic === true); // classic : niveau de l'éditeur aux règles des niveaux 1 à 40 // niveau de l'éditeur, niveau perso ou niveau 41 et suivants (pas les niveaux 1 à 40)
 const levelTitle = () => infMode ? infTitle() : playCtx || testMode ? (L.name || 'Niveau perso') : `Niveau ${lvl + 1}/${LV.length}`;
 let shipKind = 'fusee', updState = ''; // vaisseau choisi ; état de la vérification des mises à jour
 let shipRandom = false, shipReroll = false; // « Aléatoire » : un autre vaisseau, tiré au hasard, après chaque destruction (niveaux, infini, éditeur)
@@ -261,7 +263,7 @@ function renderAdapt(fdt) {
   if (screen !== 'game' || (infMode ? state !== 'play' : !launched) || homeTr || homeBg || document.hidden) { slowT = 0; return; } // niveaux : aussi après la fin (la matière continue de vivre)
   slowAvg += (fdt * 1000 - slowAvg) * 0.1;
   slowT = slowAvg > 21 ? slowT + fdt : 0;
-  if (!infMode) { // niveaux : moins de grains d'anneaux plutôt que moins de pixels
+  if (!infMode) { // niveaux (et « Élite ») : moins de grains d'anneaux plutôt que moins de pixels
     if (slowT > 0.6) { slowT = 0; slowAvg = 16; ringOkT = 0; ringPerf = Math.max(0.15, ringPerf * 0.7); }
     else if (slowAvg < 18 && ringPerf < 1 && (ringOkT += fdt) > 3) { ringOkT = 0; ringPerf = Math.min(1, ringPerf * 1.15); }
     return;
@@ -270,7 +272,7 @@ function renderAdapt(fdt) {
   if (slowT > 1 && full * renderK > 1.01) { renderK = Math.max(1 / full, renderK * 0.8); slowT = 0; slowAvg = 16; resize(); buildTextures(); }
 }
 function resize() {
-  dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2) * renderK);
+  dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, eliteMode ? 3 : 2) * renderK); // (« Élite » : la pleine définition de l’écran)
   { const r = cv.getBoundingClientRect(); W = Math.round(r.width) || innerWidth; H = Math.round(r.height) || innerHeight; } // taille réellement affichée (iOS 27 : innerHeight n'y correspond plus toujours en app web)
   cv.width = W * dpr; cv.height = H * dpr;
   const cs = getComputedStyle(safeEl);
@@ -352,7 +354,7 @@ function liveRGB(i, p = L.planets[i]) { return starRGB(liveStarP(i, p)); }
 const dimOf = i => { const d = L && L._dyn && L._dyn.dim && L._dyn.dim[i]; return d === undefined || d === null || d === false || !L._dyn.dim ? 1 : Math.max(0.02, Math.round(d * 40) / 40); };
 const dimAll = st => { if (!L || !L._dyn || !L._dyn.dim || !st.length) return 1; let m = 0; for (const S of st) m = Math.max(m, dimOf(S.i)); return m; };
 function liveLum(i, p = L.planets[i]) { const g = L && L._dyn && L._dyn.gr && L._dyn.gr[i] || 1; return dimOf(i) * (starLum(p) * (1 + 1.5 * (g - 1)) + (dawn && dawn.i === i ? 0.9 * dawnK() : 0)); }
-const starWeight = b => b.r * b.r * liveLum(b.i); // part de lumière : taille (actuelle) × intensité
+const starWeight = b => b.r * b.r * liveLum(b.i) * (eliteMode && elA && elA.cam ? 1 / (1 + (Math.hypot(b.x - elA.cam.x, b.y - elA.cam.y) / 1100) ** 3) : 1); // part de lumière : taille (actuelle) × intensité
 const rgbOf = hex => { const n = parseInt((hex || '#888888').slice(1), 16); return `${n >> 16},${n >> 8 & 255},${n & 255}`; };
 
 // ===== Ciels : fonds peints à la résolution de l'écran ; une variante au hasard à chaque partie =====
@@ -398,7 +400,7 @@ function skyFree() { // les fonds qui ne servent plus : ni affiché, ni en fondu
 const skyKey = () => { const k0 = dawn ? dawn.key : (!infMode && curLook && curLook.sky) || (L && L.sky), k = k0 === 'hasard' ? skyRand : k0; return infMode && SKY[k] && SKY[k].nv ? (SKY[skyRand] && !SKY[skyRand].nv ? skyRand : 'voie') : k; }; // « Vers l'infini » : jamais les fonds des niveaux 61 à 80 (la Ruche, la Faille…)
 // la Faille et les épaves, longues à peindre : gardées d'un essai à l'autre du même niveau
 const skyKeep = () => ['faille', 'epaves'].includes(skyKey()) ? [lvl, skyKey(), W, H, dpr].join() : '';
-function newSky() { if (!homeBg && !infMode && skyCv && skyCv.keep && skyCv.keep === skyKeep()) return; skySeed = (Math.random() * 1e9) | 0; const ks = Object.keys(SKY).filter(k => !(infMode && SKY[k].nv)); skyRand = ks[Math.floor(Math.random() * ks.length)]; buildSky(); }
+function newSky() { if (!homeBg && !infMode && !eliteMode && skyCv && skyCv.keep && skyCv.keep === skyKeep()) return; skySeed = (Math.random() * 1e9) | 0; const ks = Object.keys(SKY).filter(k => !((infMode || eliteMode) && SKY[k].nv) && !(eliteMode && (k === 'faille' || k === 'epaves'))); skyRand = ks[Math.floor(Math.random() * ks.length)]; buildSky(); }
 // bruit lissé (fbm) : la matière des décors peints pixel par pixel
 function skyNoise(rnd) {
   const N = 256, P = new Float32Array(N * N); for (let i = 0; i < P.length; i++) P[i] = rnd();
@@ -921,7 +923,7 @@ function drawGlobe(p, i, x, y, ang) {
   ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
   ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.clip();
   ctx.drawImage(mp.c, -r - off, -r, W2 * k, 2 * r);
-  if (W2 * k - off < 2 * r + 1) ctx.drawImage(mp.c, -r - off + W2 * k, -r, W2 * k, 2 * r); // raccord : la carte fait le tour
+  if (W2 * k - off < 2 * r + 1) ctx.drawImage(mp.c, -r - off + W2 * k - 0.8 / scale, -r, W2 * k, 2 * r); // raccord : la carte fait le tour (à peine chevauchée : pas de trait entre les deux)
   ctx.restore();
   const sh = ctx.createRadialGradient(x - r * 0.2, y - r * 0.2, r * 0.1, x, y, r); // relief sphérique : ne tourne pas avec l'astre
   sh.addColorStop(0, 'rgba(255,255,255,0.08)'); sh.addColorStop(0.75, 'rgba(0,0,0,0)'); sh.addColorStop(1, 'rgba(0,0,0,0.3)');
@@ -933,8 +935,8 @@ function buildTextures() {
   if (screen === 'editor') { edTextures(true); return; }
   for (const c of textures) freeCv(c); for (const c of nightTex) freeCv(c); for (const m of globeMaps) if (m) freeCv(m.c); // (les anciens dessins : tous remplacés)
   globeMaps = []; texQCur = {};
-  textures = L.planets.map((p0, i) => { if (infMode && !infNear(i)) return null; const p = p0.star ? liveStarP(i) : visP(i); return paintBody(p, p.r * scale * dpr, texSeed(i)); });
-  nightTex = L.planets.map((p0, i) => { if (infMode && !infNear(i)) return null; const p = visP(i), sk = !p.star && skinOf(p); return sk === 'cite' || sk === 'cendre' || (!p.star && mkNight(p)) ? paintBody(p, p.r * scale * dpr, texSeed(i), false, true) : null; }); // lumières de la face de nuit
+  textures = L.planets.map((p0, i) => { if ((infMode && !infNear(i)) || worldW(L) > WORLD_W) return null; const p = p0.star ? liveStarP(i) : visP(i); return paintBody(p, p.r * scale * dpr, texSeed(i)); });
+  nightTex = L.planets.map((p0, i) => { if ((infMode && !infNear(i)) || worldW(L) > WORLD_W) return null; const p = visP(i), sk = !p.star && skinOf(p); return sk === 'cite' || sk === 'cendre' || (!p.star && mkNight(p)) ? paintBody(p, p.r * scale * dpr, texSeed(i), false, true) : null; }); // lumières de la face de nuit
   bodyRGB = [];
 }
 // couleur moyenne d'un astre (poussière au sol, débris d'explosion)
@@ -973,7 +975,7 @@ const RING_SEG = 320, RING_DR = 0.08; // anneau = dessin en cases (rangées × s
 // débris d'anneaux (niveaux et infini) : chaque case détruite devient RING_PX minuscules rochers, qui ne disparaissent jamais
 // (sauf avalés par une étoile) ; ils ne sont pas éclaircis par le réglage « Particules », et passent avant les autres au plafond
 const RING_PX = 6, RING_PX_SZ = 0.6, RING_DUST_MAX = 60000; // (grains un peu plus fins qu'au début)
-const ringPx = () => infLite() || (infEnd && infEndK < 0.5) ? 2 : RING_PX; // (Infinite : trois fois moins de grains, pour la fluidité)
+const ringPx = () => eliteMode ? (Math.random() < 0.15 ? 1 : 0) : infLite() || (infEnd && infEndK < 0.5) ? 2 : RING_PX; // (Infinite : trois fois moins de grains, pour la fluidité)
 function ringCells(p) {
   const f = ringForm(p), rows = [];
   for (const [k, al, a, b] of f.bands) for (let r = a; r < b - 1e-6; r += RING_DR) rows.push({ k, al, a: r, b: Math.min(b, r + RING_DR) });
@@ -1003,17 +1005,18 @@ function ringPaths(p, i, holes) {
 }
 // derrière l'astre, l'anneau entier ; devant, sa moitié avant, seulement par-dessus le disque de l'astre (hp : contour abîmé) : les
 // deux passages ne se touchent nulle part dans le vide, donc aucune jointure
+let ringGA = 1, ringGK = 1; // (« Élite » : opacité et taille d'un anneau qui se dissipe)
 function drawRings(p, x, y, front, i, hp) {
   const f = ringForm(p), c = ringColor(p), holes = screen === 'game' ? ringHoles[i] : null;
   ctx.save();
   if (front) { if (hp) profPath(x, y, hp, 0); else { ctx.beginPath(); ctx.arc(x, y, p.r, 0, Math.PI * 2); } ctx.clip(); }
-  ctx.translate(x, y); ctx.rotate(f.tilt); ctx.scale(1, f.flat);
+  ctx.translate(x, y); ctx.rotate(f.tilt); ctx.scale(ringGK, f.flat * ringGK);
   if (front) { const R = Math.max(...f.bands.map(b => b[3])) * p.r * 1.1; ctx.beginPath(); ctx.rect(-R, 0, 2 * R, R); ctx.clip(); }
   const paths = ringPaths(p, i, holes);
-  for (const q of paths) { ctx.globalAlpha = q.al; ctx.fillStyle = shade(c, q.k); ctx.fill(q.path); }
+  for (const q of paths) { ctx.globalAlpha = q.al * ringGA; ctx.fillStyle = shade(c, q.k); ctx.fill(q.path); }
   ctx.restore();
   // dans l'ombre de son astre (mode Niveaux) : la partie des anneaux derrière lui, vue de l'étoile, s'assombrit nettement
-  if (!infMode && B && !p.star && screen !== 'editor') for (const S of B) {
+  if (!infMode && !eliteMode && B && !p.star && screen !== 'editor') for (const S of B) {
     if (!S || !S.star || S.gone || S.bh) continue;
     const dx = x - S.x, dy = y - S.y, d = Math.hypot(dx, dy); if (d <= p.r * 1.05) continue;
     const base = Math.atan2(dy, dx), b = Math.asin(Math.min(1, p.r / d)), far = 6000;
@@ -1040,7 +1043,7 @@ function inRings(p, x, y, px, py) {
 // passage du vaisseau : détruit les cellules sous lui et projette des pixels de poussière
 function breakRings(p, i, x, y, cut = null) {
   // cut : corps qui traverse les anneaux {x, y, vx, vy, r} (un astre détachable) ; par défaut le vaisseau
-  const C = cut || { x: ship.x, y: ship.y, vx: ship.vx, vy: ship.vy, r: SHIP_R * 1.1 }, per = (cut ? 1 : 2) * ringPx();
+  const C = cut || { x: ship.x, y: ship.y, vx: ship.vx, vy: ship.vy, r: SHIP_R * 1.1 }, per = eliteMode ? 0 : (cut ? 1 : 2) * ringPx();
   const f = ringForm(p), rows = ringCells(p), loc = ringLocal(p, x, y, C.x, C.y), da = Math.PI * 2 / RING_SEG;
   const holes = ringHoles[i] || (ringHoles[i] = new Set()), reach = C.r, rgbBase = ringColor(p);
   const c = Math.cos(f.tilt), sn = Math.sin(f.tilt);
@@ -1058,7 +1061,7 @@ function breakRings(p, i, x, y, cut = null) {
       const rgb = shade(rgbBase, row.k).slice(4, -1); // « r,g,b » de la bande touchée
       // débris : poussés par la coque du vaisseau (sa vitesse + un écart vers l'extérieur), puis livrés à la gravité
       const ddx = wx - C.x, ddy = wy - C.y, dd = hyp(ddx, ddy) || 1;
-      for (let n = 0; n < per; n++) {
+      for (let n = 0, N = eliteMode ? ringPx() : per; n < N; n++) {
         const k = 0.6 + Math.random() * 0.4, out = 15 + Math.random() * 40, an = Math.random() * Math.PI * 2, j = Math.random() * 12;
         particles.push({ x: wx + (Math.random() - 0.5) * 2, y: wy + (Math.random() - 0.5) * 2, vx: C.vx * k + ddx / dd * out + Math.cos(an) * j, vy: C.vy * k + ddy / dd * out + Math.sin(an) * j,
           life: Infinity, max: 1, rgb, sz: RING_PX_SZ, grav: true, slide: true, ring: true, rs: i });
@@ -1148,6 +1151,7 @@ function drawBelts(Bs, t, part) {
   for (const [bi, b] of (Bs.belts || []).entries()) {
     const cross = part && beltCross(Bs, b); if (part === 'front' && !cross) continue;
     if (L._dyn && L._dyn.gone[b.p]) continue; // l'astre est détruit : ses cailloux sont partis
+    if (eliteMode && !elOn(b.x, b.y, b.r + b.w + 20)) continue;
     if (infMode && (b.y + b.r + b.w < -oy / scale || b.y - b.r - b.w > (H - oy) / scale)) continue; // hors de la vue
     if (beltGone[bi] && beltGone[bi].size >= beltRocks(b).length) continue; // tous libérés
     const rot = t * 0.02, gone = beltGone[bi];
@@ -1171,11 +1175,12 @@ function drawBelts(Bs, t, part) {
 const INF_LIGHT_D = 700, INF_AMB = 20, infStarSeen = {};
 const infLightW = (S, x, y) => {
   const d = Math.hypot(S.x - x, S.y - y) / INF_LIGHT_D, now = performance.now(), t0 = infStarSeen[S.i] ?? (infStarSeen[S.i] = now);
+  if (eliteMode) return S.r * Math.sqrt(liveLum(S.i)) / (1 + d * d * d);
   const fin = Math.min(1, (now - t0) / 2500), yG = ship.y + (H - (bandTop - 25)) / baseScale + 80, fout = Math.max(0, Math.min(1, (yG - S.y) / 700));
   return S.r * Math.sqrt(liveLum(S.i)) / (1 + d * d * d) * fin * fout;
 };
 function lightDir(Bs, x, y) {
-  if (infMode) { let lx = -0.6 * INF_AMB, ly = -0.8 * INF_AMB; for (const S of Bs) { if (!shines(S)) continue; const dx = S.x - x, dy = S.y - y, d = Math.hypot(dx, dy) || 1, w = infLightW(S, x, y); lx += dx / d * w; ly += dy / d * w; } const l = Math.hypot(lx, ly) || 1; return [lx / l, ly / l]; }
+  if (infMode || eliteMode) { let lx = -0.6 * INF_AMB, ly = -0.8 * INF_AMB; for (const S of Bs) { if (!shines(S)) continue; const dx = S.x - x, dy = S.y - y, d = Math.hypot(dx, dy) || 1, w = infLightW(S, x, y); lx += dx / d * w; ly += dy / d * w; } const l = Math.hypot(lx, ly) || 1; return [lx / l, ly / l]; }
   const S = Bs.find(shines);
   if (!S) return [-0.6, -0.8];
   const dx = S.x - x, dy = S.y - y, d = Math.hypot(dx, dy) || 1;
@@ -1284,7 +1289,7 @@ function drawBody0(Bs, b) {
     // éclairage : face éclairée vers l'étoile, face de nuit sombre
     // face de nuit : chaque étoile éclaire sa moitié, avec un poids selon sa taille ; terminateur diffus
     const stars = Bs.filter(q => shines(q) && Math.hypot(q.x - x, q.y - y) > pR);
-    if (infMode) { // éclairage pondéré par la distance, plus une lumière d'ambiance : aucune bascule brutale
+    if (infMode || eliteMode) { // éclairage pondéré par la distance, plus une lumière d'ambiance : aucune bascule brutale
       const ws = stars.map(S => infLightW(S, x, y)), wt0 = ws.reduce((a, w) => a + w, INF_AMB);
       { const k = INF_AMB / wt0, lx = -0.6, ly = -0.8; // part de l'ambiance
         const lg = ctx.createLinearGradient(x + lx * pR, y + ly * pR, x - lx * pR, y - ly * pR);
@@ -1470,6 +1475,12 @@ const GFX = (() => { const d = { sh: 'haute', pa: 1, de: 'fin' }; try { return O
 const SH_LEVELS = { haute: [4, 5], moyenne: [6, 3], basse: [8, 1] }; // ombres : [résolution du calque (1/n), tirages pour la pénombre]
 const saveGfx = () => { try { localStorage.setItem('orbite-gfx', JSON.stringify(GFX)); } catch (e) {} }; // SH_SAMPLES : ombre calculée pour le jeu (inchangée) ; SH_DRAW : tirages pour le dessin
 // à l'ombre ? Les astres (inShadow), et aussi les croiseurs : chaque étoile doit être cachée par l'un ou l'autre
+// étoiles qui comptent pour les ombres : toutes dans un niveau ; dans la grande arène d'« Élite », les deux qui éclairent le plus ce qu'on voit
+// (comme dans un niveau, des ombres lisibles), plus un peu d'ambiance. litW : le poids de chacune ; on en retire celui de la troisième, pour
+// qu'une étoile en remplace une autre sans à-coup
+const litAmb = () => eliteMode ? 700 : 0; let litBase = 0;
+const litW = S => Math.max(0, starWeight(S) - (eliteMode ? litBase : 0));
+function litStars(Bs) { const st = Bs.filter(b => b && shines(b)); if (!eliteMode) return st; const q = st.map(b => [starWeight(b), b]).sort((a, b) => b[0] - a[0]); litBase = q.length > 2 ? q[2][0] : 0; const t = q.slice(0, 2).reduce((a, v) => a + v[0] - litBase, litAmb()); return q.slice(0, 2).filter(v => (v[0] - litBase) / t > 0.03).map(v => v[1]); }
 function starHid(Bs, S, x, y, self) { // l'étoile S est-elle cachée depuis (x, y) (astre, croiseur ou morceau autre que self) ?
   const dx = S.x - x, dy = S.y - y, l2 = dx * dx + dy * dy;
   for (const p of Bs) { if (p.star || p.gone) continue; let t = ((p.x - x) * dx + (p.y - y) * dy) / l2; t = Math.max(0, Math.min(1, t)); const cx = x + dx * t - p.x, cy = y + dy * t - p.y; if (cx * cx + cy * cy < p.r * p.r) return true; }
@@ -1478,13 +1489,13 @@ function starHid(Bs, S, x, y, self) { // l'étoile S est-elle cachée depuis (x,
 // obscurité d'un objet (croiseur, morceau) d'après quelques points de sa silhouette : { d } s'il est tout entier à l'ombre (ou à la
 // lumière) de chaque étoile — son obscurité, comme celle du masque des ombres — ou { mix } s'il est à cheval sur une ombre
 function objShade(Bs, pts, self) {
-  const st = Bs.filter(b => b && b.star && !b.gone && !b.bh); if (!st.length) return { d: 0 };
-  let ws = 0; for (const S of st) ws += starWeight(S); let hid = 0, all = true;
-  for (const S of st) { let n = 0; for (const [x, y] of pts) if (starHid(Bs, S, x, y, self)) n++; if (n && n < pts.length) return { mix: true }; if (n) hid += starWeight(S) / ws; else all = false; }
+  const st = litStars(Bs); if (!st.length) return { d: 0 };
+  let ws = litAmb(); for (const S of st) ws += litW(S); let hid = 0, all = true;
+  for (const S of st) { let n = 0; for (const [x, y] of pts) if (starHid(Bs, S, x, y, self)) n++; if (n && n < pts.length) return { mix: true }; if (n) hid += litW(S) / ws; else all = false; }
   return { d: hid ? SH_MAX * Math.min(1, 0.8 * hid + (all ? 0.2 : 0)) : 0 };
 }
 function shadeAny(Bs, x, y, self = null) { // dans l'ombre d'au moins une étoile (astre ou croiseur) ? (pour savoir s'il faut assombrir un objet)
-  for (const S of Bs) {
+  for (const S of litStars(Bs)) {
     if (!S.star || S.bh || S.gone) continue;
     const dx = S.x - x, dy = S.y - y, l2 = dx * dx + dy * dy;
     for (const p of Bs) { if (p.star || p.gone) continue; let t = ((p.x - x) * dx + (p.y - y) * dy) / l2; t = Math.max(0, Math.min(1, t)); const cx = x + dx * t - p.x, cy = y + dy * t - p.y; if (cx * cx + cy * cy < (p.r + 12) * (p.r + 12)) return true; }
@@ -1504,7 +1515,7 @@ function shadowAt(Bs, x, y) {
   return any;
 }
 function drawShadows(Bs) {
-  const stars = Bs.filter(shines);
+  const stars = litStars(Bs); 
   if (!stars.length) return;
   const shCru = typeof cruShadowPolys === 'function' ? cruShadowPolys() : []; // croiseurs présents : leurs silhouettes
   const shGroups = []; { const m = new Map(); for (const P of shCru) { let a = m.get(P.own); if (!a) { m.set(P.own, a = []); shGroups.push(a); } a.push(P); } }
@@ -1523,7 +1534,7 @@ function drawShadows(Bs) {
     shadowMemo.k = k;
   }
   for (const g of [ac, la, ic]) { g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, cw, ch); }
-  const wsum = stars.reduce((a, q) => a + starWeight(q), 0);
+  const wsum = stars.reduce((a, q) => a + litW(q), litAmb());
   // astre qui s'enfonce dans un plus gros (impact, fusion) : son ombre s'estompe à mesure qu'il y pénètre
   const fades = {};
   for (const p of Bs) { if (p.star || p.gone) continue; let e = 0; for (const q of Bs) { if (q === p || q.star || q.gone || q.r < p.r || (q.r === p.r && q.i > p.i)) continue; e = Math.max(e, (p.r + q.r - Math.hypot(p.x - q.x, p.y - q.y)) / (2 * p.r)); } const u = Math.min(1, Math.max(0, (e - 0.1) / 0.8)); fades[p.i] = 1 - u * u * (3 - 2 * u); }
@@ -1569,7 +1580,7 @@ function drawShadows(Bs) {
     for (const q of back) g.lineTo(q[0], q[1]); g.closePath();
   };
   stars.forEach((S, si) => {
-    const share = starWeight(S) / wsum, P = L.planets[S.i];
+    const share = litW(S) / wsum, P = L.planets[S.i];
     // 1) ombre de cette étoile (0 → 1), tirée depuis plusieurs points de son disque : pénombre diffuse
     mc.setTransform(1, 0, 0, 1, 0, 0); mc.clearRect(0, 0, cw, ch);
     for (let j = 0; j < SH_DRAW; j++) {
@@ -1615,7 +1626,7 @@ function drawShadows(Bs) {
     lc.setTransform(1, 0, 0, 1, 0, 0); lc.clearRect(0, 0, cw, ch); lc.setTransform(tf);
     const tint = lc.createRadialGradient(S.x, S.y, S.r, S.x, S.y, 1400 * Math.sqrt(lu));
     tint.addColorStop(0, `rgba(${c},${Math.min(0.5, 0.2 * lu)})`); tint.addColorStop(0.4, `rgba(${c},${Math.min(0.25, 0.08 * lu)})`); tint.addColorStop(1, `rgba(${c},${Math.min(0.1, 0.025 * lu)})`);
-    lc.fillStyle = tint; lc.fillRect(-OUT_MARGIN - 3000, -OUT_MARGIN - 3000, WORLD_W + OUT_MARGIN * 2 + 6000, worldH(L) + OUT_MARGIN * 2 + 6000);
+    lc.fillStyle = tint; lc.fillRect(-OUT_MARGIN - 3000, -OUT_MARGIN - 3000, worldW(L) + OUT_MARGIN * 2 + 6000, worldH(L) + OUT_MARGIN * 2 + 6000);
     lc.globalCompositeOperation = 'destination-out'; for (const p of Bs) if (!p.star) { lc.beginPath(); lc.arc(p.x, p.y, p.r, 0, Math.PI * 2); lc.fill(); } // les astres gardent leur propre éclairage (jour / nuit)
     lc.setTransform(1, 0, 0, 1, 0, 0); lc.globalCompositeOperation = 'destination-out'; lc.drawImage(msk, 0, 0); lc.globalCompositeOperation = 'source-over';
     la.globalCompositeOperation = 'lighter'; la.drawImage(lit, 0, 0); la.globalCompositeOperation = 'source-over';
@@ -2175,7 +2186,7 @@ function stripFrags(Lx) { if (!Lx) return; if (Lx.planets.some(p => p.frag)) Lx.
 function loadLevel(i, obj) {
   if (typeof cruTexGen !== 'undefined') cruTexGen++; // (textures de croiseurs en attente : abandonnées)
   if (shipReroll) { shipReroll = false; shipKind = randomShip(); } // « Aléatoire » : vaisseau détruit à l'essai précédent → un nouveau
-  infMode = infEnd = false; SHIP_GK = 1; SHIP_GK_SKIP = -1; SHIP_GK_STAR = 0; SHIP_GK_BODY = null; cancelJobs(); if (!obj) setLastMode('niveaux'); stripFrags(L); homeBg = false;
+  infMode = infEnd = eliteMode = false; SHIP_GK = 1; SHIP_GK_SKIP = -1; SHIP_GK_STAR = 0; SHIP_GK_BODY = null; cancelJobs(); if (!obj) setLastMode('niveaux'); stripFrags(L); homeBg = false;
   shipPixelsOf(shipKind); // pixels du vaisseau préparés dès le chargement : rien à calculer au moment du choc
   if (hudCv.width !== cv.width || hudCv.height !== cv.height) { hudCv.width = cv.width; hudCv.height = cv.height; hudCv.getContext('2d').clearRect(0, 0, 1, 1); } // calque du fondu de fin prêt d'avance
   { const key = (obj ? 'p' : 'o') + i + ':' + ((obj || LV[i] || {}).name || ''); if (key !== nameKey || screen !== 'game') { nameT = sweepT = performance.now(); introPending = !obj && i === 40 && !tuto41Seen(); storyCard = -1; } nameKey = key; }
@@ -2458,14 +2469,16 @@ function thrustInput() {
 // accueil : titre, choix du vaisseau, boutons, liens (effacer la progression, mises à jour)
 // Accueil : deux cartes côte à côte, une par mode de jeu (Niveaux à gauche, en or ; Vers l'infini à droite, en bleu), chacune avec
 // son bilan (étoiles / record), son bouton pour jouer et son tutoriel (aucune mise en avant) ; le grand bouton sur la Terre reprend le dernier mode joué
+const MODES = ['niveaux', 'infini', 'elite']; // les pages de l'accueil, de gauche à droite
 let lastMode = 'niveaux';
-try { lastMode = localStorage.getItem('orbite-mode') === 'infini' ? 'infini' : 'niveaux'; } catch (e) {}
-const setLastMode = m => { lastMode = m; try { localStorage.setItem('orbite-mode', m); } catch (e) {} if (typeof homePage !== 'undefined') { homePage = m === 'infini' ? 1 : 0; if (screen !== 'home') homeP = homePage; } }; // l'accueil s'ouvre sur la page du dernier mode
+try { lastMode = ['infini', 'elite'].includes(localStorage.getItem('orbite-mode')) ? localStorage.getItem('orbite-mode') : 'niveaux'; } catch (e) {}
+const setLastMode = m => { lastMode = m; try { localStorage.setItem('orbite-mode', m); } catch (e) {} if (typeof homePage !== 'undefined') { homePage = MODES.indexOf(m); if (screen !== 'home') homeP = homePage; } }; // l'accueil s'ouvre sur la page du dernier mode
 function homeLayout() {
-  // deux pages qui glissent à l'horizontale : 0 = niveaux, 1 = vers l'infini (homeP : position, de 0 à 1, pendant le glissé)
+  // trois pages qui glissent à l'horizontale : 0 = niveaux, 1 = vers l'infini, 2 = élite (homeP : position, de 0 à 2, pendant le glissé)
   const titleY = safeTop + Math.max(42, H * 0.07), cy = titleY + 36, cw = Math.min(300, W - 48), tL = !tutoRead('orbite-tuto-lu'), tI = !tutoRead('orbite-tutoinf-lu');
-  const oL = -homeP * W, oI = (1 - homeP) * W, cx0 = W / 2 - cw / 2;
+  const oL = -homeP * W, oI = (1 - homeP) * W, oE = (2 - homeP) * W, cx0 = W / 2 - cw / 2;
   const cardL = { x: cx0 + oL, y: cy, w: cw, h: tL ? 166 : 126 }, cardI = { x: cx0 + oI, y: cy, w: cw, h: tI ? 166 : 126 }, bw = Math.min(cw - 20, 230), bx = W / 2 - bw / 2;
+  const cardE = { x: cx0 + oE, y: cy, w: cw, h: 126 }, cruPick = { x: bx + oE, y: cy + 82, w: bw, h: 32 };
   const editor = { x: bx + oL, y: cy + (tL ? 122 : 82), w: bw, h: 32 }, defi = { x: bx + oI, y: cy + (tI ? 122 : 82), w: bw, h: 32 }; // « Défis » : même place, sur la carte « Vers l'infini » // « Créer / partager » : dans la carte des niveaux, comme le tutoriel // « Créer / partager » : sur la page des niveaux seulement
   // la Terre en bas : le bouton Jouer/Continuer est posé dessus, le vaisseau au sommet (touchable : ouvre le choix du vaisseau)
   const R = Math.min(W * 0.75, 340), py = H + R * 0.5, cap = R * 0.5, topY = cy + 206; // sous les cartes (taille du vaisseau stable, tutoriels lus ou non)
@@ -2473,7 +2486,7 @@ function homeLayout() {
   const play = { x: W / 2 - pw / 2, y: base - 48, w: pw, h: 48 };
   const u = Math.max(1.6, Math.min(5, ((py - R) - (topY + 30)) / 19)), sy = py - R - 8.6 * u, k = measureShip(shipKind);
   const ship = { cx: W / 2, cy: sy, u, R, py, x: W / 2 + k.l * u - 12, y: sy + k.t * u - 12, w: (k.r - k.l) * u + 24, h: (k.b - k.t) * u + 24 };
-  return { titleY, ship, play, cardL, cardI,
+  return { titleY, ship, play, cardL, cardI, cardE, cruPick,
     tuto: tL ? { x: bx + oL, y: cy + 82, w: bw, h: 32 } : { x: 0, y: 0, w: 0, h: 0 }, tutoInf: tI ? { x: bx + oI, y: cy + 82, w: bw, h: 32 } : { x: 0, y: 0, w: 0, h: 0 },
     dots: { x: W / 2, y: (py - R + base - 48) / 2 + 4 },
     editor, defi,
@@ -2481,7 +2494,7 @@ function homeLayout() {
 }
 const tutoLu = {}, tutoRead = k => tutoLu[k] ?? (tutoLu[k] = (() => { try { return localStorage.getItem(k) === '1'; } catch (e) { return false; } })());
 const tutoMark = k => { tutoLu[k] = true; try { localStorage.setItem(k, '1'); } catch (e) {} }; // tutoriel lu jusqu'au bout : son bouton quitte l'accueil (il reste dans les réglages)
-let homePage = lastMode === 'infini' ? 1 : 0, homeP = homePage, homeDrag = null, homeAnimT = 0; // accueil : page affichée, position animée, glissé en cours
+let homePage = MODES.indexOf(lastMode), homeP = homePage, homeDrag = null, homeAnimT = 0; // accueil : page affichée, position animée, glissé en cours
 const playBtn = () => homeLayout().play;
 const editorBtn = () => homeLayout().editor;
 
@@ -2519,7 +2532,7 @@ const CODE_WHERE = { save: 'C’est un message de sauvegarde : récupère-le ave
 function progressCode() {
   const m = LV.map((_, i) => { const md = medals[i] || []; return (md[0] ? 1 : 0) + (md[1] ? 2 : 0) + (md[2] ? 4 : 0); }).join('');
   const ib = typeof infBest !== 'undefined' && (infBest.m || infBest.s) ? { m: Math.round(infBest.m || 0), s: Math.round(infBest.s || 0), z: infBest.z || 0 } : undefined; // records de « Vers l'infini »
-  return alienPack({ v: 1, m, s: LV.map((l, i) => medals[i] ? medalSig(l) : ''), o: [...opened], n: lvl, k: shipRandom ? 'aleatoire' : shipKind, inf: ib });
+  return alienPack({ v: 1, m, s: LV.map((l, i) => medals[i] ? medalSig(l) : ''), o: [...opened], n: lvl, k: shipRandom ? 'aleatoire' : shipKind, inf: ib, el: typeof elBest !== 'undefined' && elBest ? Math.round(elBest) : undefined });
 }
 function readProgressCode(txt) {
   const o = alienUnpack(txt);
@@ -2530,6 +2543,7 @@ function applyProgress(o) {
   [...o.m].forEach((c, i) => { const v = +c; if (!LV[i] || !v) return; const md = [!!(v & 1), !!(v & 2), !!(v & 4)]; opened.add(i); opened.add(i + 1); if (!o.s || o.s[i] === medalSig(LV[i])) medals[i] = md; else { const k = keptMedals(i, o.s[i], md); if (k) medals[i] = k; } }); // niveau modifié depuis : seules les étoiles devenues plus dures sont à refaire, la suite reste ouverte
   lvl = Math.max(0, Math.min(LV.length - 1, o.n | 0));
   if (o.k === 'aleatoire') { shipRandom = true; shipKind = randomShip(); } else if (SHIPS.some(sh => sh.id === o.k)) { shipRandom = false; shipKind = o.k; }
+  if (o.el && typeof elBest !== 'undefined') { elBest = Math.max(elBest, Math.min(1e9, +o.el || 0)); elSaveBest(); } // record « Élite »
   if (o.inf && typeof infBest !== 'undefined') { // records de « Vers l'infini » : on garde le meilleur des deux (celui du message ou celui de l'appareil)
     const n = v => Math.max(0, Math.min(1e12, +v || 0));
     infBest = { m: Math.max(infBest.m || 0, n(o.inf.m)), s: Math.max(infBest.s || 0, n(o.inf.s)), z: Math.max(infBest.z || 0, Math.min(1e6, n(o.inf.z))) };
@@ -2565,12 +2579,13 @@ function openSaveModal() {
 }
 
 function homeTap(e) { // appui court sur l'accueil
-    { const hl = homeLayout(); if ([playBtn(), hl.tuto, hl.tutoInf, editorBtn(), hl.defi, hl.save, hl.gfx, hl.ship].some(bx => inBox(e, bx)) && !(homePage && inBox(e, playBtn()))) homeBg = false; } // (Jouer « Vers l'infini » : la scène reste pendant le passage) // un bouton : l'animation s'arrête (nouvelle au retour)
-    if (inBox(e, playBtn())) { if (homePage) homeToInf(); else screen = 'levels'; } // le mode de la page affichée
+    { const hl = homeLayout(); if ([playBtn(), hl.tuto, hl.tutoInf, editorBtn(), hl.defi, hl.save, hl.gfx, hl.ship, hl.cruPick].some(bx => inBox(e, bx)) && !(homePage && inBox(e, playBtn()))) homeBg = false; } // (Jouer « Vers l'infini » : la scène reste pendant le passage) // un bouton : l'animation s'arrête (nouvelle au retour)
+    if (inBox(e, playBtn())) { if (homePage === 2) elLaunch(); else if (homePage) homeToInf(); else screen = 'levels'; } // le mode de la page affichée
     else if (inBox(e, homeLayout().tuto)) openTutorial();
     else if (inBox(e, homeLayout().tutoInf)) infTutorial();
     else if (inBox(e, editorBtn())) openEditorLogin();
     else if (inBox(e, homeLayout().defi)) infDefiModal();
+    else if (inBox(e, homeLayout().cruPick)) elPicker();
     else {
       const hl = homeLayout();
       if (inBox(e, hl.save)) openSaveModal();
@@ -2656,6 +2671,7 @@ cv.addEventListener('pointerdown', e => {
   e.preventDefault();
   if (screen === 'editor') { editorPointerDown(e); return; }
   if (screen === 'perso' || screen === 'tuto') return;
+  if (eliteMode && screen === 'game') { elDown(e); return; }
   if (homeTr) return; // passage accueil → « Vers l'infini » en cours
   if (screen === 'home') { homeDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, p0: homeP, on: false, t: performance.now() }; return; } // tap ou glissé : décidé au relâcher
   if (screen === 'levels') {
@@ -2743,11 +2759,12 @@ cv.addEventListener('pointerdown', e => {
   }
 }, { passive: false });
 cv.addEventListener('pointermove', e => {
+  if (eliteMode && screen === 'game') { elMove(e); return; }
   if (screen === 'editor') { editorPointerMove(e); return; }
   if (screen === 'home' && homeDrag && homeDrag.id === e.pointerId) { // accueil : glisser à l'horizontale fait passer d'un mode à l'autre
     const dx = e.clientX - homeDrag.x, dy = e.clientY - homeDrag.y;
     if (!homeDrag.on && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) homeDrag.on = true;
-    if (homeDrag.on) { const q = homeDrag.p0 - dx / W; homeP = q < 0 ? q * 0.3 : q > 1 ? 1 + (q - 1) * 0.3 : q; } // au-delà des bords : ça résiste
+    if (homeDrag.on) { const q = homeDrag.p0 - dx / W; homeP = q < 0 ? q * 0.3 : q > 2 ? 2 + (q - 2) * 0.3 : q; } // au-delà des bords : ça résiste
     return;
   }
   if (infMode && infEnd && state !== 'play' && screen === 'game' && e.pointerType === 'touch' && !gamePtrs.has(e.pointerId)) { // doigt déjà posé au moment de la mort : il compte aussi
@@ -2763,13 +2780,14 @@ cv.addEventListener('pointermove', e => {
 });
 let levSwipe = null;
 const release = e => {
+  if (eliteMode && screen === 'game') { elUp(e); return; }
   if (screen === 'editor') { editorPointerUp(e); return; }
   if (screen === 'home' && homeDrag && homeDrag.id === e.pointerId) {
     const d = homeDrag; homeDrag = null;
     if (d.on) { // fin du glissé : page suivante si on a assez glissé (ou glissé vite), sinon retour
       const dp = homeP - d.p0, v = dp / Math.max(0.05, (performance.now() - d.t) / 1000);
-      homePage = Math.abs(dp) > 0.25 || Math.abs(v) > 1.2 ? (dp > 0 ? 1 : 0) : Math.round(d.p0);
-      setLastMode(homePage ? 'infini' : 'niveaux'); // la page affichée est gardée en mémoire
+      homePage = Math.abs(dp) > 0.25 || Math.abs(v) > 1.2 ? Math.max(0, Math.min(2, Math.round(d.p0) + (dp > 0 ? 1 : -1))) : Math.max(0, Math.min(2, Math.round(d.p0)));
+      setLastMode(MODES[homePage]); // la page affichée est gardée en mémoire
       return;
     }
     if (e.type === 'pointerup' && hyp(e.clientX - d.x, e.clientY - d.y) < 14) { homeTap(e); }
@@ -2811,6 +2829,7 @@ addEventListener('keydown', e => {
   if (/INPUT|TEXTAREA|SELECT/.test(e.target.tagName) || document.querySelector('.modal')) return;
   const k = e.key.toLowerCase();
   if (screen !== 'game') return;
+  if (eliteMode) { elKey(e, k); return; }
   if (storyCard && introOf() && k !== 'escape') { e.preventDefault(); storyClose(); return; }
   if (KEY_DIR[k]) {
     e.preventDefault();
@@ -2999,6 +3018,7 @@ function nearBody(Bs, s) { // l'astre le plus proche, s'il est à portée (pas u
   return best && bd < best.r * 1.5 + 80 ? best : null;
 }
 function tick() {
+  if (eliteMode) { elTick(); return; }
   if (infMode) { infDustTick(); infPrevX = ship.x; infPrevY = ship.y; } // grains autour des étoiles (toujours) ; position d'avant ce pas (image lissée)
   if (state !== 'play') { // fin de partie : le temps continue (astres, lunes, vaisseau posé), rien ne se commande
     const h = DT / SUB;
@@ -3464,6 +3484,7 @@ function freeBody(i) { // l'astre quitte son orbite : il garde sa vitesse du mom
   const D = dynBody(i);
   if (launched && !homeBg && !D.st[i]) goNbody(); // un astre qui décroche rend le niveau instable
   if (!D.st[i]) { const b = bodyNow(i); D.st[i] = { x: b.x, y: b.y, vx: b.vx, vy: b.vy, t: wt }; }
+  if (D.ng) delete D.ng[i]; // (touché : il sent la gravité)
   const st = D.st[i]; if (st.t !== wt) { st.x += st.vx * (wt - st.t); st.y += st.vy * (wt - st.t); st.t = wt; }
   return st;
 }
@@ -3476,6 +3497,7 @@ function launchCheck() { if (L.planets.length < 2 || stabilityOf(L).ok) return; 
 // élan transmis à l'astre i par un impact au point (cx, cy) d'un corps de masse mi et de vitesse (ivx, ivy)
 function pushBody(i, cx, cy, ivx, ivy, mi) {
   if (!movable(i)) return;
+  if (eliteMode && L._dyn && (!L._dyn.st[i] || (L._dyn.ng && L._dyn.ng[i]))) return; // « Élite » : seul un laser ou un autre astre détache un astre (ni un croiseur, ni des débris)
   const D = dynBody(i), st = freeBody(i), bm = D.m[i] ?? bodyMass(L.planets[i]);
   const dx = cx - st.x, dy = cy - st.y, d = hyp(dx, dy) || 1, nx = dx / d, ny = dy / d;
   const rvx = ivx - st.vx, rvy = ivy - st.vy, vn = rvx * nx + rvy * ny, k = mi / (bm + mi);
@@ -3655,7 +3677,7 @@ function destabilize(t) {
 // quitte sa place tout en douceur : son orbite la tient de moins en moins, le trou noir l'attire de plus en plus, jusqu'à la chute
 const UNH_V = 120, UNH_T = 22, UNH_MIN = 0.12; // vitesse de l'emprise (m/s) ; durée du décrochage (s) ; attraction minimale, même très loin (m/s²)
 function bhUnhook(dt) {
-  const D = L._dyn; if (homeBg || !launched) return; let Bt = null;
+  const D = L._dyn; if (homeBg || !launched || eliteMode) return; let Bt = null;
   for (const k in D.bhg) {
     if (D.gone[k]) continue; const f = UNH_V * (wt - D.bhg[k].t0);
     for (let i = 0; i < L.planets.length; i++) {
@@ -3700,8 +3722,8 @@ function stepDyn(dt) {
     const n = SUB, h = dt / n;
     for (let s = 0; s < n; s++) {
       const t = wt + s * h, Bt = snapshot(L, t);
-      const zone = D.nbody ? null : zonesOf(Bt), acc = ids.map(i => { if (D.unh && D.unh[i]) return unhookAcc(Bt[i], D.unh[i], Bt, t); const q = Bt[i], np = D.np && D.np[i]; let ax = 0, ay = 0; for (const o of Bt) { if (o.i === i || o.gone || !o.m || (np !== undefined && o.i === np)) continue; const dx = o.x - q.x, dy = o.y - q.y, d2 = dx * dx + dy * dy; if (d2 < 1 || (zone && d2 > zone[o.i] * zone[o.i])) continue; /* hors de sa zone de gravité : il n'attire pas */ const Rs = q.r + o.r, g = d2 < Rs * Rs ? o.m / (Rs * Rs * Rs) : o.m / (d2 * Math.sqrt(d2)); /* l'un dans l'autre : attraction douce, qui décroît vers le centre (pas d'emballement ni d'enroulement) */ ax += g * dx; ay += g * dy; } return [ax, ay]; });
-      ids.forEach((i, k) => { const st = D.st[i]; st.x += st.vx * (t - st.t); st.y += st.vy * (t - st.t); st.t = t; if (L.planets[i].star) return; st.vx += acc[k][0] * h; st.vy += acc[k][1] * h; }); // les étoiles ne subissent pas la gravité // un trou noir garde sa lente dérive
+      const zone = D.nbody ? null : zonesOf(Bt), acc = ids.map(i => { if (D.ng && D.ng[i]) return [0, 0]; if (D.unh && D.unh[i]) return unhookAcc(Bt[i], D.unh[i], Bt, t); const q = Bt[i], np = D.np && D.np[i]; let ax = 0, ay = 0; for (const o of Bt) { if (o.i === i || o.gone || !o.m || (np !== undefined && o.i === np)) continue; const dx = o.x - q.x, dy = o.y - q.y, d2 = dx * dx + dy * dy; if (d2 < 1 || (zone && d2 > zone[o.i] * zone[o.i])) continue; /* hors de sa zone de gravité : il n'attire pas */ const Rs = q.r + o.r, g = d2 < Rs * Rs ? o.m / (Rs * Rs * Rs) : o.m / (d2 * Math.sqrt(d2)); /* l'un dans l'autre : attraction douce, qui décroît vers le centre (pas d'emballement ni d'enroulement) */ ax += g * dx; ay += g * dy; } return [ax, ay]; });
+      ids.forEach((i, k) => { const st = D.st[i]; st.x += st.vx * (t - st.t); st.y += st.vy * (t - st.t); st.t = t; if (L.planets[i].star) return; fall(st, acc[k][0], acc[k][1], h); }); // les étoiles ne subissent pas la gravité // un trou noir garde sa lente dérive
     }
     for (const i of ids) { const st = D.st[i]; st.x += st.vx * (wt + dt - st.t); st.y += st.vy * (wt + dt - st.t); st.t = wt + dt; }
     if (cap0) bhSpeedCap(ids, cap0, dt);
@@ -3871,7 +3893,7 @@ function moveSparks(fdt) {
   if (!sparks.length) return;
   for (const q of sparks) {
     q.age += fdt; if (q.age > q.life || !B) { q.dead = true; continue; }
-    const [ax, ay] = gravity(B, q.x, q.y); q.vx += ax * fdt; q.vy += ay * fdt; q.x += q.vx * fdt; q.y += q.vy * fdt;
+    fall(q, ...gravity(B, q.x, q.y), fdt); q.x += q.vx * fdt; q.y += q.vy * fdt;
     if (inBody(q.x, q.y)) q.dead = true; // retombée (ou rattrapée par un astre) : elle s'éteint au sol
   }
   sparks = sparks.filter(q => !q.dead);
@@ -4081,7 +4103,8 @@ function mergeBodies(i, j) {
   flashes.push({ x: (A.x + Bb.x) / 2, y: (A.y + Bb.y) / 2, r: 60 + L.planets[b].r * 1.5, t0: performance.now(), rgb: '255,190,120', dur: 1200, ring: true }); // les noyaux se rencontrent
 }
 // un astre disparaît : les lunes qui tournaient autour continuent librement, avec leur vitesse du moment
-const freeChildren = i => L.planets.forEach((q, k) => { if (q.orbit && q.orbit.p === i && !(L._dyn && L._dyn.gone[k])) freeBody(k); });
+// (« Élite » : tout droit, sans subir la gravité tant que rien ne les a touchées)
+const freeChildren = i => L.planets.forEach((q, k) => { if (!q.orbit || q.orbit.p !== i || (L._dyn && L._dyn.gone[k])) return; const D = L._dyn, on = D && D.st[k]; if (eliteMode && on) return; freeBody(k); if (eliteMode) (L._dyn.ng = L._dyn.ng || {})[k] = true; });
 // un astre touche une étoile : il est entièrement réduit en pixels (croûte, magma, noyau), qui tombent dans l'étoile et s'y consument ;
 // l'étoile ne bouge pas, mais sa gravité est décuplée (montée sur 2 s)
 function burnBody(i, S) {
@@ -4157,7 +4180,7 @@ function moveBigBlobs(fdt) {
   if (!bigBlobs.length || !B || !inWorld()) return;
   for (const g of bigBlobs) {
     const [ax, ay] = gravity(B, g.x, g.y), [bx, by] = blobGravity(g.x, g.y, g);
-    g.vx += (ax + bx) * fdt; g.vy += (ay + by) * fdt; g.x += g.vx * fdt; g.y += g.vy * fdt;
+    fall(g, ax + bx, ay + by, fdt); g.x += g.vx * fdt; g.y += g.vy * fdt;
     g.heat = Math.max(0, g.heat - fdt / 25); g.ph += fdt;
     for (const S of B) { // près d'une étoile, la boule de magma s'étire et se vide goutte à goutte dans le canal ; au contact, elle y fond en quelques instants
       if (!S.star || S.gone) continue;
@@ -4198,7 +4221,7 @@ function moveBigBlobs(fdt) {
       g.x = (g.x * g.m + o.x * o.m) / m; g.y = (g.y * g.m + o.y * o.m) / m; g.r = Math.cbrt(g.r ** 3 + o.r ** 3); g.m = m; g.heat = Math.max(g.heat, o.heat); o.dead = true;
     }
   }
-  bigBlobs = bigBlobs.filter(g => !g.dead && g.x > -2000 && g.x < WORLD_W + 2000 && g.y > -2000 && g.y < worldH(L) + 2000);
+  bigBlobs = bigBlobs.filter(g => !g.dead && g.x > -2000 && g.x < worldW(L) + 2000 && g.y > -2000 && g.y < worldH(L) + 2000);
 }
 function drawBigBlobs() {
   const t = performance.now() / 1000;
@@ -4344,7 +4367,7 @@ function moveFlyRocks(fdt) {
   if (!flyRocks.length || !B || !inWorld()) return;
   const Dr = L._dyn || {}, ringed = B.filter(o => !o.gone && hasRings(visP(o.i)) && !(Dr.ringFree || {})[o.i] && !(Dr.ringRel || {})[o.i]); // astres à anneaux encore intacts
   for (const q of flyRocks) {
-    const [ax, ay] = gravity(B, q.x, q.y); q.vx += ax * fdt; q.vy += ay * fdt; q.x += q.vx * fdt; q.y += q.vy * fdt; q.a += q.w * fdt;
+    fall(q, ...gravity(B, q.x, q.y), fdt); q.x += q.vx * fdt; q.y += q.vy * fdt; q.a += q.w * fdt;
     q.hot = 0;
     for (const S of B) { // près d'une étoile : le caillou rougit puis s'effrite en grains qui rejoignent la spirale
       if (!S.star || S.gone) continue;
@@ -4402,10 +4425,11 @@ function moveFlyRocks(fdt) {
       break;
     }
   }
-  flyRocks = flyRocks.filter(q => !q.dead && q.x > -2000 && q.x < WORLD_W + 2000 && q.y > -2000 && q.y < worldH(L) + 2000);
+  flyRocks = flyRocks.filter(q => !q.dead && q.x > -2000 && q.x < worldW(L) + 2000 && q.y > -2000 && q.y < worldH(L) + 2000);
 }
 function drawFlyRocks() {
   for (const q of flyRocks) {
+    if (eliteMode && !elOn(q.x, q.y, q.s + 10)) continue;
     ctx.fillStyle = q.c; ctx.beginPath();
     q.k.forEach((k, j) => { const aa = j / 6 * Math.PI * 2 + q.a, px = q.x + Math.cos(aa) * q.s * k, py = q.y + Math.sin(aa) * q.s * k; j ? ctx.lineTo(px, py) : ctx.moveTo(px, py); });
     ctx.closePath(); ctx.fill();
@@ -4418,6 +4442,7 @@ function drawFlyRocks() {
 // et obéit à la gravité (il peut retomber, tourner autour de l'astre, ou filer dans le canal d'une étoile)
 function ringRelease(i, fx, fy, kick = 0) {
   const D = L._dyn; if (!hasRings(visP(i)) || (D.ringFree && D.ringFree[i]) || (D.ringRel && D.ringRel[i])) return;
+  if (eliteMode) { elRingGo(i, visP(i), bodyNow(i), kick, fx, fy); return; }
   const b = bodyNow(i); (D.ringRel = D.ringRel || {})[i] = { fx: fx - b.x, fy: fy - b.y, t0: wt, kick };
 }
 function ringReleaseStep() {
@@ -4487,6 +4512,7 @@ function ringClash(Bt) {
   }
 }
 function freeRings(i) {
+  if (eliteMode) { elRingGo(i, visP(i), bodyNow(i)); return; }
   const D = L._dyn, p = visP(i), b = bodyNow(i), f = ringForm(p), rows = ringCells(p), da = Math.PI * 2 / RING_SEG, holes = ringHoles[i] || new Set();
   const c = Math.cos(f.tilt), sn = Math.sin(f.tilt), base = ringColor(p), m = D.m[i] ?? bodyMass(p);
   rows.forEach((row, ri) => {
@@ -4526,7 +4552,7 @@ const binT = () => infMode ? 3.5 : BIN_T, mergeT = () => infMode ? 1.4 : MERGE_T
 // trou noir : zones de décomposition et d'aspiration bien plus larges que lui, et une gravité qui grandit sans cesse : rien n'en
 // réchappe, tout finit aspiré, de plus en plus fort
 function bhGrow(i, dt) {
-  const D = L._dyn, g = D.bhg && D.bhg[i]; if (!g || D.gone[i]) return;
+  const D = L._dyn, g = D.bhg && D.bhg[i]; if (!g || D.gone[i] || eliteMode) return; // (« Élite » : déjà formé, il ne grandit plus)
   const f = Math.min(3, 1 + (wt - g.t0) / 15);
   D.m[i] = Math.min(g.m0 * 6, (D.m[i] ?? g.m0) * (1 + 0.04 * dt));
   (D.zk = D.zk || {})[i] = { az: 6.5 + 1.5 * (f - 1), dz: 22 * f }; // en rayons du trou noir : aspiration au bord de sa lentille, décomposition bien au-delà
@@ -5033,7 +5059,8 @@ function splitPlanet(i, j, A, Bj) {
     const [cx, cy] = polyCentroid(f.q), hh = radialProfile(f.q, cx, cy), rmax = Math.max(...hh), core = inPoly(f.q, A.x, A.y);
     const np = { type: p.type, x: Math.round(cx), y: Math.round(cy), r: Math.max(4, Math.round(rmax)), frag: true, loose: true, ring: false }; // les anneaux restent à l'astre d'origine (ils disparaissent avec lui)
     { const pv = visP(i) || p; for (const k of ['g', 'skin', 'pal', 'color', 'style', 'tint', 'shade', 'axis', 'name', 'core', 'coreR', 'crust']) if (pv[k] !== undefined) np[k] = pv[k]; } // (l'aspect tel qu'il est affiché : celui des niveaux officiels vient de leur habillage)
-    const n = L.planets.push(np) - 1, mf = m0 * f.a / sumA, rc = 1; // le noyau a explosé : aucune moitié ne le garde
+    const n = L.planets.push(np) - 1; if (D.own && (D.own[i] || D.own[j])) D.own[n] = D.own[i] || D.own[j]; // (« Élite » : à qui est ce morceau)
+    const mf = m0 * f.a / sumA, rc = 1; // le noyau a explosé : aucune moitié ne le garde
     D.h[n] = hh.map(v => Math.max(rc, v)); D.rc[n] = rc; D.rmax[n] = Math.max(rc, rmax); D.m[n] = mf; (D.dens = D.dens || {})[n] = D.dens[i] ?? bodyMass(p) / (Math.PI * p.r * p.r); (D.madd = D.madd || {})[n] = ((D.madd[i] || 0)) * f.a / sumA;
     const share = 1 - f.a / sumA; // les deux moitiés s'écartent, la plus légère plus vite
     D.st[n] = { x: cx, y: cy, vx: st0.vx + nx * f.sg * sep * share * 2, vy: st0.vy + ny * f.sg * sep * share * 2, t: wt };
@@ -5046,7 +5073,8 @@ function splitPlanet(i, j, A, Bj) {
   }
   if (hasRings(p) && !(D.ringFree || {})[i]) { // ses anneaux se défont en poussière : chaque case encore là part en minuscules rochers
     const f = ringForm(p), rows = ringCells(p), holes = ringHoles[i] || new Set(), m = bodyMass(p), Bo = { x: A.x, y: A.y, vx: st0.vx, vy: st0.vy };
-    rows.forEach((row, ri) => { for (let sg = 0; sg < RING_SEG; sg++) if (!holes.has(ri * RING_SEG + sg)) ringDustCell(i, p, Bo, f, rows, ri, sg, m, 15); });
+    if (eliteMode) elRingGo(i, p, Bo, 15);
+    else rows.forEach((row, ri) => { for (let sg = 0; sg < RING_SEG; sg++) if (!holes.has(ri * RING_SEG + sg)) ringDustCell(i, p, Bo, f, rows, ri, sg, m, 15); });
     (D.ringFree = D.ringFree || {})[i] = true;
   }
   freeChildren(i); releaseBelt(i, st0);
@@ -5078,7 +5106,7 @@ function moveWrecks(fdt) {
   if (!B || !inWorld()) return;
   for (const w of wrecks) {
     if (w.dead) continue;
-    const [ax, ay] = w.ng ? [0, 0] : gravity(B, w.x, w.y); w.vx += ax * fdt; w.vy += ay * fdt; w.x += w.vx * fdt; w.y += w.vy * fdt; w.ang += w.w * fdt;
+    if (!w.ng && !(eliteMode && wt - w.nf < 0.1)) fall(w, ...gravity(B, w.x, w.y), fdt); w.x += w.vx * fdt; w.y += w.vy * fdt; w.ang += w.w * fdt;
     if ((infMode || cruLv()) && typeof infCruBoxes === 'function') { const cl = infCruBoxes(); if (cl) infCruWreck(w, cl); if (w.dead) continue; } // morceau du vaisseau : il rebondit sur la coque d'un croiseur
     if (w.imm !== undefined && wt < w.imm) continue; // (morceau de croiseur qui vient de casser : le temps de rebondir)
     const c = Math.cos(w.ang), s = Math.sin(w.ang), rk = beltRockAt(w.x, w.y, w.rc);
@@ -5101,7 +5129,7 @@ function moveWrecks(fdt) {
     w.dead = true;
   }
   if (typeof infWreckFlush === 'function') infWreckFlush();
-  wrecks = wrecks.filter(w => !w.dead && w.x > -2000 && w.x < WORLD_W + 2000 && w.y > -2000 && w.y < worldH(L) + 2000);
+  wrecks = wrecks.filter(w => !w.dead && w.x > -2000 && w.x < worldW(L) + 2000 && w.y > -2000 && w.y < worldH(L) + 2000);
 }
 
 // ===== Dessin =====
@@ -5295,6 +5323,10 @@ let homeBg = false, homeBgT = 0, homeSeen = false, homeFade = 0, homeOut = null,
 // gravité ressentie par un grain : sous la surface d'un astre (grain coincé pendant un choc, deux astres qui se chevauchent),
 // elle ne grandit plus (sans ça, tout près du centre elle devenait énorme et projetait le grain en ligne droite à des milliers de m/s)
 const GRAIN_VMAX = 2500;
+// gravité sur ce qui s'est décroché (astres, morceaux, débris, cailloux, bulles) ; en « Élite », bien plus faible : les chutes
+// ne dépassent guère 100 m/s, pour laisser aux pilotes le temps de réagir
+const EL_GK = 0.11, EL_GKC = 0.5; // les astres et leurs débris ; les morceaux de croiseurs
+function fall(q, ax, ay, dt) { const k = !eliteMode ? 1 : q.cru === undefined || q.cru === false ? EL_GK : EL_GKC; q.vx += ax * k * dt; q.vy += ay * k * dt; }
 function grainGravity(B, x, y) {
   let ax = 0, ay = 0;
   for (const b of B) {
@@ -5482,7 +5514,7 @@ function drawHomeShip(hl, lt) {
   const g = c.getContext('2d'), keep = ctx;
   g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.clearRect(0, 0, cw, ch); g.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx = g; try { drawShip(shipKind, ax, ay, -Math.PI / 2, u, false, false); } finally { ctx = keep; }
-  if (homeP > 0.001) { home3D(g, cw, ch, ax * dpr, u * dpr, -Math.PI * Math.min(1, homeP)); g.setTransform(dpr, 0, 0, dpr, 0, 0); } // (même sens que l'astre) d'une page à l'autre : le vaisseau tourne sur lui-même, en 3D
+  if (homeP > 0.001) { home3D(g, cw, ch, ax * dpr, u * dpr, -Math.PI * Math.min(2, homeP)); g.setTransform(dpr, 0, 0, dpr, 0, 0); } // (même sens que l'astre) d'une page à l'autre : le vaisseau tourne sur lui-même, en 3D
   g.globalCompositeOperation = 'source-atop'; g.globalAlpha = homeShade; // (reliefs : ils s'effacent avant le passage vers « Vers l'infini »)
   const x0 = pad * u, x1 = w - pad * u, y0 = pad * u, y1 = h - pad * u;
   const vg = g.createLinearGradient(x0, 0, x1, 0); // coque arrondie : bords dans l'ombre, reflet étroit
@@ -5603,8 +5635,8 @@ function drawHomeGlobe(px, py, R, lt, frac, maxY = Infinity, pxu = 1) {
 // titre de l'accueil : « Orbite » (une orbite légère en pointillé autour du « e ») qui devient « Infinite » sur la page « Vers l'infini »
 // (« Inf » dans une autre écriture, trois boucliers en arcs vers la droite au bout du mot) ; fondu glissé selon le glissé entre les pages
 function drawHomeTitle(ty) {
-  const p = Math.max(0, Math.min(1, homeP)), now = performance.now(), sm = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
-  const aO = 1 - sm((p - 0.08) / 0.42), aI = sm((p - 0.5) / 0.42); // l'un s'efface avant que l'autre n'apparaisse (pas de mot fantôme au moindre glissé)
+  const p = Math.max(0, Math.min(2, homeP)), now = performance.now(), sm = t => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
+  const aO = 1 - sm((p - 0.08) / 0.42), aI = p <= 1 ? sm((p - 0.5) / 0.42) : 1 - sm((p - 1.08) / 0.42), aE = sm((p - 1.5) / 0.42); // l'un s'efface avant que l'autre n'apparaisse (pas de mot fantôme au moindre glissé)
   ctx.save(); ctx.textBaseline = 'middle';
   if (aO > 0) { // Orbite : le point du « i » s'est échappé et tourne en orbite (pointillé léger) autour du « e »
     ctx.globalAlpha = aO; const dx = -(1 - aO) * 30;
@@ -5620,7 +5652,7 @@ function drawHomeTitle(ty) {
     ctx.restore();
   }
   if (aI > 0) { // Infinite
-    ctx.globalAlpha = aI; const dx = (1 - aI) * 30, col = modeColors().inf;
+    ctx.globalAlpha = aI; const dx = (1 - aI) * (p > 1 ? -30 : 30), col = modeColors().inf;
     const fInf = `italic 700 50px Georgia, 'Times New Roman', serif`, fRest = `800 46px ${FONT}`;
     ctx.font = fInf; const w1 = ctx.measureText('Inf').width; ctx.font = fRest; const w2 = ctx.measureText('inite').width;
     const sw = 36, x0 = W / 2 - (w1 + w2 + sw) / 2 + dx;
@@ -5635,6 +5667,7 @@ function drawHomeTitle(ty) {
       ctx.beginPath(); ctx.moveTo(tip - 10 - k * 2, ty - h); ctx.quadraticCurveTo(tip - 4, ty - h * 0.35, tip, ty); ctx.quadraticCurveTo(tip - 4, ty + h * 0.35, tip - 10 - k * 2, ty + h); ctx.stroke();
     }
   }
+  if (aE > 0) elTitle(ty, aE);
   ctx.restore();
 }
 function drawHome() {
@@ -5654,8 +5687,9 @@ function drawHome() {
   const hl = homeLayout(), lt = homeLight(hl);
   // l'astre en bas (tiré au démarrage), qui tourne sur son axe, le vaisseau choisi posé dessus ; éclairés par la scène de fond
   const { R, py } = hl.ship, px = W / 2;
+  if (!homeNoFg && homeTr && homeTr.ph === 'elite') elLaunchBack(hl); // (Élite : le croiseur sort de derrière la planète)
   if (!homeNoFg) drawHomeGlobe(px, py, R, lt, performance.now() / 1000 * HOME_BODY.roll / (2 * Math.PI) + homeP / 2, H); // + un demi-tour d'une page à l'autre
-  if (!homeNoFg) drawHomeShip(hl, lt);
+  if (!homeNoFg) { if (homeTr && homeTr.ph === 'elite') elLaunchShip(hl, lt); else drawHomeShip(hl, lt); }
   if (homeNoFg || homeUiA <= 0) return; // (image de fond seule, pour le passage vers « Vers l'infini »)
   let uiKeep = null;
   if (homeUiA < 1) { // les boutons s'effacent (passage vers « Vers l'infini ») : dessinés à part, puis posés en transparence
@@ -5671,14 +5705,16 @@ function drawHome() {
   if (vis(hl.cardI)) homeCard(hl.cardI, mc.inf.col, mc.inf.rgb, 'VERS L’INFINI', ib.m ? `${Math.round(ib.m).toLocaleString('fr-FR')} m` : '—', ib.m ? `Record · ${Math.round(ib.s).toLocaleString('fr-FR')} pts` : 'Pas encore de record', false);
   if (vis(hl.cardL)) { if (hl.tuto.w) homeBtn(hl.tuto, 'Tutoriel', mc.lv.rgb, false); homeBtn(hl.editor, 'Créer / partager', mc.lv.rgb, false); }
   if (vis(hl.cardI)) { if (hl.tutoInf.w) homeBtn(hl.tutoInf, 'Tutoriel', mc.inf.rgb, false); homeBtn(hl.defi, 'Défis · partager / relever', mc.inf.rgb, false); }
-  for (let k = 0; k < 2; k++) { // les deux pages : deux points sous le vaisseau, celui de la page affichée plus gros
-    const f = Math.max(0, 1 - Math.abs(homeP - k)), x = hl.dots.x + (k ? 9 : -9), r = 2.6 + 2 * f;
+  if (vis(hl.cardE)) elCard(hl, mc);
+  for (let k = 0; k < 3; k++) { // les trois pages : trois points sous le vaisseau, celui de la page affichée plus gros
+    const f = Math.max(0, 1 - Math.abs(homeP - k)), x = hl.dots.x + (k - 1) * 18, r = 2.6 + 2 * f;
     ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.arc(x, hl.dots.y, r + 1.2, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = `rgba(255,255,255,${0.45 + 0.55 * f})`; ctx.beginPath(); ctx.arc(x, hl.dots.y, r, 0, Math.PI * 2); ctx.fill();
   }
   { // Jouer : à la couleur du mode affiché, qui passe de l'une à l'autre pendant le glissé entre les pages
     const a = mc.lv.rgb.split(',').map(Number), b = mc.inf.rgb.split(',').map(Number), f = Math.max(0, Math.min(1, homeP));
-    button(hl.play, 'Jouer', true, `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * f)).join(',')})`);
+    const e = Math.max(0, Math.min(1, homeP - 1)), m = a.map((v, k) => v + (b[k] - v) * f); // (Élite : le mélange des deux couleurs)
+    button(hl.play, 'Jouer', true, e > 0 ? elMix(hl.play, m, a, b, e) : `rgb(${m.map(Math.round).join(',')})`);
   }
   { // engrenage : réglages graphiques
     const b = hl.gfx, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
@@ -5749,6 +5785,7 @@ function computeCamBase() {
 }
 const camTarget = () => infMode ? ship.y - (bandTop - 25 - baseOy) / baseScale /* « Vers l'infini » : le vaisseau tout en bas, même au décollage */ : Math.max(0, Math.min(Math.max(0, worldH(L) - WORLD_H) + camBase, worldH(L) > WORLD_H ? ship.y - WORLD_H * 0.6 + camBase : camBase - Math.max(0, camStartY - ship.y)));
 function updateCam() {
+  if (eliteMode) { elFrame(); return; }
   const now = performance.now(), dt = Math.min(0.1, (now - camLast) / 1000); camLast = now;
   if (infMode) camY = infCamY !== null && infEnd ? infCamY : camTarget(); // « Vers l'infini » : caméra calée sur le vaisseau (sans retard qui le ferait glisser et trembler)
   else if (worldH(L) <= WORLD_H) camY += (camTarget() - camY) * Math.min(1, dt * 4);
@@ -5935,14 +5972,16 @@ function draw() {
   });
 
   drawBelts(B, beltClk, 'back');
+  if (eliteMode) elRingDraw(false);
   const vTop = -oy / scale, vBot = (H - oy) / scale;
-  B.forEach(b => { if (infMode && (b.gone || b.y + b.r * 4 + 60 < vTop || b.y - b.r * 4 - 60 > vBot)) return; const e = L._dyn && L._dyn.eat && L._dyn.eat[b.i], S = e && e.saw && B[e.s];
+  B.forEach(b => { if (infMode && (b.gone || b.y + b.r * 4 + 60 < vTop || b.y - b.r * 4 - 60 > vBot)) return; if (eliteMode && !elSeen(b)) return; const e = L._dyn && L._dyn.eat && L._dyn.eat[b.i], S = e && e.saw && B[e.s];
     if (!S) return drawBody(B, b);
     ctx.save(); ctx.beginPath(); ctx.rect(-1e5, -1e5, 2e5, 2e5); ctx.arc(S.x, S.y, S.r, 0, Math.PI * 2); ctx.clip('evenodd'); drawBody(B, b); ctx.restore(); }); // scie : ce qui est entré dans l'étoile n'existe plus // scie : ce qui est entré dans l'étoile n'existe plus
+  if (eliteMode) elRingDraw(true);
   drawBelts(B, beltClk, 'front'); // moitié avant des ceintures ovales qui croisent leur astre
   drawImpactFx();
 
-  if (!infMode) drawShadows(B);
+  if (!infMode && !eliteMode) drawShadows(B); // (« Élite » : aucune ombre portée par les astres)
   // numéros des objectifs « se poser » et « faire le tour » sur les astres concernés (avant le lancement)
   const ba = badgeAlpha();
   if (ba > 0 && state === 'play') {
@@ -6015,8 +6054,8 @@ function draw() {
   let objL = null; { // débris (vaisseau, croiseurs) : sur un calque, assombri là où tombent les ombres
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; const ex = (x, y, r) => { if (x - r < x0) x0 = x - r; if (y - r < y0) y0 = y - r; if (x + r > x1) x1 = x + r; if (y + r > y1) y1 = y + r; };
     fade.forEach(a => { for (let i = 0; i < a.length; i += 3) ex(a[i], a[i + 1], a[i + 2]); }); for (const a of dust) if (a) for (let i = 0; i < a.length; i += 3) ex(a[i], a[i + 1], a[i + 2]);
-    for (const [, a] of opaque) for (let i = 0; i < a.length; i += 3) ex(a[i], a[i + 1], a[i + 2]); for (const w of wrecks) ex(w.x, w.y, (w.rc || 30) + 4);
-    let dark = false; if (x1 > x0) { for (const w of wrecks) { // morceau de croiseur tout entier à l'ombre (ou à la lumière) : assombri directement ; à cheval : calque
+    for (const [, a] of opaque) for (let i = 0; i < a.length; i += 3) ex(a[i], a[i + 1], a[i + 2]); for (const w of wrecks) if (!eliteMode || elOn(w.x, w.y, (w.rc || 30) + 10)) ex(w.x, w.y, (w.rc || 30) + 4);
+    let dark = false; if (x1 > x0 && !eliteMode) { for (const w of wrecks) { // morceau de croiseur tout entier à l'ombre (ou à la lumière) : assombri directement ; à cheval : calque
         if (w.g && typeof wreckHull === 'function' && w.pix && w.pix.length >= 4) { const ca = Math.cos(w.ang), sa = Math.sin(w.ang), sh = objShade(B, [[w.x, w.y], ...wreckHull(w).map(([lx, ly]) => [w.x + lx * ca - ly * sa, w.y + lx * sa + ly * ca])], w); w.shD = sh.d || 0; if (sh.mix) { dark = true; break; } }
         else if (shadeAny(B, w.x, w.y, w)) { dark = true; break; } }
       if (!dark) { let n = 0; for (const q of particles) { if (q.tide !== undefined || q.x < x0 || q.x > x1 || q.y < y0 || q.y > y1) continue; if (++n > 40) break; if (shadeAny(B, q.x, q.y)) { dark = true; break; } } } }
@@ -6025,6 +6064,7 @@ function draw() {
   fade.forEach((a, fs) => { ctx.fillStyle = fs; for (let i = 0; i < a.length; i += 3) dot1(a[i], a[i + 1], a[i + 2]); });
   dust.forEach((a, key) => { if (!a) return; ctx.fillStyle = DUST_FS[key / 5 | 0][key % 5]; ctx.beginPath(); for (let i = 0; i < a.length; i += 3) ctx.rect(a[i] - a[i + 2], a[i + 1] - a[i + 2], a[i + 2] * 2, a[i + 2] * 2); ctx.fill(); });
   for (const w of wrecks) { // épave intacte qui tournoie
+    if (eliteMode && !elOn(w.x, w.y, (w.rc || 30) + 10)) continue; // (hors de la vue)
     if (w.g && typeof infWreckDraw === 'function') { infWreckDraw(w); continue; } // morceau de croiseur : son image en cache (rapide)
     const c = Math.cos(w.ang), s = Math.sin(w.ang), qs = w.sz / scale;
     for (const p of w.pix) { if (!p[3]) p[3] = `rgb(${p[2]})`; put(p[3], w.x + p[0] * c - p[1] * s - qs, w.y + p[0] * s + p[1] * c - qs, qs * 2, true); } // l'épave garde ses pixels (c'est l'image du vaisseau)
@@ -6104,8 +6144,8 @@ function draw() {
   }
   if (infMode) infDrawDust();
   if (infMode && infDefi && !homeTrHide()) infGhostDraw(Math.max(1, 1.15 / scale)); // le fantôme continue sa route, même après notre mort
-  if (infMode || cruLv()) infCruDraw(); if (typeof infCrackDraw === "function") infCrackDraw();
-  if (cruLv() && state === 'play' && !storyCard) { // avant le départ (et en repérage) : sur chaque croiseur, son numéro d'objectif et son nom
+  if (infMode || cruLv()) infCruDraw(); if (eliteMode) elDrawWorld(); if (typeof infCrackDraw === "function") infCrackDraw();
+  if (cruLv() && !eliteMode && state === 'play' && !storyCard) { // avant le départ (et en repérage) : sur chaque croiseur, son numéro d'objectif et son nom
     const ba = badgeAlpha();
     if (ba > 0) for (const c of infCru) { if (c.dead || !c.in) continue; const q = L.cru[c.k] || {};
       const nums = L.steps.map((st, k) => k >= mission.step && ((st.type === 'cru' && (st.c === undefined || st.c === c.k)) || (st.type === 'graze' && st.c === c.k)) ? String(k + 1) : null).filter(Boolean);
@@ -6121,6 +6161,7 @@ function draw() {
   if (infMode) infWarpDraw(); // onde de choc du vaisseau (mode infini)
   if (homeTr && homeTr.ph === 'zoom' && infMode) homeTrDraw(); // passage depuis l'accueil : la planète de l'accueil devient celle du départ
 
+  if (eliteMode) { elHud(); return; }
   if (window.__noHud) return; // (images des tutoriels : la scène seule)
   // fin de partie : l'interface s'efface en fondu (le jeu continue de tourner), la question arrive au bout de 3 s
   const hudA = (state === 'play' ? 1 : Math.max(0, 1 - stateT / 0.6)) * (homeTr && homeTr.ph === 'zoom' ? homeTrHud() : 1); // (l'interface arrive en fondu à la fin du passage depuis l'accueil)
@@ -6517,7 +6558,8 @@ function frame(now) {
   renderAdapt(fdtR);
   if (screen === 'editor') { acc = 0; stateT += fdt; if (wakeWant) keepAwake(false); editorDraw(); return; } // l'éditeur ne montre que son niveau : rien de la partie d'avant n'est calculé ni dessiné
   let n = 0;
-  if (screen === 'home' && homeTr) homeTrStep();
+  if (screen === 'home' && homeTr) { if (homeTr.ph === 'elite') elLaunchStep(); else homeTrStep(); }
+  if (screen === 'home' && typeof elVisit === 'function') elVisit();
   if (screen === 'home' && !homeBg && !homeTr && !document.querySelector('.modal')) startHomeBg(); // l'accueil relance un niveau de fond tout neuf
   if (screen === 'home' && homeBg && homeTr) homeBgStep(fdt); else if (screen === 'home' && homeBg) homeBgStep(fdt);
   if (introPending && screen === 'game' && !homeBg && typeof openTutorial === 'function') { introPending = false; try { localStorage.setItem('orbite-tuto41', '1'); } catch (e) {} openTutorial(0, true); } // niveau 41 : les nouveautés
@@ -6536,7 +6578,7 @@ function frame(now) {
   beltRotFix = beltClk * 0.02; grainF++; const ipush = impactPush; impactPush = [];
   const cruL = (infMode || cruLv()) && typeof infCruBoxes === 'function' ? infCruBoxes() : null; // les croiseurs : ce qui les percute rebondit sur la coque
   for (const q of particles) {
-    if (q.nq === undefined) { q.nq = 1; const pa = q.ring ? 1 : infMode ? GFX.pa * (infEnd ? infEndK : infPaK()) : GFX.pa; /* (les débris d’anneaux sont toujours complets, partout) */ if (pa < 1 && q.wait === undefined) { if (Math.random() > pa) { q.life = 0; q.dead = true; continue; } q.fw = 1 / pa; } } // (« Vers l'infini » : bien moins de particules, encore moins à grande vitesse) // réglage « Particules » : une part des nouvelles est écartée dès leur naissance (l'épave du vaisseau est toujours complète)
+    if (q.nq === undefined) { q.nq = 1; if (eliteMode && q.ring && q.life === Infinity) { q.max = 3; q.life = 4 + Math.random() * 8; } const pa = q.ring ? 1 : infMode ? GFX.pa * (infEnd ? infEndK : infPaK()) : GFX.pa; /* (les débris d’anneaux sont toujours complets, partout) */ if (pa < 1 && q.wait === undefined) { if (Math.random() > pa) { q.life = 0; q.dead = true; continue; } q.fw = 1 / pa; } } // (« Vers l'infini » : bien moins de particules, encore moins à grande vitesse) // réglage « Particules » : une part des nouvelles est écartée dès leur naissance (l'épave du vaisseau est toujours complète)
     if (holes.length && holes.some(h => (q.x - h.x) ** 2 + (q.y - h.y) ** 2 < h.r * h.r * 1.1)) { q.life = 0; q.dead = true; continue; }
     for (const ip of ipush) { const dx = q.x - ip.x, dy = q.y - ip.y, d2 = dx * dx + dy * dy; if (d2 < ip.R * ip.R) { const d = Math.sqrt(d2) || 1, f = ip.f * (1 - d / ip.R) * (0.6 + 0.8 * Math.random()) * (infMode && q.ring ? 0.25 : 1); q.vx += dx / d * f; q.vy += dy / d * f; q.sl = undefined; q.rt = 0; } } // choc tout proche : soufflé (et son repos recommence)
     if (q.sl !== undefined) { // grain endormi sur un astre : il le suit ; tout est recalculé une image sur 8 (cratère creusé dessous, astre qui bouge autrement…)
@@ -6563,7 +6605,7 @@ function frame(now) {
     if (q.grav && B) { // débris d'anneaux : gravité des astres, et ils s'écrasent à leur surface
       let [ax, ay] = q.ae ? auraPull(q) : q.ov !== undefined ? [0, 0] : grainGravity(live, q.x, q.y);
       if (q.free !== undefined && B[q.free]) { const o = B[q.free], dx = o.x - q.x, dy = o.y - q.y, d2 = Math.max(1, dx * dx + dy * dy), g = o.m / (d2 * Math.sqrt(d2)); ax -= g * dx; ay -= g * dy; }
-      q.vx += ax * fdt; q.vy += ay * fdt;
+      if (q.ae) { q.vx += ax * fdt; q.vy += ay * fdt; } else fall(q, ax, ay, fdt);
       if (q.tide === undefined && starsHere) for (const S of live) { // gouttes de magma, roches, poussières qui passent trop près : happées par le canal
         if (!S.star || S.gone) continue;
         const cap = capOf.get(S) ?? Math.max(S.r * 3, zoneOf(L, S.i, 'dz') * S.r);
@@ -6620,7 +6662,7 @@ function frame(now) {
     q.x += q.vx * fdt; q.y += q.vy * fdt; q.life -= fdt;
   }
   beltRotFix = null;
-  particles = particles.filter(q => q.life > 0 && (!q.slide || (q.x > -2000 && q.x < WORLD_W + 2000 && q.y > -2000 && q.y < worldH(L) + 2000))); // l'épave partie très loin est oubliée
+  particles = particles.filter(q => q.life > 0 && (!q.slide || (q.x > -2000 && q.x < worldW(L) + 2000 && q.y > -2000 && q.y < worldH(L) + 2000))); // l'épave partie très loin est oubliée
   tideCount = 0; seamCount = 0; dustCount = 0; for (const q of particles) { if (q.tide !== undefined) tideCount++; if (q.seam) seamCount++; else if (q.mdust !== undefined) dustCount++; }
   if (!infMode) { // niveaux : au-delà du plafond, les grains d'anneaux les plus anciens s'effacent doucement (1 à 2 s)
     let nr = 0; for (const q of particles) if (q.ring && q.life === Infinity) nr++;
@@ -6666,5 +6708,6 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 </script>
 <script src="editeur.js"></script>
 <script src="infini.js"></script>
+<script src="elite.js"></script>
 </body>
 </html>
