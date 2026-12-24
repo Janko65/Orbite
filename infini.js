@@ -2341,17 +2341,44 @@ function cruPiece(cells, F, cid, hits) { // F : { x, y, ang, cs, csy, ox, oy } (
   const step = Math.max(1, Math.round(pix.length / 50)); w.cp = pix.filter((_, k) => k % step === 0); // points de contact (allégés)
   return w;
 }
+// coupe au laser : la coque est faite de cases, mais le bord coupé se dessine droit. On garde la droite de chaque coupe (dans la grille du
+// croiseur : f(i, j) = a·i + b·j + c, à e près de chaque côté) et les cases emportées. À l'image seulement, ces cases comblent les marches
+// du bord, puis tout est tranché le long de la droite ; les cases du morceau (chocs, masse, points…) ne changent pas
+const CRU_CUT = new Map(); // id du croiseur → [{ a, b, c, e, k: [cases emportées] }]
+function cruCutPut(cid, q) { if (cid == null) return; let l = CRU_CUT.get(cid); if (!l) { CRU_CUT.set(cid, l = []); if (CRU_CUT.size > 80) CRU_CUT.delete(CRU_CUT.keys().next().value); } l.push(q); }
+function cruCutAdd(cid, F, px, py, ux, uy, e, cells) {
+  const ca = Math.cos(F.ang), sa = Math.sin(F.ang), x0 = F.x - F.ox * ca + F.oy * sa, y0 = F.y - F.ox * sa - F.oy * ca;
+  cruCutPut(cid, { a: F.cs * (ca * uy - sa * ux), b: -F.csy * (sa * uy + ca * ux), c: (x0 - px) * uy - (y0 - py) * ux, e, k: cells.map(q => q.i * 1000 + q.j) });
+}
+function cruCutOf(w) { // les coupes qui bordent ce morceau (il est tout entier d'un côté), et les cases qui comblent ses marches : [i, j, rang de la case voisine]
+  if (w.ctG === w.g) return w.ct; w.ctG = w.g; w.ct = null; const l = CRU_CUT.get(w.cru); if (!l) return null;
+  const L1 = []; for (const q of l) { let mn = Infinity, mx = -Infinity; for (const [i, j] of w.g) { const f = q.a * (i + 0.5) + q.b * (j + 0.5) + q.c; if (f < mn) mn = f; if (f > mx) mx = f; }
+    const s = mn >= q.e * 0.97 ? 1 : mx <= -q.e * 0.97 ? -1 : 0; if (s && (s > 0 ? mn : -mx) < q.e * 5) L1.push([q.a * s, q.b * s, q.c * s - q.e, q.k]); }
+  if (!L1.length) return null;
+  const at = new Map(w.g.map(([i, j], n) => [i * 1000 + j, n])), F1 = new Map();
+  for (const q of L1) for (const k of q[3]) { if (at.has(k) || F1.has(k)) continue; const i = Math.floor(k / 1000), j = k % 1000; let bd = 9, bn = -1;
+    for (let di = -2; di <= 2; di++) for (let dj = -2; dj <= 2; dj++) { const d = di * di + dj * dj; if (d >= bd) continue; const n = at.get((i + di) * 1000 + j + dj); if (n !== undefined) { bd = d; bn = n; } }
+    if (bn >= 0) F1.set(k, [i, j, bn]); }
+  return w.ct = { L: L1, F: [...F1.values()] };
+}
+function cruCutClip(cv, L1, i0, j0, KX, KY) { // efface ce qui dépasse des droites de coupe
+  const g = cv.getContext('2d'); if (!g) return; const R = (cv.width + cv.height) * 2; g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'destination-out'; g.fillStyle = '#000';
+  for (const [a, b, c] of L1) { const A = a / KX, B1 = b / KY, C = c + a * i0 + b * j0, n = Math.hypot(A, B1) || 1, nx = A / n, ny = B1 / n, x = -C / n * nx, y = -C / n * ny;
+    g.beginPath(); g.moveTo(x - ny * R, y + nx * R); g.lineTo(x + ny * R, y - nx * R); g.lineTo(x + ny * R - nx * R, y - nx * R - ny * R); g.lineTo(x - ny * R - nx * R, y + nx * R - ny * R); g.closePath(); g.fill(); }
+  g.restore();
+}
 function infWreckDraw(w) { // morceau de croiseur : son image haute définition (refaite si ses couleurs ont changé ; pendant la fonte, pas plus de ~10 fois par seconde)
   const now = performance.now();
   if (!w.cv || (w.cvDirty && !(w.hdT && now - w.hdT < 100))) {
-    let i0 = 1e9, j0 = 1e9, i1 = -1e9, j1 = -1e9; for (const [i, j] of w.g) { i0 = Math.min(i0, i); j0 = Math.min(j0, j); i1 = Math.max(i1, i); j1 = Math.max(j1, j); }
+    let i0 = 1e9, j0 = 1e9, i1 = -1e9, j1 = -1e9; const ct = cruCutOf(w); for (const [i, j] of ct ? [...w.g, ...ct.F] : w.g) { i0 = Math.min(i0, i); j0 = Math.min(j0, j); i1 = Math.max(i1, i); j1 = Math.max(j1, j); }
     const W0 = i1 - i0 + 1, H0 = j1 - j0 + 1, base = cruBaseCv(W0, H0), g = base.getContext('2d'); if (!g) return;
     const im = g.createImageData(W0, H0); w.g.forEach(([i, j], k) => { const [r, gg, b] = w.pix[k][2].split(',').map(Number), o = ((j - j0) * W0 + (i - i0)) * 4; im.data[o] = r; im.data[o + 1] = gg; im.data[o + 2] = b; im.data[o + 3] = 255; });
+    if (ct) for (const [i, j, n] of ct.F) { const [r, gg, b] = w.pix[n][2].split(',').map(Number), o = ((j - j0) * W0 + (i - i0)) * 4; im.data[o] = r; im.data[o + 1] = gg; im.data[o + 2] = b; im.data[o + 3] = 255; }
     const T = w.cru != null && CRU_TEX.get(w.cru), reuse = w.cv && w.cvW === W0 && w.cvH === H0 ? w.cv : null, prev = w.cv;
-    if (T && T.tex) { const cl2 = w.g.map(([i, j], k) => [i, j, w.pix[k][2]]);
-      if (!w.mk || w.mkN !== w.g.length || w.mkW !== W0 || w.mkH !== H0) { w.mk = cruMask(cl2, i0, j0, W0, H0, T.K, w.mk || null); w.mkN = w.g.length; w.mkW = W0; w.mkH = H0; } // (refait seulement si le morceau a perdu des cases)
+    if (T && T.tex) { const cl2 = w.g.map(([i, j], k) => [i, j, w.pix[k][2]]); if (ct) for (const [i, j, n] of ct.F) { const cc = w.pix[n][2], own = T.col.get(i * 1000 + j); if (own !== undefined) cl2.push([i, j, cc === T.col.get(w.g[n][0] * 1000 + w.g[n][1]) ? own : cc]); } // (même rougeoiement que la case voisine)
+      if (!w.mk || w.mkN !== w.g.length || w.mkW !== W0 || w.mkH !== H0) { w.mk = cruMask(cl2, i0, j0, W0, H0, T.K, w.mk || null); if (ct) cruCutClip(w.mk, ct.L, i0, j0, T.K, T.K); w.mkN = w.g.length; w.mkW = W0; w.mkH = H0; } // (refait seulement si le morceau a perdu des cases)
       w.cv = cruCompose(T, cl2, i0, j0, W0, H0, reuse, w.mk); } // découpé dans la texture du croiseur
-    else { g.putImageData(im, 0, 0); w.cv = cruHD(base, W0, H0, i0, w.cru || 0, reuse); }
+    else { g.putImageData(im, 0, 0); w.cv = cruHD(base, W0, H0, i0, w.cru || 0, reuse); if (ct) cruCutClip(w.cv, ct.L, i0, j0, w.cv.width / W0, w.cv.height / H0); }
     if (prev && prev !== w.cv) freeCv(prev);
     w.i0 = i0; w.j0 = j0; w.cvW = W0; w.cvH = H0; w.cvDirty = false; w.hdT = now; w.shK = null; w.cvDs = null; // (image repeinte sur place : l'éclairage et l'assombrissement gardés sont à refaire)
   }
@@ -2816,14 +2843,14 @@ function lasRay(l) {
   }
   for (const [w, x, y, hx, hy] of cutW) wreckSlice(w, x, y, hx, hy, l.key);
   if (l.el) { for (const q of cutC) elHit(l, q[0]); for (const q of cutP) elCut(l, q[0]); }
-  for (const [o, x, y, hx, hy] of cutC) { const n0 = wrecks.length; cruSlice(o, x, y, hx, hy); for (let k = n0; k < wrecks.length; k++) wrecks[k].lasK = l.key; }
+  for (const [o, x, y, hx, hy] of cutC) { const n0 = wrecks.length; cruSlice(o, x, y, hx, hy, true); for (let k = n0; k < wrecks.length; k++) wrecks[k].lasK = l.key; }
   for (const [i, x, y, hx, hy] of cutP) { l.cutB.push(i); if (l.el) { const D = dynBody(i); (D.own = D.own || {})[i] = l.el; } /* « Élite » : les morceaux sont à celui qui a tiré */ cruLaserCut(i, x, y, hx, hy); }
 }
 function wreckSlice(w, px, py, ux, uy, key) { // une épave de croiseur coupée net par un laser, le long du rayon
   w.dead = true;
   const ca = Math.cos(w.ang), sa = Math.sin(w.ang), cs = Math.max(w.cs, w.csy), F = { x: w.x, y: w.y, ang: w.ang, cs: w.cs, csy: w.csy, ox: w.ox, oy: w.oy }, vw = w.w || 0;
   const pts = w.pix.map((p, k) => { const x = w.x + p[0] * ca - p[1] * sa, y = w.y + p[0] * sa + p[1] * ca; return { i: w.g[k][0], j: w.g[k][1], col: p[2], x, y, sd: (x - px) * uy - (y - py) * ux }; });
-  const sz = Math.max(0.6, cs * scale * 0.5);
+  const sz = Math.max(0.6, cs * scale * 0.5); cruCutAdd(w.cru, F, px, py, ux, uy, cs * 0.75, pts.filter(q => Math.abs(q.sd) < cs * 0.75));
   for (const q of pts) if (Math.abs(q.sd) < cs * 0.75) { const a = Math.random() * Math.PI * 2, v = 8 + Math.random() * 40; // la coupe : des gouttes en fusion
     particles.push({ x: q.x, y: q.y, vx: w.vx + Math.cos(a) * v + ux * 25, vy: w.vy + Math.sin(a) * v + uy * 25, life: 0.6 + Math.random() * 1.4, max: 2, rgb: MOLT[Math.floor(Math.random() * 4)], sz }); }
   [1, -1].forEach(sg => {
@@ -2838,11 +2865,11 @@ function wreckSlice(w, px, py, ux, uy, key) { // une épave de croiseur coupée 
   });
   flashes.push({ x: px, y: py, r: 18, t0: performance.now(), rgb: '255,255,255', dur: 200 });
 }
-function cruSlice(c, px = ship.x, py = ship.y, dx = ship.vx, dy = ship.vy) { // coupé le long de la droite passant par (px, py), de direction (dx, dy)
+function cruSlice(c, px = ship.x, py = ship.y, dx = ship.vx, dy = ship.vy, las = false) { // coupé le long de la droite passant par (px, py), de direction (dx, dy)
   c.dead = true;
   const S = cruSrc(c), F = S.F, ca = Math.cos(F.ang), sa = Math.sin(F.ang), sv = hyp(dx, dy) || 1, ux = dx / sv, uy = dy / sv, cs = F.cs;
   const pts = S.cells.map(q => { const lx = (q.i + 0.5) * cs - F.ox, ly = (q.j + 0.5) * F.csy - F.oy, x = c.x + lx * ca - ly * sa, y = c.y + lx * sa + ly * ca; return { ...q, x, y, sd: (x - px) * uy - (y - py) * ux }; });
-  const sz = Math.max(0.6, cs * scale * 0.5);
+  const sz = Math.max(0.6, cs * scale * 0.5); if (las) cruCutAdd(c.id, F, px, py, ux, uy, cs * 0.75, pts.filter(q => Math.abs(q.sd) < cs * 0.75)); // (au laser : bord droit)
   for (const q of pts) if (Math.abs(q.sd) < cs * 0.75) { const a = Math.random() * Math.PI * 2, v = 8 + Math.random() * 40; // la coupe : des gouttes en fusion
     particles.push({ x: q.x, y: q.y, vx: S.vx + Math.cos(a) * v + ux * 25, vy: S.vy + Math.sin(a) * v + uy * 25, life: 0.6 + Math.random() * 1.4, max: 2, rgb: MOLT[Math.floor(Math.random() * 4)], sz }); }
   [1, -1].forEach(sg => {
