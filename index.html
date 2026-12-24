@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 553; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 555; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -2580,7 +2580,7 @@ function openSaveModal() {
 
 function homeTap(e) { // appui court sur l'accueil
     { const hl = homeLayout(); if ([playBtn(), hl.tuto, hl.tutoInf, editorBtn(), hl.defi, hl.save, hl.gfx, hl.ship, hl.cruPick].some(bx => inBox(e, bx)) && !(homePage && inBox(e, playBtn()))) homeBg = false; } // (Jouer « Vers l'infini » : la scène reste pendant le passage) // un bouton : l'animation s'arrête (nouvelle au retour)
-    if (inBox(e, playBtn())) { if (homePage === 2) elLaunch(); else if (homePage) homeToInf(); else screen = 'levels'; } // le mode de la page affichée
+    if (inBox(e, playBtn())) { if (homePage === 2) elPlay(); else if (homePage) homeToInf(); else screen = 'levels'; } // le mode de la page affichée
     else if (inBox(e, homeLayout().tuto)) openTutorial();
     else if (inBox(e, homeLayout().tutoInf)) infTutorial();
     else if (inBox(e, editorBtn())) openEditorLogin();
@@ -3706,6 +3706,31 @@ function bhSpeedCap(ids, V, dt) {
   for (const i of ids) { if (V[i] === undefined) continue; const o = bhNear(Bt, i); if (!o) continue; const st = D.st[i], S = o.S, x = Math.max(0, o.x - 1), vm = Math.max(12, Math.min(38, S.r * BH_V)) * (1 + 5 * x * x + 1.2 * x), vx = st.vx - S.vx, vy = st.vy - S.vy, v = hyp(vx, vy);
     const to = Math.max(vm, V[i] - Math.max(0, V[i] - vm) * Math.min(1, BH_BRK * dt)); if (v > to) { st.vx = S.vx + vx / v * to; st.vy = S.vy + vy / v * to; } }
 }
+function dynTurn(dt) { // les astres tournent sur eux-mêmes
+  const D = L._dyn;
+  L.planets.forEach((p0, i) => { const p = visP(i); // rotation dans le plan de l'écran : le profil (cratères, lave) tourne avec l'astre, secteur par secteur
+    const bt = D.bhTurn && D.bhTurn[i], tw = bt && wt - bt.t < 0.25 ? bt.v : 0; // (+ la lente rotation qui tourne sa pointe vers un trou noir)
+    const wi = (D.w && D.w[i]) || 0; // + la rotation donnée par les chocs (en roue)
+    if ((!p.spin && !tw && !wi) || D.gone[i]) return;
+    D.rot = D.rot || {}; D.rotN = D.rotN || {};
+    if (D.rot[i] === undefined) { D.rot[i] = (p.spin || 0) * wt; D.rotN[i] = Math.round(D.rot[i] / (2 * Math.PI / PROF_N)); } // reprend l'angle déjà parcouru
+    D.rot[i] += ((p.spin || 0) + wi + tw) * dt;
+    const hd = D.heat && D.heat[i]; if (hd) { // la lueur incandescente (point d'impact, face coupée) tourne avec l'astre
+      const da = ((p.spin || 0) + wi + tw) * dt, c0 = Math.cos(da), s0 = Math.sin(da), lx = hd.lx || 0, ly = hd.ly || 0;
+      hd.lx = lx * c0 - ly * s0; hd.ly = lx * s0 + ly * c0;
+      if (hd.cut) { const [cx, cy] = hd.cut; hd.cut = [cx * c0 - cy * s0, cx * s0 + cy * c0]; }
+    }
+    const n = Math.round(D.rot[i] / (2 * Math.PI / PROF_N)), h = D.h[i], hv = D.hv && D.hv[i];
+    let c = D.rotN[i] || 0;
+    const hn = D.hin && D.hin[i], hsc = D.scar && D.scar[i], hcs = D.cs && D.cs[i], hft = D.fillT && D.fillT[i]; // (noyau déformé et cratère à combler tournent aussi)
+    if (h) { while (c < n) { h.unshift(h.pop()); if (hv) hv.unshift(hv.pop()); if (hn) hn.unshift(hn.pop()); if (hsc) hsc.unshift(hsc.pop()); if (hcs) hcs.unshift(hcs.pop()); if (hft) hft.unshift(hft.pop()); c++; } while (c > n) { h.push(h.shift()); if (hv) hv.push(hv.shift()); if (hn) hn.push(hn.shift()); if (hcs) hcs.push(hcs.shift()); if (hft) hft.push(hft.shift()); if (hsc) hsc.push(hsc.shift()); c--; } }
+    D.rotN[i] = n;
+  });
+  L.planets.forEach((p, i) => { // surface déformée : la cicatrice brûlante y reste longtemps, même une fois refermée
+    const h = D.h[i]; if (!h || D.gone[i] || p.star || p.frag) return;
+    const sc = (D.scar = D.scar || {})[i] || (D.scar[i] = new Array(PROF_N).fill(-1e9)); for (let k = 0; k < PROF_N; k++) if (h[k] < p.r - 1) sc[k] = wt;
+  });
+}
 function stepDyn(dt) {
   const D = L._dyn; if (!D) return;
   // (plus de décrochage « par contagion » : un astre ne quitte son orbite que s'il est percuté, jamais parce que la gravité autour de lui a changé)
@@ -3739,28 +3764,7 @@ function stepDyn(dt) {
     if (D.drift) for (const i of ids) { const H = D.drift[i] !== undefined && !D.gone[D.drift[i]] ? snapshot(L, wt)[D.drift[i]] : null; if (!H || (D.bh && D.bh[i]) || (D.bin && (D.bin.a === i || D.bin.b === i)) || (D.merge && D.merge.s === i)) continue; // (en pleine danse avec une autre étoile : c'est la danse qui la mène) // étoile attirée, très très lentement, par une étoile alourdie
       const st = D.st[i], dx = H.x - st.x, dy = H.y - st.y, d = hyp(dx, dy) || 1; st.vx += dx / d * 0.25 * dt; st.vy += dy / d * 0.25 * dt; const v = hyp(st.vx, st.vy); if (v > 3) { st.vx *= 3 / v; st.vy *= 3 / v; } }
   }
-  L.planets.forEach((p0, i) => { const p = visP(i); // rotation dans le plan de l'écran : le profil (cratères, lave) tourne avec l'astre, secteur par secteur
-    const bt = D.bhTurn && D.bhTurn[i], tw = bt && wt - bt.t < 0.25 ? bt.v : 0; // (+ la lente rotation qui tourne sa pointe vers un trou noir)
-    const wi = (D.w && D.w[i]) || 0; // + la rotation donnée par les chocs (en roue)
-    if ((!p.spin && !tw && !wi) || D.gone[i]) return;
-    D.rot = D.rot || {}; D.rotN = D.rotN || {};
-    if (D.rot[i] === undefined) { D.rot[i] = (p.spin || 0) * wt; D.rotN[i] = Math.round(D.rot[i] / (2 * Math.PI / PROF_N)); } // reprend l'angle déjà parcouru
-    D.rot[i] += ((p.spin || 0) + wi + tw) * dt;
-    const hd = D.heat && D.heat[i]; if (hd) { // la lueur incandescente (point d'impact, face coupée) tourne avec l'astre
-      const da = ((p.spin || 0) + wi + tw) * dt, c0 = Math.cos(da), s0 = Math.sin(da), lx = hd.lx || 0, ly = hd.ly || 0;
-      hd.lx = lx * c0 - ly * s0; hd.ly = lx * s0 + ly * c0;
-      if (hd.cut) { const [cx, cy] = hd.cut; hd.cut = [cx * c0 - cy * s0, cx * s0 + cy * c0]; }
-    }
-    const n = Math.round(D.rot[i] / (2 * Math.PI / PROF_N)), h = D.h[i], hv = D.hv && D.hv[i];
-    let c = D.rotN[i] || 0;
-    const hn = D.hin && D.hin[i], hsc = D.scar && D.scar[i], hcs = D.cs && D.cs[i], hft = D.fillT && D.fillT[i]; // (noyau déformé et cratère à combler tournent aussi)
-    if (h) { while (c < n) { h.unshift(h.pop()); if (hv) hv.unshift(hv.pop()); if (hn) hn.unshift(hn.pop()); if (hsc) hsc.unshift(hsc.pop()); if (hcs) hcs.unshift(hcs.pop()); if (hft) hft.unshift(hft.pop()); c++; } while (c > n) { h.push(h.shift()); if (hv) hv.push(hv.shift()); if (hn) hn.push(hn.shift()); if (hcs) hcs.push(hcs.shift()); if (hft) hft.push(hft.shift()); if (hsc) hsc.push(hsc.shift()); c--; } }
-    D.rotN[i] = n;
-  });
-  L.planets.forEach((p, i) => { // surface déformée : la cicatrice brûlante y reste longtemps, même une fois refermée
-    const h = D.h[i]; if (!h || D.gone[i] || p.star || p.frag) return;
-    const sc = (D.scar = D.scar || {})[i] || (D.scar[i] = new Array(PROF_N).fill(-1e9)); for (let k = 0; k < PROF_N; k++) if (h[k] < p.r - 1) sc[k] = wt;
-  });
+  dynTurn(dt);
   collideBodies(wt + dt, dt); lavaFill(wt + dt, dt);
   { const Bt = snapshot(L, wt + dt); beltSweep(Bt); tidalStrip(dt, Bt);
     for (const o of Bt) if (!o.gone && !o.star && hasRings(visP(o.i)) && heatOf(o.i) > 0 && !(D.ringFree || {})[o.i]) { const hd = D.heat[o.i]; ringRelease(o.i, o.x + (hd.lx || 0), o.y + (hd.ly || 0), 35); }
@@ -6564,11 +6568,11 @@ function frame(now) {
   if (screen === 'home' && homeBg && homeTr) homeBgStep(fdt); else if (screen === 'home' && homeBg) homeBgStep(fdt);
   if (introPending && screen === 'game' && !homeBg && typeof openTutorial === 'function') { introPending = false; try { localStorage.setItem('orbite-tuto41', '1'); } catch (e) {} openTutorial(0, true); } // niveau 41 : les nouveautés
   if (infMode && infRewind) infRewindStep(fdtR); // (le temps remonte : le monde attend)
-  while (acc >= DT && n < 6) { if (inWorld() && !document.querySelector('.modal') && !(infMode && infRewind && infRewind.ph === 'back')) tick(); acc -= DT; n++; } // jeu en pause sous une fenêtre
+  while (acc >= DT && n < 6) { if (inWorld() && (!document.querySelector('.modal') || (eliteMode && netOn())) && !(infMode && infRewind && infRewind.ph === 'back')) tick(); acc -= DT; n++; } // jeu en pause sous une fenêtre
   if (n === 6) acc = 0;
   stateT += fdt;
   if ((screen === 'game') !== wakeWant) keepAwake(screen === 'game');
-  infRetex(); moveWrecks(fdt); moveBigBlobs(fdt); moveFlyRocks(fdt); moveSparks(fdt);
+  infRetex(); if (eliteMode && netGuest()) netMove(fdt); else { moveWrecks(fdt); moveBigBlobs(fdt); moveFlyRocks(fdt); } moveSparks(fdt);
   const starsHere = !!(B && B.some(b => b.star && !b.gone)); // une étoile : les débris qui l'approchent seront happés
   const live = B && infMode ? B.filter(b => !b.gone) : B, hitList = live && bigBlobs.length ? live.concat(bigBlobs) : live, capOf = new Map(); // obstacles des débris, et portée du canal de chaque étoile : une fois par image, pas par grain
   if (starsHere) for (const S of B) if (S.star && !S.gone) capOf.set(S, Math.max(S.r * 3, zoneOf(L, S.i, 'dz') * S.r));
@@ -6709,5 +6713,6 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 <script src="editeur.js"></script>
 <script src="infini.js"></script>
 <script src="elite.js"></script>
+<script src="enligne.js"></script>
 </body>
 </html>
