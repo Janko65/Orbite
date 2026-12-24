@@ -219,7 +219,7 @@ function elTick() {
   const live = A.ships.filter(s => !s.c.dead);
   if (wt >= A.go) { if (!A.sd && live.length === 2) { A.sd = true; A.sdT = wt; }
     for (const s of live) { if (!s.hu) elBrain(s, live); elSight(s, live); if (s.me) elPilot(s); else if (s.net) elPilot(s, netJets()); else { elBotGamma(s, live); elGamma(s); if (s.gmOn) { s.rv = 0; elFly(s, 0, 0, null); } else elFly(s, s.gz, s.br, s.ta, EL_BOTS[s.lv].turn); } } }
-  for (const s of live) elBounce(s);
+  for (const s of live) elBounce(s); elShips(live);
   infCruTick();
   for (const s of A.ships) if (s.c.dead && s.deadT === undefined) elDied(s);
   elGasTick(); for (const s of live) if (!s.c.dead) elGas(s);
@@ -384,6 +384,27 @@ function elSpark(s, x, y, nx, ny, n) { // le champ de force apparaît là où il
 }
 // un croiseur protégé ne s'écrase pas sur une planète ou une lune : son champ de force (la coque agrandie de EL_SHD) rebondit dessus, et le
 // croiseur est dévié selon l'endroit touché. La charge est dépensée ; elle tient le temps de s'écarter. Étoiles et trous noirs : toujours fatals
+// deux croiseurs au contact, l'un au moins protégé (jauge 4D pleine, ou champ encore actif après un rebond). Un seul bouclier : il détruit l'autre
+// croiseur et se vide. Un bouclier de chaque côté : ils rebondissent l'un sur l'autre et les deux se vident. Sans bouclier, rien ne change (infCruTick)
+const elGlow = s => s.bo !== undefined && wt - s.bo < 2, elSafe = s => s.g4 >= 1 || elGlow(s);
+function elAxis(c, x, y) { const h = Math.max(0, c.len - c.wd) / 2, ux = Math.cos(c.a), uy = Math.sin(c.a), t = Math.max(-h, Math.min(h, (x - c.x) * ux + (y - c.y) * uy)); return [c.x + ux * t, c.y + uy * t]; } // le point du grand axe le plus proche
+function elShips(live) {
+  const ok = s => !s.c.dead && s.c.in && !s.c.suck && !s.c.out;
+  for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) { const s = live[i], o = live[j]; if (!ok(s) || !ok(o) || !(elSafe(s) || elSafe(o))) continue;
+    const a = s.c, b = o.c, R = (a.len + b.len) * 0.6 + EL_SHD; if (Math.abs(a.x - b.x) > R || Math.abs(a.y - b.y) > R) continue;
+    let n = 0, x = 0, y = 0; for (const [p, q] of [[a, b], [b, a]]) for (const [lx, ly] of p.pts) { const [px, py] = cruWorld(p, lx, ly); if (cruInside(q, px, py, EL_SHD)) { n++; x += px; y += py; } } if (!n) continue; x /= n; y /= n; // (point de contact)
+    let [nx, ny] = elAxis(a, x, y); { const [bx, by] = elAxis(b, x, y); nx -= bx; ny -= by; } let l = hyp(nx, ny); if (l < 2) { nx = a.x - b.x; ny = a.y - b.y; l = hyp(nx, ny) || 1; } nx /= l; ny /= l; // (de b vers a)
+    const ma = cruMass(a), mb = cruMass(b), rax = x - a.x, ray = y - a.y, rbx = x - b.x, rby = y - b.y, vx = a.dvx - a.w * ray - b.dvx + b.w * rby, vy = a.dvy + a.w * rax - b.dvy - b.w * rbx, vn = vx * nx + vy * ny;
+    if (!elSafe(s) || !elSafe(o)) { const [w, z, sg] = elSafe(s) ? [s, o, 1] : [o, s, -1]; // w : protégé ; z : sans bouclier
+      if (w.g4 >= 1) { const c = z.c, k = c.cells.length, d = Math.max(0, -vn), lim = Math.max(6, hyp(a.dvx, a.dvy), hyp(b.dvx, b.dvy)), n0 = wrecks.length; w.g4 = 0; elSpark(w, x, y, -nx * sg, -ny * sg, 90);
+        const mw = cruMass(w.c), mz = cruMass(c), J = d * mw * mz / (mw + mz); w.c.dvx += nx * sg * J / mw * 0.5; w.c.dvy += ny * sg * J / mw * 0.5; // (l'élan passe en partie dans l'épave)
+        cruBreak(c, x, y, Math.max(90, hyp(vx, vy) + 40), -nx * sg, -ny * sg, null, false, [-nx * sg * J / mz, -ny * sg * J / mz]); elKill(w, c, k, ' au bouclier');
+        for (let q = n0; q < wrecks.length; q++) { const e = wrecks[q], v = hyp(e.vx, e.vy), m = Math.max(0.1, lim / e.rc); if (v > lim) { e.vx *= lim / v; e.vy *= lim / v; } e.w = Math.max(-m, Math.min(m, e.w)); } continue; // (aucun morceau ne part plus vite que le plus rapide des deux)
+      } }
+    a.x += nx * 1.5; a.y += ny * 1.5; b.x -= nx * 1.5; b.y -= ny * 1.5; if (vn < 0) { const Ia = ma * a.len * a.len / 12, Ib = mb * b.len * b.len / 12, ca = rax * ny - ray * nx, cb = rbx * ny - rby * nx, jj = Math.max(-1.75 * vn, 26 - vn) / (1 / ma + 1 / mb + ca * ca / Ia + cb * cb / Ib), lim = v => Math.max(-0.85, Math.min(0.85, v));
+      a.dvx += nx * jj / ma; a.dvy += ny * jj / ma; a.w = lim(a.w + ca * jj / Ia); b.dvx -= nx * jj / mb; b.dvy -= ny * jj / mb; b.w = lim(b.w - cb * jj / Ib); }
+    for (const [q, sg] of [[s, 1], [o, -1]]) { if (!elSafe(q)) continue; if (q.g4 >= 1) { q.g4 = 0; q.bo = wt; elSpark(q, x, y, -nx * sg, -ny * sg, 70); } else if (!q.sh || performance.now() - q.sh.t > 500) elSpark(q, x, y, -nx * sg, -ny * sg, 40); } }
+}
 function elBounce(s) {
   const c = s.c, on = s.bo !== undefined && wt - s.bo < 2; if (c.dead || !c.in || c.suck || c.out || !(on || s.g4 >= 1)) return;
   for (const b of B) { if (!b || b.gone || b.star || b.bh || hyp(b.x - c.x, b.y - c.y) > b.r + EL_SHD + c.len * 0.6) continue;
@@ -451,10 +472,11 @@ function elBrain(s, live) {
   // qui viser : le plus proche parmi ceux qu'il voit ; les meilleurs préfèrent celui qui est déjà presque dans l'axe, ou qui les vise
   let foe = null, bs = 1e9; for (const o of live) { if (o === s || o.c.dead || !o.c.in) continue; const d = hyp(o.c.x - c.x, o.c.y - c.y); if (!elView(c, o.c)) continue;
     let k = d; if (s.lv >= 2) k += Math.abs(elWrap(Math.atan2(o.c.y - c.y, o.c.x - c.x) - c.a)) * 260; if (s.lv === 3 && o.tgt === s) k -= 250; if (!elClear(c.x, c.y, o.c.x, o.c.y)) k += 500; if (o === s.tgt) k -= 150; if (k < bs) { bs = k; foe = o; } }
-  let vx = 0, vy = 0, av = 0, fd = 0;
+  let vx = 0, vy = 0, av = 0, fd = 0, ram = false;
   if (foe) { const q = foe.c, dx = q.x - c.x, dy = q.y - c.y, d = fd = hyp(dx, dy) || 1, ux = dx / d, uy = dy / d, ap = Math.max(-1, Math.min(1, (d - Q.R) / 220)), hid = !elClear(c.x, c.y, q.x, q.y);
     if (Math.random() < 0.05) s.side = -s.side; const sd = hid ? 1 : Q.side; vx = ux * ap - uy * s.side * sd; vy = uy * ap + ux * s.side * sd;
     let lead = 0; if (s.lv >= 2) lead = Math.atan2((q.dvy - c.dvy) * ux - (q.dvx - c.dvx) * uy, d) * 1.2; s.ta = Math.atan2(dy, dx) + lead + (s.err || 0); s.wp = null;
+    if (s.lv >= 2 && s.g4 >= 1 && !elSafe(foe) && d < 650 && !hid) { ram = true; vx = vy = 0; } // bouclier plein, tout près de quelqu'un qui n'en a pas : il lui fonce dessus
   } else { // personne en vue : il va vers un autre joueur (approximativement ; le plus simple erre)
     if (!s.wp || hyp(s.wp[0] - c.x, s.wp[1] - c.y) < 350 || wt > s.wp[2]) { const os = live.filter(o => o !== s && !o.c.dead); let o = os[elInt(os.length)]; if (s.lv >= 1) for (const q of os) if (hyp(q.c.x - c.x, q.c.y - c.y) < hyp(o.c.x - c.x, o.c.y - c.y)) o = q;
       const n = [0, 900, 600, 350][s.lv]; s.wp = o && s.lv ? [o.c.x + elRnd(-n, n), o.c.y + elRnd(-n, n), wt + 14] : [elRnd(500, EL_W - 500), elRnd(500, EL_W - 500), wt + 45]; }
@@ -471,12 +493,12 @@ function elBrain(s, live) {
   const sp = s.f / EL_VMAX, far = 520 + Math.abs(s.f) * 4, O = []; let nx = 0, ny = 0;
   for (const b of B) if (!b.gone && Math.abs(b.x - c.x) < far + 500 && Math.abs(b.y - c.y) < far + 500) O.push([b.x + (b.vx || 0) * 2, b.y + (b.vy || 0) * 2, (b.bh ? b.r * INF_LENS : b.star ? b.r * 1.2 : b.r) + 150]);
   for (const q of B.belts) { const b = B[q.p]; if (b && !b.gone && Math.abs(q.x - c.x) < far + 900 && Math.abs(q.y - c.y) < far + 900) O.push([q.x, q.y, q.r + q.w / 2 + 130]); }
-  for (const o of live) if (o !== s && !o.c.dead) O.push([o.c.x + o.c.dvx, o.c.y + o.c.dvy, 260]);
+  for (const o of live) if (o !== s && !o.c.dead && !(ram && o === foe)) O.push([o.c.x + o.c.dvx, o.c.y + o.c.dvy, 260]);
   for (const [x, y, R] of O) { const dx = c.x + c.dvx * 1.2 - x, dy = c.y + c.dvy * 1.2 - y, d = hyp(dx, dy) || 1, k = (R + 70 - d) / 70; if (k > 0) { av = Math.max(av, k); nx += dx / d * Math.min(2, k); ny += dy / d * Math.min(2, k); } } // trop près : il s'écarte
   const clr = a => { const hx = Math.cos(a), hy = Math.sin(a); let t = far; for (const [x, y, R] of O) { const dx = x - c.x, dy = y - c.y, al = dx * hx + dy * hy; if (al <= 0) continue; const o = Math.abs(dx * hy - dy * hx); if (o < R) t = Math.min(t, Math.max(0, al - Math.sqrt(R * R - o * o))); }
     const m = 230; if (hx > 0.01) t = Math.min(t, Math.max(0, (EL_W - m - c.x) / hx)); if (hx < -0.01) t = Math.min(t, Math.max(0, (m - c.x) / hx)); if (hy > 0.01) t = Math.min(t, Math.max(0, (EL_W - m - c.y) / hy)); if (hy < -0.01) t = Math.min(t, Math.max(0, (m - c.y) / hy)); return t; };
   const aim = foe && !(th && Q.evade < 9) && av < 0.9 && !(fd > Q.R * 1.4) && elClear(c.x, c.y, foe.c.x, foe.c.y); let go;
-  if (aim) go = fd > Q.R ? 0.6 : fd > Q.R * 0.6 ? 0.22 : -0.3; else { const goal = Math.atan2(vy, vx); let best = -1e9, cl = 0; for (let i = 0; i < 24; i++) { const a = goal + i * Math.PI / 12, t = clr(a), q = 1.7 * Math.min(1, t / 520) + Math.cos(a - goal) + 0.45 * Math.cos(a - c.a) + (s.rte !== undefined ? 0.35 * Math.cos(a - s.rte) : 0) - (t < 120 ? 1.5 : 0); if (q > best) { best = q; s.ta = a; cl = t; } }
+  if (aim) go = ram ? 1 : fd > Q.R ? 0.6 : fd > Q.R * 0.6 ? 0.22 : -0.3; else { const goal = Math.atan2(vy, vx); let best = -1e9, cl = 0; for (let i = 0; i < 24; i++) { const a = goal + i * Math.PI / 12, t = clr(a), q = 1.7 * Math.min(1, t / 520) + Math.cos(a - goal) + 0.45 * Math.cos(a - c.a) + (s.rte !== undefined ? 0.35 * Math.cos(a - s.rte) : 0) - (t < 120 ? 1.5 : 0); if (q > best) { best = q; s.ta = a; cl = t; } }
     s.rte = s.ta = elWrap(s.ta); const al = Math.cos(elWrap(s.ta - c.a)), ah = clr(c.a); go = Math.min(1, cl / 300) * (al > 0.8 ? 1 : al > 0.3 ? 0.45 : 0.1); if (ah < 60 + s.f * 1.6) go = Math.min(go, 0.1); if (cl < 520 || th || al < 0.95) av = Math.max(av, 0.01); }
   vx = nx + (aim || th ? vx : 0); vy = ny + (aim || th ? vy : 0); // ce qui reste pour les poussées de côté
   if (!aim && !foe && av === 0) go *= Q.go; // rien à craindre : il file

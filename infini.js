@@ -2079,7 +2079,7 @@ function infCruTick() {
     }
     if (c.dead) continue;
     // deux croiseurs ne se traversent pas : au contact (ou apparus l'un sur l'autre), tous deux se brisent
-    for (const o of infCru) { if (o === c || o.dead || !o.in || Math.abs(o.x - c.x) > (o.len + c.len) * 0.55 || Math.abs(o.y - c.y) > (o.len + c.len) * 0.55) continue;
+    for (const o of infCru) { if (o === c || o.dead || !o.in || Math.abs(o.x - c.x) > (o.len + c.len) * 0.55 || Math.abs(o.y - c.y) > (o.len + c.len) * 0.55 || (c.el && o.el && (elSafe(c.el) || elSafe(o.el)))) continue; // (« Élite » : contact avec un bouclier 4D, voir elShips)
       let px = 0, py = 0, hit = c.pts.some(([lx, ly]) => { [px, py] = cruWorld(c, lx, ly); return cruCellHit(o, px, py); }) || o.pts.some(([lx, ly]) => { [px, py] = cruWorld(o, lx, ly); return cruCellHit(c, px, py); });
       if (!hit) continue;
       if (cruPair(c, o, px, py)) break; // choc doux : comme contre un astre, les deux coques se fissurent peu à peu
