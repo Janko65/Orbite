@@ -1,4 +1,4 @@
-// ===== Mode « Élite » : une arène carrée, huit croiseurs, chacun pour soi =====
+// ===== Mode « Élite » : une arène carrée, 6 à 11 croiseurs, chacun pour soi =====
 // Accueil : troisième page (titre, carte, choix du croiseur, visites d'un croiseur en vitesse lumière), puis le départ (la fusée rejoint
 // le croiseur qui sort de derrière la planète). Arène : mêmes astres, même gravité et mêmes croiseurs que le reste du jeu (index.html,
 // infini.js) ; ici, les commandes, la visée, les tirs, les adversaires, le score et l'affichage.
@@ -12,7 +12,7 @@ const EL_VIR = 1.3;                                     // la course suit le nez
 const EL_CHARGE = 2;                                    // charge du tir, après l'appui (s)
 const EL_RELOAD = 10;                                   // après un tir : temps avant de pouvoir viser et tirer à nouveau (s), pour tous
 const EL_TEST = 1;                                      // test de visée : durée du pointillé, et temps pour tirer une fois quelque chose trouvé (s)
-const EL_N = 8;                                         // croiseurs dans l'arène, le joueur compris
+const EL_FOES = [5, 10];                                // nombre d'adversaires, tiré au hasard à chaque partie
 const EL_DBL = 2;                                       // joueur : temps pour le second appui, qui tire même si rien n'est en face (s)
 const EL_BH = 9;                                        // trou noir : portée de sa décomposition (en rayons)
 // ce qui distingue les niveaux : temps de réflexion et de réaction, précision, adresse, vitesse quand rien ne gêne (go), et l'usage de Gamma
@@ -190,15 +190,15 @@ function elTex(ms = 5) {
 const elClock = () => Date.now();
 function elStart() {
   homeBg = false; touches.clear(); keys.clear(); elV.clear(); cancelJobs();
-  const spots = []; for (let need = 2300; spots.length < EL_N; need *= 0.997) { const x = elRnd(500, EL_W - 500), y = elRnd(500, EL_W - 500); if (spots.every(q => hyp(q[0] - x, q[1] - y) > need)) spots.push([x, y]); } // places de départ : loin les unes des autres
+  const nb = EL_FOES[0] + elInt(EL_FOES[1] - EL_FOES[0] + 1), spots = []; for (let need = 2300; spots.length < nb + 1; need *= 0.997) { const x = elRnd(500, EL_W - 500), y = elRnd(500, EL_W - 500); if (spots.every(q => hyp(q[0] - x, q[1] - y) > need)) spots.push([x, y]); } // places de départ : loin les unes des autres
   const G = elGen(spots), Lx = { name: 'Élite', h: EL_W, w: EL_W, planets: G.planets, belts: G.belts, start: { p: 0, a: -Math.PI / 2 }, steps: [], fuel: 1, time: 1e6, sky: 'hasard' };
   elDpr(true); view.z = 1; scale = baseScale; loadLevel(lvl, Lx); setLastMode('elite');
   eliteMode = true; newSky(); launched = departed = true; ship.dead = true; nameT = -1e9; screen = 'game'; state = 'play';
   L._dyn = L._dyn || newDyn(); const D = L._dyn;
   L.planets.forEach((p, i) => { if (!p.trou) return; const m = bodyMass(p) * 2; (D.bh = D.bh || {})[i] = true; (D.sk = D.sk || {})[i] = 0.38; D.rmax[i] = p.r * 0.38; D.m[i] = m; (D.zk = D.zk || {})[i] = { az: 6.5, dz: EL_BH }; (D.bhg = D.bhg || {})[i] = { m0: m, t0: 0 }; }); // déjà formé, immobile : il ne défait que ce qui entre dans sa zone
   invalidate(L); B = snapshot(L, 0);
-  // l'intelligence des adversaires : autant de « simple » que de « complexe » (2 de chaque), les 3 autres entre les deux ; l'ordre est tiré au hasard
-  const lv = [0, 0, 1, 2, 1 + elInt(2), 3, 3]; for (let i = lv.length - 1; i > 0; i--) { const j = elInt(i + 1); [lv[i], lv[j]] = [lv[j], lv[i]]; }
+  // l'intelligence des adversaires : autant de « simple » que de « complexe » (1 à 3 de chaque selon le nombre), les autres entre les deux ; l'ordre est tiré au hasard
+  const ex = Math.round(nb * 2 / 7), m0 = elInt(2), lv = Array.from({ length: nb }, (_, i) => i < ex ? 0 : i < 2 * ex ? 3 : 1 + (i + m0) % 2); for (let i = lv.length - 1; i > 0; i--) { const j = elInt(i + 1); [lv[i], lv[j]] = [lv[j], lv[i]]; }
   elA = { go: 5.6, me: null, ships: [], score: 0, pops: [], fin: 0, end: null, sd: false, cam: null, t0: performance.now(), rec: false, dmg: 0, kills: 0, g4d: 0, gas: [], rings: [] };
   spots.forEach(([x, y], k) => { const c = cruNew(elDef(k ? elAny() : elPick, x, y, Math.random() * Math.PI * 2), k ? 1.2 + k * 0.32 : 0.7);
     cruNoG.add(c.id); c.lasT = c.tOut = Infinity; c.dvx = c.dvy = c.w = 0; elCoef(c); c.el = { c, me: !k, lv: k ? lv[k - 1] : -1, f: 0, gz: 0, br: 0, fk: 0, ta: c.a, pts: 0, g4: 0, gm: 1, gmOn: false, gmU: false, gv: null, gk: 0, go: 0, ga: 0, bk: false, rv: 0, gmT: elA.go, gmE: -9, sh: null, aim: false, aimT: 0, on: null, hit: null, ch: null, cd: 0, tgt: null, nt: 0, side: Math.random() < 0.5 ? -1 : 1, wp: null, sd: null };
