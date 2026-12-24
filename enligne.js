@@ -255,5 +255,7 @@ function netMove(fdt) { // épaves, boules de magma et cailloux : en ligne droit
   for (const w of wrecks) { w.x += w.vx * fdt; w.y += w.vy * fdt; w.ang += w.w * fdt; if (w.ex || w.ey) { const k = Math.min(1, fdt * 8); w.x += w.ex * k; w.y += w.ey * k; w.ex *= 1 - k; w.ey *= 1 - k; } }
   for (const q of bigBlobs) { q.x += q.vx * fdt; q.y += q.vy * fdt; q.ph += fdt; q.heat = Math.max(0, q.heat - fdt / 25); }
   for (const q of flyRocks) { fall(q, ...gravity(B, q.x, q.y), fdt); q.x += q.vx * fdt; q.y += q.vy * fdt; q.a += q.w * fdt; q.hot = 0; if (B.some(b => !b.gone && hyp(b.x - q.x, b.y - q.y) < (b.h ? surfR(b, q.x - b.x, q.y - b.y) : b.r))) q.dead = true; }
+  for (const s of elA.ships) if (!s.c.dead && s.c.in) elRocks(s.c);
+  for (const l of infLasers) if (l.P) for (const q of flyRocks) if (lasPt(l, q.x, q.y) < q.r + 2) q.dead = true; // (pulvérisés ; l'éclat vient de l'hôte)
   if (flyRocks.some(q => q.dead)) flyRocks = flyRocks.filter(q => !q.dead);
 }

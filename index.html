@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 557; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 558; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -4350,7 +4350,8 @@ function beltReleaseStep() {
     const h = Bt[b.p], rocks = beltRocks(b), gone = beltGone[bi] || new Set(), rot = beltClk * 0.02;
     const R = (wt - e.t0) * (b.r + b.w) * 0.6 + 5, fx = h.x + e.fx, fy = h.y + e.fy, m = h.m;
     let left = 0;
-    rocks.forEach((r, ri) => { if (gone.has(ri)) return; const [cx, cy] = beltPt(b, r.a + rot, b.r + r.dr); if (hyp(cx - fx, cy - fy) < R) releaseRock(b, bi, ri, r, h, m); else left++; });
+    rocks.forEach((r, ri) => { if (gone.has(ri)) return; const [cx, cy] = beltPt(b, r.a + rot, b.r + r.dr); const d = hyp(cx - fx, cy - fy); if (d >= R) { left++; return; } releaseRock(b, bi, ri, r, h, m);
+      if (e.kick) { const q = flyRocks[flyRocks.length - 1], v = e.kick * (0.35 + Math.random() * 0.65) / (1 + d / (b.r + b.w)), a = Math.atan2(cy - fy, cx - fx) + (Math.random() - 0.5) * 1.6; q.vx += Math.cos(a) * v; q.vy += Math.sin(a) * v; q.w *= 3; } }); // (« Élite », coup de laser : les rochers s'éparpillent)
     if (!left) delete D.beltRel[k];
   }
 }

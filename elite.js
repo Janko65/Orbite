@@ -234,7 +234,7 @@ function elTick() {
 function elCull() {
   if (Math.round(wt / DT) % 8 === 0) { const m = 500, x0 = -ox / scale - m, x1 = (W - ox) / scale + m, y0 = -oy / scale - m, y1 = (H - oy) / scale + m; // la matière partie loin de la vue : effacée
     for (const q of particles) if (q.x < x0 || q.x > x1 || q.y < y0 || q.y > y1) { q.life = 0; q.dead = true; }
-    flyRocks = flyRocks.filter(q => q.x > x0 - 600 && q.x < x1 + 600 && q.y > y0 - 600 && q.y < y1 + 600); { let n = particles.length - 12000; if (n > 0) for (const q of particles) { if (n-- <= 0) break; if (q.life > 1) { q.life = 0.4 + Math.random() * 0.6; q.max = 1; } } } } // (trop de matière : la plus ancienne s'efface en douceur, jamais d'un coup)
+    const o = netHost() ? elA.ships[1].c : null; flyRocks = flyRocks.filter(q => (q.x > x0 - 600 && q.x < x1 + 600 && q.y > y0 - 600 && q.y < y1 + 600) || (o && Math.abs(q.x - o.x) < 900 && Math.abs(q.y - o.y) < 1300)); { let n = particles.length - 12000; if (n > 0) for (const q of particles) { if (n-- <= 0) break; if (q.life > 1) { q.life = 0.4 + Math.random() * 0.6; q.max = 1; } } } } // (trop de matière : la plus ancienne s'efface en douceur, jamais d'un coup)
 }
 // vol : aucun effet de la gravité. Les réacteurs (à l'arrière) font avancer, le nez se tourne d'autant plus vite qu'on avance, et la course suit le nez
 function elFly(s, gas, brake, ta, turn = 1) { // gas, brake : 0 → 1 ; ta : cap voulu (null : tout droit)
@@ -405,6 +405,24 @@ function elShips(live) {
       a.dvx += nx * jj / ma; a.dvy += ny * jj / ma; a.w = lim(a.w + ca * jj / Ia); b.dvx -= nx * jj / mb; b.dvy -= ny * jj / mb; b.w = lim(b.w - cb * jj / Ib); }
     for (const [q, sg] of [[s, 1], [o, -1]]) { if (!elSafe(q)) continue; if (q.g4 >= 1) { q.g4 = 0; q.bo = wt; elSpark(q, x, y, -nx * sg, -ny * sg, 70); } else if (!q.sh || performance.now() - q.sh.t > 500) elSpark(q, x, y, -nx * sg, -ny * sg, 40); } }
 }
+// un rocher de ceinture contre un croiseur : dévié, il repart sur le côté ; la coque n'a rien
+function elRocks(c) {
+  for (const q of flyRocks) { if (q.dead || Math.abs(q.x - c.x) > c.len * 0.6 || Math.abs(q.y - c.y) > c.len * 0.6 || !cruInside(c, q.x, q.y, q.r)) continue;
+    let [ax, ay] = elAxis(c, q.x, q.y), nx = q.x - ax, ny = q.y - ay, l = hyp(nx, ny); if (l < 0.5) { nx = -Math.sin(c.a); ny = Math.cos(c.a); l = 1; } nx /= l; ny /= l; // (du grand axe vers le rocher)
+    const cx = c.dvx - c.w * (q.y - c.y), cy = c.dvy + c.w * (q.x - c.x), vn = (q.vx - cx) * nx + (q.vy - cy) * ny; q.x += nx * 1.5; q.y += ny * 1.5; if (vn >= 12) continue;
+    const k = Math.max(12, -0.7 * vn) - vn; q.vx += nx * k; q.vy += ny * k; q.w = elRnd(-4, 4);
+    if (vn < -12 && elOn(q.x, q.y, 20)) for (let n = 0; n < 3; n++) { const a = Math.atan2(ny, nx) + elRnd(-1.2, 1.2), v = elRnd(8, 30); particles.push({ x: q.x - nx * q.r, y: q.y - ny * q.r, vx: cx + Math.cos(a) * v, vy: cy + Math.sin(a) * v, life: elRnd(0.3, 0.8), max: 0.8, rgb: rockRGB(q.c), sz: elRnd(0.4, 0.8), loc: 1 }); } }
+}
+// un laser dans une ceinture d'astéroïdes : les rochers sur le rayon sont pulvérisés, et toute la ceinture se disloque à partir de là
+function elBeltCut(l) {
+  const P = l.P, D = L._dyn; if (!P || !D) return;
+  const boom = (x, y, r, c, vx, vy) => { flashes.push({ x, y, r: 8 + r * 3, t0: performance.now(), rgb: l.rgb, dur: 260 }); for (let n = 6 + Math.round(r * 2); n > 0; n--) { const a = Math.random() * Math.PI * 2, v = elRnd(8, 60), f = elRnd(0.6, 1.8); particles.push({ x, y, vx: vx + Math.cos(a) * v, vy: vy + Math.sin(a) * v, life: f, max: f, rgb: Math.random() < 0.4 ? MOLT[elInt(4)] : rockRGB(c), sz: elRnd(0.5, 1.2) }); } };
+  for (const [bi, b] of (B.belts || []).entries()) { const h = B[b.p]; if (!h || h.gone) continue; const rocks = beltRocks(b), gone = beltGone[bi] || (beltGone[bi] = new Set()); if (gone.size >= rocks.length) continue;
+    let near = false; for (let k = 1; k < P.length && !near; k++) { const [ax, ay] = P[k - 1], sx = P[k][0] - ax, sy = P[k][1] - ay, t = Math.max(0, Math.min(1, ((b.x - ax) * sx + (b.y - ay) * sy) / (sx * sx + sy * sy || 1))); near = hyp(b.x - ax - sx * t, b.y - ay - sy * t) < b.r * (1 + (b.e || 0)) + b.w + 20; } if (!near) continue;
+    let hit = null, hd = 1e9; const rot = beltClk * 0.02; rocks.forEach((r, ri) => { if (gone.has(ri)) return; const [x, y] = beltPt(b, r.a + rot, b.r + r.dr); if (lasPt(l, x, y) > r.s + 3) return; gone.add(ri); boom(x, y, r.s, r.c, h.vx || 0, h.vy || 0); const d = hyp(x - l.x0, y - l.y0); if (d < hd) { hd = d; hit = [x, y]; } });
+    if (hit) { D.beltRel = D.beltRel || {}; if (!D.beltRel[bi]) D.beltRel[bi] = { fx: hit[0] - h.x, fy: hit[1] - h.y, t0: wt, kick: 45 }; } }
+  for (const q of flyRocks) if (!q.dead && lasPt(l, q.x, q.y) < q.r + 2) { q.dead = true; boom(q.x, q.y, q.s, q.c, q.vx, q.vy); }
+}
 function elBounce(s) {
   const c = s.c, on = s.bo !== undefined && wt - s.bo < 2; if (c.dead || !c.in || c.suck || c.out || !(on || s.g4 >= 1)) return;
   for (const b of B) { if (!b || b.gone || b.star || b.bh || hyp(b.x - c.x, b.y - c.y) > b.r + EL_SHD + c.len * 0.6) continue;
@@ -489,10 +507,9 @@ function elBrain(s, live) {
   if (th && Q.evade < 9) { const dx = c.x - th.c.x, dy = c.y - th.c.y, d = hyp(dx, dy) || 1, ux = dx / d, uy = dy / d; let hx = -uy * s.side, hy = ux * s.side;
     if (s.lv >= 2) { let bd = 800; for (const b of B) { if (b.gone || b.star || b.r < 45) continue; const tx = b.x - th.c.x, ty = b.y - th.c.y, td = hyp(tx, ty) || 1, px = b.x + tx / td * (b.r + 270), py = b.y + ty / td * (b.r + 270), e = hyp(px - c.x, py - c.y); if (e < bd) { bd = e; hx = (px - c.x) / (e || 1); hy = (py - c.y) / (e || 1); } } }
     vx = hx * 1.5 + vx * 0.2; vy = hy * 1.5 + vy * 0.2; }
-  // la route : parmi 24 directions, la plus dégagée qui va à peu près où il veut (obstacles : astres, trous noirs, ceintures, autres coques, bord)
+  // la route : parmi 24 directions, la plus dégagée qui va à peu près où il veut (obstacles : astres, trous noirs, autres coques, bord ; les ceintures sont sans danger)
   const sp = s.f / EL_VMAX, far = 520 + Math.abs(s.f) * 4, O = []; let nx = 0, ny = 0;
   for (const b of B) if (!b.gone && Math.abs(b.x - c.x) < far + 500 && Math.abs(b.y - c.y) < far + 500) O.push([b.x + (b.vx || 0) * 2, b.y + (b.vy || 0) * 2, (b.bh ? b.r * INF_LENS : b.star ? b.r * 1.2 : b.r) + 150]);
-  for (const q of B.belts) { const b = B[q.p]; if (b && !b.gone && Math.abs(q.x - c.x) < far + 900 && Math.abs(q.y - c.y) < far + 900) O.push([q.x, q.y, q.r + q.w / 2 + 130]); }
   for (const o of live) if (o !== s && !o.c.dead && !(ram && o === foe)) O.push([o.c.x + o.c.dvx, o.c.y + o.c.dvy, 260]);
   for (const [x, y, R] of O) { const dx = c.x + c.dvx * 1.2 - x, dy = c.y + c.dvy * 1.2 - y, d = hyp(dx, dy) || 1, k = (R + 70 - d) / 70; if (k > 0) { av = Math.max(av, k); nx += dx / d * Math.min(2, k); ny += dy / d * Math.min(2, k); } } // trop près : il s'écarte
   const clr = a => { const hx = Math.cos(a), hy = Math.sin(a); let t = far; for (const [x, y, R] of O) { const dx = x - c.x, dy = y - c.y, al = dx * hx + dy * hy; if (al <= 0) continue; const o = Math.abs(dx * hy - dy * hx); if (o < R) t = Math.min(t, Math.max(0, al - Math.sqrt(R * R - o * o))); }

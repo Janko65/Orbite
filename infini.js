@@ -2057,10 +2057,11 @@ function infCruTick() {
         cruBreak(c, b.x + nx * b.r, b.y + ny * b.r, hyp(cruV(c)[0] - (b.vx || 0), cruV(c)[1] - (b.vy || 0)) + CRU_HIT, nx, ny, b); if (c.el) elRock(c, b, nc); break; }
     }
     if (c.dead) continue;
-    if ((c.id + Math.round(wt / DT)) % 6 === 0 && L.belts && L.belts.length) for (let k = 0; k < c.pts.length; k += 3) { const [x, y] = cruWorld(c, c.pts[k][0], c.pts[k][1]); if (inBelt(B, x, y)) { knockBelt(x, y, cruV(c)[0], cruV(c)[1]); c.belt = true; cruBreak(c, x, y, 70, 0, 0, null); break; } }
+    if (c.el) elRocks(c); // « Élite » : les rochers d'une ceinture ricochent sur la coque, sans l'abîmer (ceux encore en place sont arrachés, voir cruBeltTick)
+    else if ((c.id + Math.round(wt / DT)) % 6 === 0 && L.belts && L.belts.length) for (let k = 0; k < c.pts.length; k += 3) { const [x, y] = cruWorld(c, c.pts[k][0], c.pts[k][1]); if (inBelt(B, x, y)) { knockBelt(x, y, cruV(c)[0], cruV(c)[1]); c.belt = true; cruBreak(c, x, y, 70, 0, 0, null); break; } }
     if (c.dead) continue;
     if ((c.id + Math.round(wt / DT)) % 3 === 0) cruRings(c.pts, c.x, c.y, c.len, cruV(c)[0], cruV(c)[1], c.len / c.gw, (lx, ly) => cruWorld(c, lx, ly));
-    for (const r of flyRocks) { // un caillou projeté (ceinture percutée) qui frappe la coque
+    if (!c.el) for (const r of flyRocks) { // un caillou projeté (ceinture percutée) qui frappe la coque
       if (r.dead || Math.abs(r.x - c.x) > c.len * 0.6 || Math.abs(r.y - c.y) > c.len * 0.6 || !cruInside(c, r.x, r.y, r.r)) continue;
       r.dead = true; c.belt = true; cruBreak(c, r.x, r.y, hyp(r.vx - cruV(c)[0], r.vy - cruV(c)[1]) + 30, 0, 0, null); break; }
     if (c.dead) continue;
@@ -2845,6 +2846,7 @@ function lasRay(l) {
   if (l.el) { for (const q of cutC) elHit(l, q[0]); for (const q of cutP) elCut(l, q[0]); }
   for (const [o, x, y, hx, hy] of cutC) { const n0 = wrecks.length; cruSlice(o, x, y, hx, hy, true); for (let k = n0; k < wrecks.length; k++) wrecks[k].lasK = l.key; }
   for (const [i, x, y, hx, hy] of cutP) { l.cutB.push(i); if (l.el) { const D = dynBody(i); (D.own = D.own || {})[i] = l.el; } /* « Élite » : les morceaux sont à celui qui a tiré */ cruLaserCut(i, x, y, hx, hy); }
+  if (l.el) elBeltCut(l);
 }
 function wreckSlice(w, px, py, ux, uy, key) { // une épave de croiseur coupée net par un laser, le long du rayon
   w.dead = true;
