@@ -49,14 +49,15 @@ function netGot(m) {
   if (m.t === 'bye') { netLost(); return; }
   if (m.t === 'hi') { if (N.hi) N.hi(m); return; }
   if (m.t === 'go') { if (N.go) N.go(); return; }
-  if (m.t === 're') { N.oRdy = true; netTry(); return; }
+  if (m.t === 're') { if (m.pick) N.pick = netPick(m.pick); /* (mode aléatoire : il a changé de croiseur) */ N.oRdy = true; netTry(); return; }
   if (N.host) { if (m.t === 'i') { N.j = m.j; N.jT = performance.now(); if (m.v) N.v = m.v; } else if (elA && N.h && wt >= elA.go) { const s = elA.ships[1]; if (m.t === 'f') elPress(s); else if (m.t === 'g') elGammaPress(s); } return; }
   if (m.t === 'start') { N.start = m; N.rdy = N.oRdy = false; if (elA && eliteMode && screen === 'game') elStart(m); return; }
   if (m.t === 's' && N.g && elA) netApply(m);
 }
 const netHold = () => !!net && !net.host && !net.start; // l'invité attend l'arène de l'hôte, dans le noir
 const netReplayTxt = () => net && net.rdy ? 'En attente…' : '';
-function netReady() { if (!net || net.rdy) return; net.rdy = true; netPut({ t: 're' }); netTry(); }
+function netPick(o) { const q = o || {}, n = (v, l) => Number.isInteger(v) && v >= 0 && v < l.length ? v : 0; return { m: n(q.m, CRU_MODELS), pal: n(q.pal, EL_PAL), sk: n(q.sk, EL_SKIN), las: n(q.las, EL_LASER) }; }
+function netReady() { if (!net || net.rdy) return; net.rdy = true; netPut({ t: 're', pick: elMine() }); netTry(); }
 function netTry() { if (net && net.host && net.rdy && net.oRdy && elA) { net.rdy = net.oRdy = false; elStart(); } }
 function netPress(k) { if (netGuest()) netPut({ t: k }); else if (k === 'f') elPress(elA.me); else elGammaPress(elA.me); }
 const netJets = () => net && net.j && performance.now() - net.jT < 1500 ? net.j.map(([x, y, p]) => ({ x, y, p })) : [];
@@ -88,9 +89,9 @@ function elPlay() {
       show(head('En ligne'), note('La difficulté et le nombre de joueurs sont ceux de la personne qui crée la partie.'), el('button', { style: pri, onclick: create }, 'Créer une partie'), note('Ou entre le code de ton ami :'), code, el('button', { style: sec, onclick: ok }, 'Rejoindre'), back(home)); };
     const wait = t => show(head('En ligne'), note(t), back(line));
     const mk = host => { const N = net = { host, conn: null, peer: null, nom: '', pick: null, last: performance.now(), lastS: 0, j: null, jT: 0, v: null, h: null, g: null, start: null, rdy: false, oRdy: false, ok: false, ui: bad, iv: setInterval(netBeat, 1000) }; return N; };
-    const meet = (N, m) => { if (m.v !== APP_VERSION) { bad(`Vos deux jeux n’ont pas la même version (${APP_VERSION} et ${m.v}). Fermez puis rouvrez le jeu pour le mettre à jour.`); return false; } N.nom = String(m.nom || 'Joueur').slice(0, 12); const q = m.pick || {}, n = (v, l) => Number.isInteger(v) && v >= 0 && v < l.length ? v : 0; N.pick = { m: n(q.m, CRU_MODELS), pal: n(q.pal, EL_PAL), sk: n(q.sk, EL_SKIN), las: n(q.las, EL_LASER) }; N.ok = true;
+    const meet = (N, m) => { if (m.v !== APP_VERSION) { bad(`Vos deux jeux n’ont pas la même version (${APP_VERSION} et ${m.v}). Fermez puis rouvrez le jeu pour le mettre à jour.`); return false; } N.nom = String(m.nom || 'Joueur').slice(0, 12); N.pick = netPick(m.pick); N.ok = true;
       show(head('En ligne'), el('div', { style: 'font-size:22px;font-weight:800;text-align:center;padding:14px 0' }, `${elNom}  ⚔  ${N.nom}`), note('La partie va commencer…')); return true; };
-    const hello = () => netPut({ t: 'hi', v: APP_VERSION, nom: elNom, pick: elPick }), fail = 'Connexion impossible. Vérifie que tu as internet, puis réessaie.';
+    const hello = () => netPut({ t: 'hi', v: APP_VERSION, nom: elNom, pick: elMine() }), fail = 'Connexion impossible. Vérifie que tu as internet, puis réessaie.';
     const create = async () => { const N = mk(true); wait('Connexion…'); try { await netLib(); } catch (e) { if (net === N) bad(fail); return; } if (net !== N) return;
       const open = n => { const code = Array.from({ length: 4 }, () => NET_ABC[elInt(NET_ABC.length)]).join(''), P = N.peer = new Peer(NET_ID + code);
         P.on('open', () => { if (net !== N) return; show(head('En ligne'), note('Donne ce code à ton ami :'), el('div', { style: 'font-size:44px;font-weight:800;letter-spacing:10px;text-align:center;padding:6px 0 6px 10px;user-select:text;-webkit-user-select:text' }, code), note('La partie commence dès qu’il l’a entré. Garde cet écran ouvert.'), back(line)); });

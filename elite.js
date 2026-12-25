@@ -146,7 +146,8 @@ const EL_LASER_LABEL = ['Rouge', 'Vert', 'Orange', 'Azur', 'Violet', 'Rose', 'Or
 // ----- Mémoire : le croiseur choisi, le score max -----
 let elPick = { m: 1, pal: 0, sk: 0, las: 3 }, elBest = 0;
 try { const o = JSON.parse(localStorage.getItem('orbite-elite-croiseur') || '{}'), n = (v, a, d) => Number.isInteger(v) && v >= 0 && v < a.length ? v : d;
-  elPick = { m: n(o.m, CRU_MODELS, 1), pal: n(o.pal, EL_PAL, 0), sk: n(o.sk, EL_SKIN, 0), las: n(o.las, EL_LASER, 3) }; } catch (e) {}
+  elPick = { m: n(o.m, CRU_MODELS, 1), pal: n(o.pal, EL_PAL, 0), sk: n(o.sk, EL_SKIN, 0), las: n(o.las, EL_LASER, 3) }; if (o.al === true) { const r = o.r || {}; elPick.al = true; elPick.r = { m: n(r.m, CRU_MODELS, 1), pal: n(r.pal, EL_PAL, 0), sk: n(r.sk, EL_SKIN, 0), las: n(r.las, EL_LASER, 3) }; } } catch (e) {} // al : mode aléatoire ; r : le croiseur tiré au sort en ce moment
+const elMine = () => elPick.al ? elPick.r : elPick; // le croiseur du joueur : choisi, ou tiré au sort
 try { elBest = Math.max(0, +localStorage.getItem('orbite-elite-score') || 0); } catch (e) {}
 // les cinq dernières batailles et la meilleure : rang, score, croiseur
 let elLast = [], elTop = null; const elJ = (k, v) => { try { if (v === undefined) return JSON.parse(localStorage.getItem(k) || 'null'); localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} return null; };
@@ -227,7 +228,7 @@ function elVisit() {
 
 // ----- choisir son croiseur : modèle, couleur, motifs, laser (gardés en mémoire) -----
 function elPicker() {
-  const P = { ...elPick }, S = 'border-radius:12px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;';
+  const P = { ...elPick }; delete P.al; delete P.r; const S = 'border-radius:12px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;';
   const seen = new Map(); // vignettes déjà faites
   let todo = []; const work = () => { const t = performance.now(); while (todo.length && performance.now() - t < 10) todo.shift()(); if (todo.length) requestAnimationFrame(work); }, later = f => { if (!todo.length) requestAnimationFrame(work); todo.push(f); }; // (dessinées peu à peu : la fenêtre s'ouvre tout de suite)
   const thumb = (o, w, h, g0 = 'm') => { const key = [g0, o.m, o.pal, o.sk].join(), old = seen.get(key); if (old) return old; const cvT = el('canvas', { width: w * dpr, height: h * dpr, style: `position:static;display:block;width:${w}px;height:${h}px` }); seen.set(key, cvT);
@@ -236,7 +237,7 @@ function elPicker() {
   modal((box, close) => {
     box.style.gap = '14px';
     const pw = 300, ph = 150, pv = el('canvas', { width: pw * dpr, height: ph * dpr, style: 'position:static;display:block;width:100%;border-radius:14px;background:#05070d' }), stars = Array.from({ length: 60 }, () => [Math.random() * pw, Math.random() * ph, 0.2 + Math.random() * 0.6]);
-    let big = null; const build = () => { big = cruNew(elDef(P), 0); }; build();
+    let big = null; const build = () => { big = cruNew(elDef(elPick.al ? elPick.r : P), 0); }; build();
     let shown = false; const t0 = performance.now(), draw = () => { if (pv.isConnected) shown = true; else if (shown) return; const g = pv.getContext('2d'), k = Math.min(200 / big.len, 128 / big.wd), t = (performance.now() - t0) / 1000 % 3.2, keep = ctx;
       g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, pw, ph); for (const [x, y, a] of stars) { g.fillStyle = `rgba(255,255,255,${a})`; g.fillRect(x, y, 1, 1); }
       const nx = 118 + big.len * k / 2; if (t < 0.8) { const al = Math.sin(Math.PI * t / 0.8); g.save(); g.globalCompositeOperation = 'lighter'; g.lineCap = 'round'; for (const [c, a, w] of [[big.las, 0.35, 11], [big.las, 0.6, 5], ['255,255,255', 0.9, 2]]) { g.strokeStyle = `rgba(${c},${a * al})`; g.lineWidth = w; g.beginPath(); g.moveTo(nx, ph / 2); g.lineTo(pw + 20, ph / 2); g.stroke(); } g.restore(); }
@@ -245,20 +246,22 @@ function elPicker() {
     const gM = el('div', { style: 'display:grid;grid-template-columns:repeat(3,1fr);gap:8px' }), gS = el('div', { style: 'display:grid;grid-template-columns:repeat(3,1fr);gap:8px' }), gP = el('div', { style: 'display:grid;grid-template-columns:repeat(5,1fr);gap:8px' }), gL = el('div', { style: 'display:grid;grid-template-columns:repeat(8,1fr);gap:6px' });
     const cell = (on, kids, f, st = '') => el('div', { role: 'button', style: `${S}padding:8px 4px;min-height:44px;box-sizing:border-box;font-size:11px;text-align:center;background:${on ? 'rgba(255,255,255,.14)' : '#1c1c20'};border:${on ? '2px solid #fff' : '1px solid rgba(255,255,255,.15)'};${st}`, onclick: f }, ...kids);
     const set = (k, v) => { P[k] = v; elPick = { ...P }; elSavePick(); build(); fill(); };
-    const fill = () => { for (const g of [gM, gS, gP, gL]) g.innerHTML = '';
-      CRU_MODELS.forEach((_, m) => gM.append(cell(P.m === m, [thumb({ ...P, m }, 78, 36), el('div', {}, CRU_LABEL[m]), el('div', { style: 'font-size:11.5px;font-weight:800;color:#ffd60a' }, `×${String(elCoefM(m)).replace('.', ',')}`)], () => set('m', m))));
-      EL_PAL.forEach((c, k) => gP.append(cell(P.pal === k, [el('div', { style: `width:34px;height:18px;border-radius:5px;background:linear-gradient(90deg,rgb(${c[0]}) 0 40%,rgb(${c[1]}) 40% 66%,rgb(${c[2]}) 66% 84%,rgb(${CRU_ACC[k] || c[4]}) 84%)` }), el('div', { style: 'font-size:10px' }, EL_PAL_LABEL[k])], () => set('pal', k), 'padding:7px 1px;')));
-      EL_SKIN.forEach((n, k) => gS.append(cell(P.sk === k, [thumb({ ...P, sk: k }, 78, 36, 's'), el('div', {}, n)], () => set('sk', k))));
-      EL_LASER.forEach((c, k) => gL.append(cell(P.las === k, [el('div', { style: `width:16px;height:16px;border-radius:8px;background:rgb(${c});box-shadow:0 0 10px rgb(${c})` })], () => set('las', k), 'padding:0;'))); };
+    const rnd = el('div'), roll = () => { elPick = elPick.al ? { ...P } : { ...P, al: true, r: elAny() }; elSavePick(); build(); fill(); };
+    const fill = () => { for (const g of [gM, gS, gP, gL]) { g.innerHTML = ''; g.style.opacity = elPick.al ? 0.4 : 1; }
+      rnd.replaceChildren(cell(elPick.al, [el('div', { style: 'font-size:14px;font-weight:800' }, 'Aléatoire'), el('div', { style: 'font-size:11.5px;color:rgba(255,255,255,.6)' }, 'Un nouveau croiseur à chaque mort')], roll));
+      CRU_MODELS.forEach((_, m) => gM.append(cell(!elPick.al && P.m === m, [thumb({ ...P, m }, 78, 36), el('div', {}, CRU_LABEL[m]), el('div', { style: 'font-size:11.5px;font-weight:800;color:#ffd60a' }, `×${String(elCoefM(m)).replace('.', ',')}`)], () => set('m', m))));
+      EL_PAL.forEach((c, k) => gP.append(cell(!elPick.al && P.pal === k, [el('div', { style: `width:34px;height:18px;border-radius:5px;background:linear-gradient(90deg,rgb(${c[0]}) 0 40%,rgb(${c[1]}) 40% 66%,rgb(${c[2]}) 66% 84%,rgb(${CRU_ACC[k] || c[4]}) 84%)` }), el('div', { style: 'font-size:10px' }, EL_PAL_LABEL[k])], () => set('pal', k), 'padding:7px 1px;')));
+      EL_SKIN.forEach((n, k) => gS.append(cell(!elPick.al && P.sk === k, [thumb({ ...P, sk: k }, 78, 36, 's'), el('div', {}, n)], () => set('sk', k))));
+      EL_LASER.forEach((c, k) => gL.append(cell(!elPick.al && P.las === k, [el('div', { style: `width:16px;height:16px;border-radius:8px;background:rgb(${c});box-shadow:0 0 10px rgb(${c})` })], () => set('las', k), 'padding:0;'))); };
     fill(); draw();
-    box.append(el('h3', {}, 'Choisir son croiseur'), el('div', { style: 'position:sticky;top:-18px;z-index:2;margin:-8px -18px;padding:8px 18px;background:#141417' }, pv) /* le croiseur reste visible quand on fait défiler */, sec('Vaisseau'), el('div', { style: 'font-size:11.5px;color:rgba(255,255,255,.6);margin-bottom:-4px' }, '× : points gagnés par celui qui le touche'), gM, sec('Couleur'), gP, sec('Motifs'), gS, sec('Laser'), gL, el('button', { class: 'pri', onclick: close }, 'OK'));
+    box.append(el('h3', {}, 'Choisir son croiseur'), el('div', { style: 'position:sticky;top:-18px;z-index:2;margin:-8px -18px;padding:8px 18px;background:#141417' }, pv) /* le croiseur reste visible quand on fait défiler */, rnd, sec('Vaisseau'), el('div', { style: 'font-size:11.5px;color:rgba(255,255,255,.6);margin-bottom:-4px' }, '× : points gagnés par celui qui le touche'), gM, sec('Couleur'), gP, sec('Motifs'), gS, sec('Laser'), gL, el('button', { class: 'pri', onclick: close }, 'OK'));
   });
 }
 
 // ----- départ : le croiseur sort de derrière la planète, la fusée décolle et y entre, il part en vitesse lumière -----
 const EL_L = { ui: 0.5, r0: 0.4, r1: 3, s0: 1.9, s1: 3.9, j0: 4.3, j1: 4.3 + CRU_JUMP * 0.45 /* aussi vif qu'une arrivée */, f0: 4.6, end: 5.3 }; // boutons effacés ; montée du croiseur ; vol de la fusée ; vitesse lumière ; fondu au noir
 let elPx = [], elPxT = 0;
-function elLaunch() { elPx = []; homeTr = { ph: 'elite', t0: performance.now(), c: cruNew(elDef(elPick), 0) }; }
+function elLaunch() { elPx = []; homeTr = { ph: 'elite', t0: performance.now(), c: cruNew(elDef(elMine()), 0) }; }
 const elLT = () => (performance.now() - homeTr.t0) / 1000, elEase = (t, a, b) => { const k = Math.max(0, Math.min(1, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
 function elLaunchStep() { const t = elLT(); homeUiA = 1 - elEase(t, 0, EL_L.ui); if (t < EL_L.end || netHold()) return; homeTr = null; homeUiA = 1; elPx = []; elStart(net && net.start); }
 const elLP = hl => { const top = hl.ship.py - hl.ship.R, c = homeTr.c, len = Math.min(top * 0.5, W * 0.62 / Math.max(0.42, c.wd / c.len)), y1 = Math.max(safeTop + len * 0.55 + 10, top * 0.4), t = elLT(), k = elEase(t, EL_L.r0, EL_L.r1); return { t, len, y: top + len * 0.62 + (y1 - top - len * 0.62) * k, y1, top, k }; };
@@ -323,7 +326,7 @@ function elStart(G0 = null) { // G0 : en ligne, l'arène envoyée par l'hôte (v
   // l'intelligence des adversaires : autant de « simple » que de « complexe » (1 à 3 de chaque selon le nombre), les autres entre les deux ; l'ordre est tiré au hasard. (Difficulté « Très simple » ou « Très complexe » : tous du même niveau)
   const nbot = nb + 1 - nbh, ex = Math.round(nbot * 2 / 7), m0 = elInt(2), lv = Array.from({ length: nbot }, (_, i) => elSet.d !== 1 ? (elSet.d ? 3 : 0) : i < ex ? 0 : i < 2 * ex ? 3 : 1 + (i + m0) % 2); for (let i = lv.length - 1; i > 0; i--) { const j = elInt(i + 1); [lv[i], lv[j]] = [lv[j], lv[i]]; }
   elA = { go: 5.6, me: null, ships: [], score: 0, pops: [], fin: 0, end: null, sd: false, cam: null, t0: performance.now(), rec: false, dmg: 0, kills: 0, g4d: 0, gas: [], rings: [] };
-  spots.forEach(([x, y], k) => { const q = G0 && G0.s[k], me = G0 ? k === G0.k : !k, fr = !me && (G0 ? !k : host && k === 1), pk = q ? q.p : me ? elPick : fr ? net.pick : elAny(); // fr : l'autre joueur
+  spots.forEach(([x, y], k) => { const q = G0 && G0.s[k], me = G0 ? k === G0.k : !k, fr = !me && (G0 ? !k : host && k === 1), pk = q ? q.p : me ? elMine() : fr ? net.pick : elAny(); // fr : l'autre joueur
     const c = cruNew(elDef(pk, x, y, q ? q.a : Math.random() * Math.PI * 2), q ? q.t : me ? 0.7 : fr ? 0.95 : 1.2 + k * 0.32);
     cruNoG.add(c.id); c.lasT = c.tOut = Infinity; c.dvx = c.dvy = c.w = 0; elCoef(c); c.el = { c, k, pk, me, hu: me || fr, net: fr, nom: fr ? net.nom : '', lv: me || fr ? -1 : q ? q.lv : lv[k - nbh], f: 0, gz: 0, br: 0, fk: 0, ta: c.a, pts: 0, g4: 0, gm: 1, gmOn: false, gmU: false, gv: null, gk: 0, go: 0, ga: 0, bk: false, rv: 0, gmT: elA.go, gmE: -9, sh: null, aim: false, aimT: 0, on: null, hit: null, ch: null, cd: 0, tgt: null, nt: 0, side: Math.random() < 0.5 ? -1 : 1, wp: null, sd: null };
     infCru.push(c); elA.ships.push(c.el); }); elA.me = elA.ships[G0 ? G0.k : 0];
@@ -613,7 +616,7 @@ function elRock(c, b, n) { // un astre touche le croiseur c : si c'est un morcea
 function elCut(l, i) { elPts(100, isMoonOrbit(i) ? 'Lune détruite' : 'Planète détruite', l.el); }
 function elPts(n, txt, s = elA && elA.me) { if (!elA) return; if (s.net) { if (!s.c.dead) { s.pts += n; netPop(n, txt); } return; } if (!s.me) { s.pts += n; return; } if (elA.end) return; // (les adversaires marquent des points selon les mêmes règles, même une fois le joueur éliminé)
   elA.score += n; elA.pops.push({ n, txt, t: performance.now() }); if (elA.pops.length > 4) elA.pops.shift(); }
-function elDied(s) { s.deadT = wt; for (const o of elA.ships) if (o.tgt === s) o.tgt = null; }
+function elDied(s) { if (s.me && elPick.al) { elPick.r = elAny(); elSavePick(); } /* mode aléatoire : un autre croiseur pour la prochaine partie */ s.deadT = wt; for (const o of elA.ships) if (o.tgt === s) o.tgt = null; }
 function elGraze(s) { // frôler un astre : des points, une fois par passage
   const c = s.c; if (Math.round(wt / DT) % 6 || wt < elA.go) return; for (const b of B) { if (b.gone) { continue; } const d = hyp(b.x - c.x, b.y - c.y), R = b.bh ? b.r * INF_LENS : b.star ? b.r * 1.15 : b.r, g = d - R - c.len * 0.35, G = s.gr || (s.gr = new Map());
     if (g < 60 && !G.has(b.i)) G.set(b.i, false); else if (g > 110 && G.has(b.i)) { if (!G.get(b.i)) elPts(b.bh ? 200 : b.star ? 100 : 50, b.bh ? 'Trou noir frôlé' : b.star ? 'Étoile frôlée' : 'Frôlement', s); G.delete(b.i); } }
