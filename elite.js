@@ -305,12 +305,13 @@ function elCull() {
     for (const q of particles) if (q.x < x0 || q.x > x1 || q.y < y0 || q.y > y1) { q.life = 0; q.dead = true; }
     const o = netHost() ? elA.ships[1].c : null; flyRocks = flyRocks.filter(q => (q.x > x0 - 600 && q.x < x1 + 600 && q.y > y0 - 600 && q.y < y1 + 600) || (o && Math.abs(q.x - o.x) < 900 && Math.abs(q.y - o.y) < 1300)); { let n = particles.length - 12000; if (n > 0) for (const q of particles) { if (n-- <= 0) break; if (q.life > 1) { q.life = 0.4 + Math.random() * 0.6; q.max = 1; } } } } // (trop de matière : la plus ancienne s'efface en douceur, jamais d'un coup)
 }
-// dès que la charge du laser est lancée et jusqu'à ce que le rayon s'éteigne, les commandes ne répondent plus (joueurs et adversaires) : le croiseur garde son élan, sa rotation comprise
+// dès que la charge du laser est lancée et jusqu'à ce que le rayon s'éteigne, les commandes sont coupées (joueurs et adversaires), comme si l'on levait le doigt : la rotation s'arrête, le croiseur glisse sur son élan
 const EL_BEAM = 0.8, elLock = s => s.ch !== null || infLasers.some(l => l.el === s && wt - l.t0 < EL_BEAM);
+const elTurnEnd = (w, t) => { const q = Math.min(t, Math.abs(w) / EL_WACC); return w * q - Math.sign(w) * EL_WACC * q * q / 2; }; // ce qu'il tourne encore avant de s'arrêter
 // vol : aucun effet de la gravité. Les réacteurs (à l'arrière) font avancer, le nez se tourne d'autant plus vite qu'on avance, et la course suit le nez
 function elFly(s, gas, brake, ta, turn = 1) { // gas, brake : 0 → 1 ; ta : cap voulu (null : tout droit)
   const c = s.c; if (c.suck || c.out) return; const hx = Math.cos(c.a), hy = Math.sin(c.a); let v = hyp(c.dvx, c.dvy); const f = c.dvx * hx + c.dvy * hy;
-  const fl = (s.bo !== undefined && wt - s.bo < 1) || elLock(s); if (fl) { gas = brake = 0; s.rv = 0; } if (f > 1) s.bk = false; // il vient de rebondir (une seconde), ou il tire : il dérive en pivotant sur sa lancée, avant de reprendre la main
+  const fl = s.bo !== undefined && wt - s.bo < 1; if (fl) { gas = brake = 0; s.rv = 0; } if (f > 1) s.bk = false; // il vient de rebondir : une seconde à dériver en pivotant, avant de reprendre la main
   if (s.gmU) { // Gamma : il file dans la direction voulue sans tourner ; ce qui reste d'élan continue tout droit
     if (s.gv) { const g = EL_GMA * s.gv.p * DT, nx = c.dvx + s.gv.x * g, ny = c.dvy + s.gv.y * g, n = hyp(nx, ny), mx = Math.max(EL_VAX, v), k = n > mx ? mx / n : 1; c.dvx = nx * k; c.dvy = ny * k; }
   } else if (wt - s.gmE < 4 && !fl && Math.abs(c.dvy * hx - c.dvx * hy) > 6) { // juste après : la dérive de côté s'amortit, sans se changer en vitesse vers l'avant
@@ -587,12 +588,12 @@ function elLead(s, o) { // [cap à avoir au moment du tir, distance, position pr
 function elCalm(s, live) { // peut-il se permettre de ne plus rien commander pendant la charge et le tir ? (rien sur sa route ; pour les meilleurs, personne en train de le viser)
   const c = s.c, T = EL_CHARGE + EL_BEAM; if (!s.lv || s.g4 >= 1) return true;
   for (const b of B) { if (b.gone) continue; const dx = b.x - c.x, dy = b.y - c.y, rx = c.dvx - (b.vx || 0), ry = c.dvy - (b.vy || 0), vv = rx * rx + ry * ry, t = vv < 1 ? 0 : Math.max(0, Math.min(T, (dx * rx + dy * ry) / vv)); if (hyp(dx - rx * t, dy - ry * t) < (b.bh ? b.r * INF_LENS : b.star ? b.r * 1.2 : b.r) + c.len * 0.5) return false; }
-  if (s.lv >= 2) for (const o of live) { if (o === s || o.ch === null || o.c.dead) continue; const a = o.c.a + o.c.w * (EL_CHARGE - wt + o.ch), dx = c.x - o.c.x, dy = c.y - o.c.y, hx = Math.cos(a), hy = Math.sin(a); if (dx * hx + dy * hy > 0 && Math.abs(dx * hy - dy * hx) < c.len * 0.6 && elView(c, o.c)) return false; }
+  if (s.lv >= 2) for (const o of live) { if (o === s || o.ch === null || o.c.dead) continue; const a = o.c.a + elTurnEnd(o.c.w, EL_CHARGE - wt + o.ch), dx = c.x - o.c.x, dy = c.y - o.c.y, hx = Math.cos(a), hy = Math.sin(a); if (dx * hx + dy * hy > 0 && Math.abs(dx * hy - dy * hx) < c.len * 0.6 && elView(c, o.c)) return false; }
   return true;
 }
 function elBrain(s, live) {
   // une fois la charge lancée, il ne peut plus corriger : il attend que son cap, au moment du tir, tombe là où sera la cible (plus ou moins bien selon son niveau)
-  if (s.aim && s.ch === null && s.tgt && !s.tgt.c.dead && s.aimT > s.rt && (s.on || s.lv >= 2)) { const [a, d, px, py] = elLead(s, s.tgt), q = s.tgt.c; if (Math.abs(elWrap(a + s.err - s.c.a - s.c.w * EL_CHARGE)) < Math.max(0.03, q.len * 0.22 / d) && elClear(s.c.x, s.c.y, q.x, q.y) && elClear(s.c.x + s.c.dvx * EL_CHARGE, s.c.y + s.c.dvy * EL_CHARGE, px, py) && elCalm(s, live)) elCharge(s); }
+  if (s.aim && s.ch === null && s.tgt && !s.tgt.c.dead && s.aimT > s.rt && (s.on || s.lv >= 2)) { const [a, d, px, py] = elLead(s, s.tgt), q = s.tgt.c; if (Math.abs(elWrap(a + s.err - s.c.a - elTurnEnd(s.c.w, EL_CHARGE))) < Math.max(0.03, q.len * 0.22 / d) && elClear(s.c.x, s.c.y, q.x, q.y) && elClear(s.c.x + s.c.dvx * EL_CHARGE, s.c.y + s.c.dvy * EL_CHARGE, px, py) && elCalm(s, live)) elCharge(s); }
   if (wt < s.nt) return; const Q = EL_BOTS[s.lv], c = s.c; s.nt = wt + Q.think * elRnd(0.8, 1.2);
   // qui viser : le plus proche parmi ceux qu'il voit ; les meilleurs préfèrent celui qui est déjà presque dans l'axe, ou qui les vise
   let foe = null, bs = 1e9; for (const o of live) { if (o === s || o.c.dead || !o.c.in) continue; const d = hyp(o.c.x - c.x, o.c.y - c.y); if (!elView(c, o.c)) continue;
@@ -772,12 +773,13 @@ function elHud() {
   if (hud > 0) {
     ctx.globalAlpha = hud;
     { // cercle de commande : le croiseur vu de dessus, en blanc, tourné comme lui
-      const J = c.dead || wt < A.go ? [] : touches.size ? ctrlJets() : keys.size ? (s.J || []).map(v => ctrlUp() ? toShip(v, -1) : v) : [], up = ctrlUp(), R = ctrl.r; ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1.5; ctx.setLineDash([2, 6]); if (s.gmOn) { ctx.strokeStyle = '#87cefa'; ctx.lineWidth = 2.5; ctx.setLineDash([]); } // commandes Gamma : contour bleu ciel
+      const lk = !A.end && !c.dead && elLock(s); if (lk) ctx.globalAlpha = hud * 0.35; // (commandes bloquées pendant la charge et le tir : cercle grisé, plus de jets ni de doigt)
+      const J = lk || c.dead || wt < A.go ? [] : touches.size ? ctrlJets() : keys.size ? (s.J || []).map(v => ctrlUp() ? toShip(v, -1) : v) : [], up = ctrlUp(), R = ctrl.r; ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1.5; ctx.setLineDash([2, 6]); if (s.gmOn) { ctx.strokeStyle = '#87cefa'; ctx.lineWidth = 2.5; ctx.setLineDash([]); } // commandes Gamma : contour bleu ciel
       if (fixedNorth) { const aw = R * 0.5, a0 = R * 0.3; for (const [ux, uy] of [[0, -1], [0, 1], [-1, 0], [1, 0]]) { ctx.beginPath(); ctx.roundRect(ux ? ctrl.x + ux * (ux > 0 ? a0 : R) : ctrl.x - aw / 2, uy ? ctrl.y + uy * (uy > 0 ? a0 : R) : ctrl.y - aw / 2, ux ? R - a0 : aw, uy ? R - a0 : aw, 10); ctx.fillStyle = J.some(v => Math.round(-v.x) === ux && Math.round(-v.y) === uy) ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.35)'; ctx.fill(); ctx.stroke(); } }
       else { ctx.beginPath(); ctx.arc(ctrl.x, ctrl.y, R, 0, Math.PI * 2); ctx.stroke(); } ctx.setLineDash([]);
       ctx.strokeStyle = 'rgba(255,255,255,0.8)'; for (const v of J) for (let i = -1; i <= 1; i++) { const a = Math.atan2(-v.y, -v.x) + i * 0.14, d0 = R * 0.5, l = R * 0.22 * (0.6 + v.p * 1.6) * (0.8 + Math.random() * 0.3); ctx.beginPath(); ctx.moveTo(ctrl.x + Math.cos(a) * d0, ctrl.y + Math.sin(a) * d0); ctx.lineTo(ctrl.x + Math.cos(a) * (d0 + l), ctrl.y + Math.sin(a) * (d0 + l)); ctx.stroke(); } // les jets, du côté du doigt
       if (!c.dead) { const im = elSilhouette(c), w = ctrl.r * 0.95, h = w * c.wd / c.len, f = Math.min(1, ctrl.r * 0.95 / h); ctx.save(); ctx.translate(ctrl.x, ctrl.y); ctx.rotate(up ? -Math.PI / 2 : c.a); ctx.imageSmoothingEnabled = true; ctx.drawImage(im, -w * f / 2, -h * f / 2, w * f, h * f); ctx.restore(); }
-      for (const p of touches.values()) { ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.arc(p.x, p.y, 18, 0, Math.PI * 2); ctx.stroke(); } }
+      if (!lk) for (const p of touches.values()) { ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.beginPath(); ctx.arc(p.x, p.y, 18, 0, Math.PI * 2); ctx.stroke(); } ctx.globalAlpha = hud; }
     { // jauge 4D (comme en Infinite) : pleine, elle protège d'un tir
       const f = A.g4d, full = s.g4 >= 1 && f > 0.99, gb = { x: elLeft ? 14 : W - 26, y: bandTop - 150, w: 12, h: 120 }, ih = gb.h - 4;
       if (full) { ctx.save(); ctx.shadowColor = '#b48cff'; ctx.shadowBlur = 12; ctx.strokeStyle = `rgba(190,150,255,${0.35 + 0.25 * Math.sin(now / 300)})`; ctx.lineWidth = 2; ctx.strokeRect(gb.x - 1, gb.y - 1, gb.w + 2, gb.h + 2); ctx.restore(); }
@@ -787,7 +789,7 @@ function elHud() {
       const gg = { x: elLeft ? W - 26 : 14, y: bandTop - 150, w: 12, h: 120 }, ih = gg.h - 4; ctx.fillStyle = `rgba(135,206,250,${s.gmU ? 0.75 + 0.25 * Math.sin(now / 90) : 1})`; ctx.fillRect(gg.x + 2, gg.y + 2 + ih * (1 - s.gm), gg.w - 4, ih * s.gm); ctx.strokeStyle = '#9fdcff'; ctx.lineWidth = 1.5; ctx.strokeRect(gg.x, gg.y, gg.w, gg.h);
       ctx.textBaseline = 'top'; ctx.font = `600 11px ${FONT}`; ctx.textAlign = elLeft ? 'right' : 'left'; ctx.fillStyle = '#d6f0ff'; ctx.fillText('Gamma', elLeft ? W - 10 : 10, gg.y + gg.h + 6); }
     { // bouton Gamma : grisé tant que la jauge est vide
-      const b = elGammaBtn(), ok = s.gm > 0.02; ctx.save(); if (!ok) ctx.globalAlpha = hud * 0.35; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fillStyle = s.gmOn ? 'rgba(135,206,250,0.35)' : 'rgba(0,0,0,0.5)'; ctx.fill(); ctx.strokeStyle = ok ? '#87cefa' : '#fff'; ctx.lineWidth = 2; ctx.stroke(); gammaFlame(b.x, b.y + b.r * 0.5, b.r * 0.6, ok ? ['#2f7dff', '#5ac8ff', '#e6f7ff'] : ['#8a8f98', '#b9bec6', '#eef0f3'], ok ? 1 + 0.07 * Math.sin(now / 70) : 1); ctx.restore(); }
+      const b = elGammaBtn(), ok = s.gm > 0.02 && (A.end || c.dead || !elLock(s)); ctx.save(); if (!ok) ctx.globalAlpha = hud * 0.35; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fillStyle = s.gmOn ? 'rgba(135,206,250,0.35)' : 'rgba(0,0,0,0.5)'; ctx.fill(); ctx.strokeStyle = ok ? '#87cefa' : '#fff'; ctx.lineWidth = 2; ctx.stroke(); gammaFlame(b.x, b.y + b.r * 0.5, b.r * 0.6, ok ? ['#2f7dff', '#5ac8ff', '#e6f7ff'] : ['#8a8f98', '#b9bec6', '#eef0f3'], ok ? 1 + 0.07 * Math.sin(now / 70) : 1); ctx.restore(); }
     if (!A.end && !c.dead) { const m = s.gmU ? 'Poussée Gamma active' : s.gmOn ? 'Commandes Gamma' : wt - s.gmT < 2.2 && wt > s.gmT && s.gm > 0.02 ? 'Gamma prêt' : ''; if (m) { banner(m, 'gamma', hud); drawBanners(bandTop - 62); } } // les mêmes messages que dans les niveaux
     { const b = elPauseBtn(); ctx.strokeStyle = ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.stroke(); ctx.fillRect(b.x - 5.5, b.y - 7, 4, 14); ctx.fillRect(b.x + 1.5, b.y - 7, 4, 14); }
     { // bouton de tir : un radar (test de visée), puis le laser quand un tir est possible ; pendant la charge, un cercle tourne autour
