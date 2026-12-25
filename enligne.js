@@ -77,15 +77,18 @@ function elPlay() {
     const keep = () => { elNom = nom.value.trim().slice(0, 12); try { localStorage.setItem('orbite-elite-pseudo', elNom); } catch (e) {} return elNom; };
     const ask = () => { if (keep()) return true; nom.style.borderColor = '#ff6a5a'; nom.focus(); return false; };
     const go = () => { if (net) net.ui = null; clearInterval(watch); close(); elLaunch(); };
-    const home = () => show(head('Élite'), note('Pseudo (affiché dans le classement)'), nom, el('button', { style: pri, onclick: () => { if (ask()) line(); } }, 'En ligne'), el('button', { style: sec, onclick: () => { if (ask()) go(); } }, 'Hors-ligne'));
+    const css = el('style', {}, '.elr{display:block;width:100%;height:34px;margin:0;padding:0;background:none;border:0;outline:none;-webkit-appearance:none;appearance:none;touch-action:none}.elr::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:rgba(255,255,255,.22)}.elr::-moz-range-track{height:6px;border-radius:3px;background:rgba(255,255,255,.22)}.elr::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-10px;border-radius:13px;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.6)}.elr::-moz-range-thumb{width:26px;height:26px;border-radius:13px;background:#fff;border:0}');
+    const slide = (t, k, min, max, f) => { const v = el('span', { style: 'color:#fff;font-weight:800' }, f(elSet[k])), r = el('input', { type: 'range', class: 'elr', style: 'width:100%;height:34px;min-height:0;margin:0;padding:0;border:0;background:none;box-sizing:border-box', min, max, step: 1, value: elSet[k], 'aria-label': t, oninput: e => { elSet[k] = +e.target.value; v.textContent = f(elSet[k]); try { localStorage.setItem('orbite-elite-reglages', JSON.stringify(elSet)); } catch (x) {} } });
+      return el('div', {}, el('div', { style: 'display:flex;justify-content:space-between;font-size:13px;color:rgba(255,255,255,.65)' }, el('span', {}, t), v), r); }; // un réglage à curseur, gardé en mémoire
+    const home = () => show(css, head('Élite'), note('Pseudo (affiché dans le classement)'), nom, slide('Difficulté', 'd', 0, 2, x => EL_DIF[x]), slide('Nombre de joueurs', 'n', 1, EL_FOES[1] + 1, x => x > 1 ? String(x) : 'Aléatoire'), el('button', { style: pri, onclick: () => { if (ask()) line(); } }, 'En ligne'), el('button', { style: sec, onclick: () => { if (ask()) go(); } }, 'Hors-ligne'));
     const back = f => el('button', { style: sec, onclick: () => { netLeave(); f(); } }, '‹  Retour');
     const bad = t => { netLeave(); show(head('En ligne'), note(t, '#ffb4a8'), back(line)); };
     const line = () => { const code = el('input', { type: 'text', maxlength: 4, placeholder: 'CODE', autocomplete: 'off', autocapitalize: 'characters', autocorrect: 'off', spellcheck: 'false', style: fld + ';text-align:center;letter-spacing:8px;text-transform:uppercase' });
       const ok = () => { const c = code.value.trim().toUpperCase(); if (c.length === 4) join(c); else { code.style.borderColor = '#ff6a5a'; code.focus(); } }; code.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); });
-      show(head('En ligne'), note('Un contre un, avec des adversaires en plus.'), el('button', { style: pri, onclick: create }, 'Créer une partie'), note('Ou entre le code de ton ami :'), code, el('button', { style: sec, onclick: ok }, 'Rejoindre'), back(home)); };
+      show(head('En ligne'), note('La difficulté et le nombre de joueurs sont ceux de la personne qui crée la partie.'), el('button', { style: pri, onclick: create }, 'Créer une partie'), note('Ou entre le code de ton ami :'), code, el('button', { style: sec, onclick: ok }, 'Rejoindre'), back(home)); };
     const wait = t => show(head('En ligne'), note(t), back(line));
     const mk = host => { const N = net = { host, conn: null, peer: null, nom: '', pick: null, last: performance.now(), lastS: 0, j: null, jT: 0, v: null, h: null, g: null, start: null, rdy: false, oRdy: false, ok: false, ui: bad, iv: setInterval(netBeat, 1000) }; return N; };
-    const meet = (N, m) => { if (m.v !== APP_VERSION) { bad(`Vos deux jeux n’ont pas la même version (${APP_VERSION} et ${m.v}). Fermez puis rouvrez le jeu pour le mettre à jour.`); return false; } N.nom = String(m.nom || 'Joueur').slice(0, 12); const q = m.pick || {}, n = (v, l) => Number.isInteger(v) && v >= 0 && v < l.length ? v : 0; N.pick = { m: n(q.m, CRU_MODELS), pal: n(q.pal, CRU_PAL), sk: n(q.sk, CRU_SKIN), las: n(q.las, EL_LASER) }; N.ok = true;
+    const meet = (N, m) => { if (m.v !== APP_VERSION) { bad(`Vos deux jeux n’ont pas la même version (${APP_VERSION} et ${m.v}). Fermez puis rouvrez le jeu pour le mettre à jour.`); return false; } N.nom = String(m.nom || 'Joueur').slice(0, 12); const q = m.pick || {}, n = (v, l) => Number.isInteger(v) && v >= 0 && v < l.length ? v : 0; N.pick = { m: n(q.m, CRU_MODELS), pal: n(q.pal, EL_PAL), sk: n(q.sk, EL_SKIN), las: n(q.las, EL_LASER) }; N.ok = true;
       show(head('En ligne'), el('div', { style: 'font-size:22px;font-weight:800;text-align:center;padding:14px 0' }, `${elNom}  ⚔  ${N.nom}`), note('La partie va commencer…')); return true; };
     const hello = () => netPut({ t: 'hi', v: APP_VERSION, nom: elNom, pick: elPick }), fail = 'Connexion impossible. Vérifie que tu as internet, puis réessaie.';
     const create = async () => { const N = mk(true); wait('Connexion…'); try { await netLib(); } catch (e) { if (net === N) bad(fail); return; } if (net !== N) return;
@@ -143,7 +146,7 @@ function netSend() {
   if (H.pops.length) { m.po = H.pops; H.pops = []; }
   if (A.sd && !H.sd) { H.sd = true; m.sd = netR(A.sdT, 2); }
   if (A.fin && !H.fin) { H.fin = true; m.fin = 1; m.k = A.ships.map(s => [Math.round(s.me ? A.score : s.pts), s.g4, netR(s.gm, 2)]); }
-  A.ships.forEach((s, k) => { if (s.sh && s.sh !== s.shN) { s.shN = s.sh; add('sh', [k, Math.round(s.sh.lx), Math.round(s.sh.ly)]); }
+  A.ships.forEach((s, k) => { if (s.sh && s.sh !== s.shN) { s.shN = s.sh; add('sh', [k, Math.round(s.sh.lx), Math.round(s.sh.ly), s.sh.up ? 1 : 0]); }
     if (!s.c.dead && s.c.cells !== H.c[k] && (n % 24 === 0 || (n % 12 === 0 && near(s.c.x, s.c.y, 200)))) { H.c[k] = s.c.cells; add('c', [k, ...netRuns(s.c.cells, s.base)]); } });
   for (const l of infLasers) if (l.el && l.P) add('l', [l.el.k, netR(l.t0, 3), l.P.flat().map(v => Math.round(v))]);
   // astres : nouveaux morceaux, trajectoires (seulement quand elles s'écartent de ce que l'invité prolonge), rotations, état, profils
@@ -206,7 +209,7 @@ function netApply(m) {
   { const s = A.me, [g, u, cd, p, bo] = m.me; s.g4 = g; if (Math.abs(s.gm - u) > 0.08) s.gm = u; s.gm += (u - s.gm) * 0.3; s.cd = cd; if (bo > 0) s.bo = bo; if (!A.end) A.score = p; }
   for (const [n, t] of m.po || []) { A.pops.push({ n, txt: t, t: now }); if (A.pops.length > 4) A.pops.shift(); }
   if (m.sd !== undefined) { A.sd = true; A.sdT = m.sd; }
-  for (const [k, lx, ly] of m.sh || []) A.ships[k].sh = { lx, ly, t: now };
+  for (const [k, lx, ly, up] of m.sh || []) A.ships[k].sh = { lx, ly, t: now, up: !!up };
   for (const [k, r, x] of m.c || []) { const s = A.ships[k], c = s.c; if (c.dead) continue; c.cells = netCells([r, x], s.base); c.sil = null; cruRender(c); }
   for (const [k, t] of m.x || []) { const s = A.ships[k]; if (s.c.dead) continue; s.c.dead = true; s.gas4 = true; elDied(s); s.deadT = t; }
   if ((m.x || []).length) { infCru = infCru.filter(c => !c.dead); cruFree(); }
@@ -231,7 +234,7 @@ function netApply(m) {
   for (const [x, y, vx, vy, life, sz] of m.sp || []) if (sparks.length < 1400) sparks.push({ x, y, vx, vy, age: 0, life, sz });
   for (const [o, f] of m.p || []) for (let i = 0; i < f.length; i += 7) particles.push({ x: f[i], y: f[i + 1], vx: f[i + 2], vy: f[i + 3], life: f[i + 4] < 0 ? Infinity : f[i + 4], max: f[i + 5], ...(f[i + 6] ? { sz: f[i + 6] } : {}), ...o });
   // la fin, une fois tout le reste à jour
-  if (m.fin && !A.fin) { A.fin = now; A.hide = false; if (!A.me.c.dead && !A.end) elEnd(true, 0); }
+  if (m.fin && !A.fin) { A.fin = now; if (!A.me.c.dead && !A.end) elEnd(true, 0); }
 }
 function netTick() { // un pas de jeu chez l'invité : tout glisse sur sa lancée entre deux nouvelles de l'hôte
   const A = elA, G = net.g, now = performance.now(); if (!G.sync || now - net.lastS > 1500) { netInput(); return; }

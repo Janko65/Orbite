@@ -1588,7 +1588,7 @@ let infCruGot = new Set(), infCruPost, infCru = [], infCruZ = {}, infCruAll = []
 const cruOn = () => !infMode || !(infDefi && infDefi.cr !== 2); // (défis : seulement ceux qui enregistrent les croiseurs)
 // dessin d'un croiseur : une grille de cases (1 pixel = 1 case), et ses points de contact
 function cruBuild(c) {
-  const M = CRU_MODELS[c.m], rnd = mulberry32(c.seed), gw = M.gw || CRU_GW, sk = c.sk ?? M.sk ?? (c.seed >>> 7) % 6, acc = CRU_ACC[c.pal] || CRU_ACC[0], gh = Math.max(9, Math.round(gw * M.wr)), P = CRU_PAL[c.pal];
+  const M = CRU_MODELS[c.m], rnd = mulberry32(c.seed), gw = M.gw || CRU_GW, sk = c.sk ?? M.sk ?? (c.seed >>> 7) % 6, acc = CRU_ACC[c.pal] || (EL_PALX[c.pal - CRU_PAL.length] || CRU_ACC)[4] || CRU_ACC[0], gh = Math.max(9, Math.round(gw * M.wr)), P = CRU_PAL[c.pal] || EL_PALX[c.pal - CRU_PAL.length]; // (EL_… : couleurs et motifs du mode « Élite » seulement)
   const cells = [], grid = new Map();
   for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
     const u = (i + 0.5) / gw, v = ((j + 0.5) / gh) * 2 - 1; if (!M.in(u, v)) continue;
@@ -1617,6 +1617,7 @@ function cruBuild(c) {
       const line = isD(i - 1, j) && isD(i + 1, j) || isD(i, j - 1) && isD(i, j + 1) || i % 9 === 0 || (c.v & 1 && j % 6 === 0);
       cls.set(i * 1000 + j, col === '170,220,255' ? 5 : col === P[3] ? 3 : col === acc ? 4 : col === P[2] && !edge ? (line ? 2 : 6) : col === P[1] ? 1 : 0); } c.cls = cls; } // 6 : tôle sombre isolée // nature de chaque case, pour la texture fine
   if (c.mort) { eng.length = 0; for (const q of cells) { const [r, g, b] = q[2].split(',').map(Number), m = (r + g + b) / 3; q[2] = [r, g, b].map(v => Math.round((m * 0.75 + v * 0.25) * 0.55)).join(','); } } // épave : moteurs éteints, couleurs passées
+  if (sk >= CRU_SKIN.length) elPaintCells(c, cells, gw, gh, sk, P, acc); // motif peint par-dessus la coque
   c.gw = gw; c.gh = gh; c.cells = cells; c.eng = eng; c.wd = c.len * M.wr; c.n0 = cells.length;
   cruTexture(c, P, acc, M);
   cruRender(c);
@@ -1835,6 +1836,7 @@ function cruTextureNow(c, P, acc, M, cells0, gen) {
     for (let q = 0; q < n; q++) { const x = x0 + q * st; if (x >= HW) break; const ck = ((y / K) | 0) * gw + ((x / K) | 0); if (cl[ck] === 0 || cl[ck] === 1) win[y * HW + x] = rnd() < 0.85 ? 1 : 0; } } };
   const engs = (c.eng || []).map(([u, v]) => [u * HW, (v + 1) / 2 * HH]), er = K * 1.1; const engX = engs.length ? Math.max(...engs.map(e => e[0])) + er * 1.4 : -1;
   const so = (c.seed % 997) * 0.37;
+  const pt = c.sk >= CRU_SKIN.length ? elPaintPx(c, HW, HH, P, acc) : null; // motif peint (« Élite »)
   const rows = (ya, yb) => { for (let y = ya; y < yb; y++) {
     const cj = (y / K) | 0, fy = (y + 0.5) / K - cj, streak = 0.97 + 0.03 * Math.sin(y * 0.9 + so) + 0.025 * Math.sin(y * 0.23 + so * 3);
     for (let x = 0, o = y * HW * 4, p = y * HW; x < HW; x++, o += 4, p++) {
@@ -1858,6 +1860,9 @@ function cruTextureNow(c, P, acc, M, cells0, gen) {
         f *= F[p];
         if (win[p]) { r = C3[0]; gg = C3[1]; b = C3[2]; f = 1; }
       }
+      if (pt && kind !== 3 && kind !== 5 && pt[o + 3]) { // peinture au pinceau, écaillée par endroits : la tôle reste visible dessous
+        const h = Math.sin(x * 3.1 + y * 1.7 + so) * 43758.5, n = h - Math.floor(h), ch = Math.sin(x * 0.19 + so * 5) + Math.sin(y * 0.31 + x * 0.07 + so * 3) + Math.sin((x - y) * 0.43 + so), q = pt[o + 3] / 255 * (ch > 2.25 ? 0.25 : n < 0.08 ? 0.55 : 0.94);
+        r += (pt[o] - r) * q; gg += (pt[o + 1] - gg) * q; b += (pt[o + 2] - b) * q; if (kind !== 2) f = f * 0.7 + 0.3; }
       // tuyères
       if (x < engX) for (const [ex, ey] of engs) { const dd = Math.hypot(x - ex, y - ey); if (dd < er * 1.35) { if (dd < er * 0.6) { const q = 1 - dd / (er * 0.6); r = 150 + 105 * q; gg = 205 + 50 * q; b = 255; f = 1; } else if (dd < er) { r = C2[0] * 0.7; gg = C2[1] * 0.7; b = C2[2] * 0.7; f = 1; } else f *= 0.8; } }
       // volume, occlusion au bord, liseré de lumière en haut
@@ -1901,7 +1906,7 @@ function cruCompose(T, cells, i0, j0, W0, H0, out, mask = null) { // mask : masq
 function cruRender(c) { // l'image, la grille et les points de contact, d'après les cases qui restent (le croiseur peut être entamé)
   const gw = c.gw, gh = c.gh, cv0 = document.createElement('canvas'); cv0.width = gw; cv0.height = gh; const g = cv0.getContext('2d');
   if (g) { const im = g.createImageData(gw, gh); for (const [i, j, col] of c.cells) { const [r, gg, b] = col.split(',').map(Number), k = (j * gw + i) * 4; im.data[k] = r; im.data[k + 1] = gg; im.data[k + 2] = b; im.data[k + 3] = 255; } g.putImageData(im, 0, 0); }
-  const hd = c.tex ? (c.cells.length === c.n0 && !c.cells.some(([i, j, cc]) => c.tex.col.get(i * 1000 + j) !== cc) ? cruCopy(c.tex.tex) : cruCompose(c.tex, c.cells, 0, 0, gw, gh, null)) : cv0; infCruAll.push(hd); c.cv = hd; // (texture pas encore prête : l'image simple, quelques instants)
+  const hd = c.tex ? (c.cells.length === c.n0 && !c.cells.some(([i, j, cc]) => c.tex.col.get(i * 1000 + j) !== cc) ? cruCopy(c.tex.tex) : cruCompose(c.tex, c.cells, 0, 0, gw, gh, null)) : c.thumb && c.sk >= CRU_SKIN.length ? elPaintThumb(c, cv0) : cv0; infCruAll.push(hd); c.cv = hd; // (texture pas encore prête : l'image simple, quelques instants)
   c.grid = new Set(c.cells.map(([i, j]) => i * 1000 + j));
   { const P = []; for (const [i, j] of c.cells) { if (c.grid.has((i + 1) * 1000 + j) && c.grid.has((i - 1) * 1000 + j) && c.grid.has(i * 1000 + j + 1) && c.grid.has(i * 1000 + j - 1)) continue;
       for (const [a, b] of [[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]]) P.push([(a / gw - 0.5) * c.len, (b / gh - 0.5) * c.wd]); }
@@ -2049,6 +2054,7 @@ function infCruTick() {
     // l'environnement : un astre, une étoile, un trou noir ou une ceinture qui touche la coque le détruit
     for (const b of B) {
       if (!b || b.gone || b.star || hyp(b.x - c.x, b.y - c.y) > b.r + c.len * 0.55) continue; // (les étoiles : voir plus haut)
+      if (c.el && !b.bh && !c.out && elSafe(c.el)) continue; // (bouclier 4D : voir elBounce)
       let hx = 0, hy = 0;
       if (c.pts.some(([lx, ly]) => { const [x, y] = cruWorld(c, lx, ly); hx = x; hy = y; return hyp(x - b.x, y - b.y) < b.r + c.len / c.gw; })) { // l'astre entame la coque, au fur et à mesure qu'il avance
         const nc = c.cells.length, sf = cruSoft(c, b, hx, hy); if (sf && c.el) elRock(c, b, nc); if (sf === 1) break; if (sf === 2) continue; // choc doux : la coque se fissure seulement (voir cruSoft)
