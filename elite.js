@@ -171,7 +171,7 @@ function elVisit() {
   if (now < elVis.next || !homeBg || homeOut !== null || homeFade < 0.9 || !B || document.querySelector('.modal')) return;
   const hl = homeLayout(), y1 = Math.min(1300, (hl.ship.y - baseOy) / baseScale - 110), len = elRnd(200, 330), y0 = (hl.cardE.y + hl.cardE.h - baseOy) / baseScale + 60; let x = 0, y = 0, a = 0;
   for (let k = 0; k < 40; k++) { x = elRnd(170, WORLD_W - 170); y = elRnd(y0, Math.max(y0 + 60, y1)); a = Math.random() * Math.PI * 2; if (!B.some(b => !b.gone && hyp(b.x - x, b.y - y) < b.r * (b.star ? 2 : 1) + len * 0.7)) break; }
-  const q = cruNew({ ...elDef(elAny(), x, y, a, len), sp: elRnd(5, 13) }, wt + 0.05); q.lv2 = { las: false, back: 0 }; q.lasT = q.tOut = Infinity;
+  const q = cruNew({ ...elDef(elAny(), x, y, a, len), sp: elRnd(5, 13) }, wt + 0.05); q.lv2 = { las: false, back: 0 }; q.vif = true; q.lasT = q.tOut = Infinity;
   infCru.push(q); elVis.c = q; elVis.on = true; elVis.fire = q.t0 + CRU_JUMP + elRnd(0.9, 2.2);
 }
 
@@ -204,7 +204,7 @@ function elPicker() {
 }
 
 // ----- départ : le croiseur sort de derrière la planète, la fusée décolle et y entre, il part en vitesse lumière -----
-const EL_L = { ui: 0.5, r0: 0.4, r1: 3, s0: 1.9, s1: 3.9, j0: 4.3, j1: 5.2, f0: 4.6, end: 5.3 }; // boutons effacés ; montée du croiseur ; vol de la fusée ; vitesse lumière ; fondu au noir
+const EL_L = { ui: 0.5, r0: 0.4, r1: 3, s0: 1.9, s1: 3.9, j0: 4.3, j1: 4.3 + CRU_JUMP * 0.45 /* aussi vif qu'une arrivée */, f0: 4.6, end: 5.3 }; // boutons effacés ; montée du croiseur ; vol de la fusée ; vitesse lumière ; fondu au noir
 let elPx = [], elPxT = 0;
 function elLaunch() { elPx = []; homeTr = { ph: 'elite', t0: performance.now(), c: cruNew(elDef(elPick), 0) }; }
 const elLT = () => (performance.now() - homeTr.t0) / 1000, elEase = (t, a, b) => { const k = Math.max(0, Math.min(1, (t - a) / (b - a))); return k * k * (3 - 2 * k); };
@@ -215,7 +215,7 @@ function elLaunchBack(hl) { // derrière la planète
   const P = elLP(hl), c = homeTr.c, s = P.len / c.len, f = Math.max(0, Math.min(1, (P.t - EL_L.j0) / (EL_L.j1 - EL_L.j0))), g = f ** 3; if (f >= 1) return;
   ctx.save(); ctx.translate(W / 2, P.y); ctx.rotate(-Math.PI / 2); ctx.scale(s, s); ctx.imageSmoothingEnabled = true;
   const hull = (x, k) => { ctx.save(); ctx.translate(x + c.len * (k - 1) / 2, 0); ctx.scale(k, 1); if (homeBg && B && c.cv && c.cv.width) elShade(ctx, c, c.cv, -c.len / 2, -c.wd / 2, c.len, c.wd, (W / 2 - ox) / scale, (P.y - oy) / scale, -Math.PI / 2, c.len, true); else if (c.cv && c.cv.width) ctx.drawImage(c.cv, -c.len / 2, -c.wd / 2, c.len, c.wd); ctx.restore(); }; // (éclairé par les étoiles de la scène de fond)
-  if (f > 0) { ctx.globalAlpha = Math.min(1, (1 - f) * 2.2); hull(c.len * 7 * g, 1 + 2.4 * g); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.3 * (1 - f); hull(c.len * 2.8 * g, 1 + 3 * g); }
+  if (f > 0) { ctx.globalAlpha = Math.min(1, (1 - f) * 2.2); hull(c.len * 3.2 * g, 1 + 2.2 * g); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.3 * (1 - f); hull(c.len * 1.3 * g, 1 + 3 * g); }
   else { hull(0, 1); cruGlow(c, performance.now()); }
   ctx.restore();
 }
@@ -321,7 +321,7 @@ function elFly(s, gas, brake, ta, turn = 1) { // gas, brake : 0 → 1 ; ta : cap
     v = hyp(c.dvx, c.dvy); if (brake > 0 && v > 0) { const k = Math.max(0, v - EL_BRK[v > EL_VMAX ? 1 : 0] * brake * DT) / v; c.dvx *= k; c.dvy *= k; v *= k; } }
   if (s.rv > 0 && !s.gmU) { const g = EL_ACC[0] * s.rv * DT, nx = c.dvx - hx * g, ny = c.dvy - hy * g, n = hyp(nx, ny), mx = Math.max(EL_VMAX, v), k = n > mx ? mx / n : 1; c.dvx = nx * k; c.dvy = ny * k; // les gaz sortent par l'avant
     elRvFx(s); }
-  if (gas > 0) { const g = (f < -1 ? EL_BRK[0] : EL_ACC[v > EL_VMAX ? 1 : 0]) * gas * DT, nx = c.dvx + hx * g, ny = c.dvy + hy * g, n = hyp(nx, ny), mx = Math.max(EL_VAX, v), k = n > mx ? mx / n : 1; c.dvx = nx * k; c.dvy = ny * k; }
+  if (gas > 0) { const g = (f < -1 ? EL_BRK[0] : EL_ACC[v > EL_VMAX ? 1 : 0]) * (1 + Math.min(1, s.fk / gas)) /* flammes formées : poussée doublée */ * gas * DT, nx = c.dvx + hx * g, ny = c.dvy + hy * g, n = hyp(nx, ny), mx = Math.max(EL_VAX, v), k = n > mx ? mx / n : 1; c.dvx = nx * k; c.dvy = ny * k; }
   s.f = c.dvx * hx + c.dvy * hy;
   // bord de l'arène : une barrière qui repousse
   const e = 200; for (const [p, q] of [['x', 'dvx'], ['y', 'dvy']]) { if (c[p] < e) { c[q] += (e - c[p]) * 0.8 * DT; if (c[p] < 60) c[q] = Math.max(6, c[q]); } else if (c[p] > EL_W - e) { c[q] -= (c[p] - EL_W + e) * 0.8 * DT; if (c[p] > EL_W - 60) c[q] = Math.min(-6, c[q]); } }

@@ -1961,12 +1961,13 @@ function cruSafe(c, path) { // pas de bouclier : le croiseur ne doit couper le t
   for (const [x, y, t] of path) if (cruInside(c, x, y, HULL_R + 40) && (t < 2 || hyp(x - ship.x, y - ship.y) < 600)) return false;
   return true;
 }
+const cruSkin = seed => ({ seed, sk: (Math.imul(seed ^ (seed >>> 13), 0x9E3779B1) >>> 8) % EL_SKIN.length }); // mode infini : tous les motifs du mode « Élite » (tirés de la graine : le reste du hasard ne change pas)
 const cruNew = (o, t0) => { const c = { id: ++infCruId, sh: 0, hitT: -1e9, dead: false, t0, lasT: t0 + 2 + (o.seed % 1000) / 200, ...o }; cruBuild(c); return c; };
 function infCruSpawn(e) { // vrai : l'apparition a eu lieu (sinon, on réessaie un peu plus tard)
   const path = cruPath(), keyOf = (k) => e.z + ':' + e.k + ':' + k;
   const rec = infDefi && infDefi.crs ? infDefi.crs.filter(r => r[0] === e.z && r[1] === e.k) : null;
   if (rec) { // défi : exactement les croiseurs de celui qui l'a lancé (au même endroit) ; ils attendent que le trajet soit dégagé
-    const list = rec.map(r => cruNew({ x: r[3], y: r[4], a: r[5] / 1000, len: r[6], m: r[7], pal: r[8], v: r[9], seed: r[10], sp: r[11] / 10, las: CRU_LASER[r[12]] }, wt));
+    const list = rec.map(r => cruNew({ x: r[3], y: r[4], a: r[5] / 1000, len: r[6], m: r[7], pal: r[8], ...(r[13] >= 0 ? { sk: r[13] } : {}) /* (anciens défis : habillage d'origine) */, v: r[9], seed: r[10], sp: r[11] / 10, las: CRU_LASER[r[12]] }, wt));
     if (!list.every(c => cruSafe(c, path)) && (e.wait = (e.wait || 0) + 1) < 600) { for (const c of list) infCruAll.splice(infCruAll.indexOf(c.cv), 1), freeCv(c.cv); return false; }
     list.forEach((c, k) => { c.t0 = wt + k * 0.35; c.lasT = c.t0 + 3; infCru.push(c); infCruLog.set(keyOf(k), c); });
     return true;
@@ -1974,7 +1975,7 @@ function infCruSpawn(e) { // vrai : l'apparition a eu lieu (sinon, on réessaie 
   const rnd = mulberry32(e.seed), cnt = Math.min(e.mx || 2, rnd() < 0.45 ? 1 : 2), vis = (H - (bandTop - 25)) / baseScale;
   for (let k = 0; k < cnt; k++) {
     const big = rnd(), len = big < 0.6 ? 200 + rnd() * 110 : big < 0.9 ? 310 + rnd() * 90 : 400 + rnd() * 70, miss = rnd() < 0.25; // une sortie sur quatre est ratée : là où il tombe, tant pis
-    const c = cruNew({ x: 0, y: 0, a: 0, len, m: Math.floor(rnd() * CRU_MODELS.length), pal: Math.floor(rnd() * CRU_PAL.length), v: Math.floor(rnd() * 4), seed: (rnd() * 2 ** 31) | 0, sp: 4 + rnd() * 10, las: CRU_LASER[Math.floor(rnd() * CRU_LASER.length)] }, wt + k * 0.35);
+    const c = cruNew({ x: 0, y: 0, a: 0, len, m: Math.floor(rnd() * CRU_MODELS.length), pal: Math.floor(rnd() * EL_PAL.length), v: Math.floor(rnd() * 4), ...cruSkin((rnd() * 2 ** 31) | 0), sp: 4 + rnd() * 10, las: CRU_LASER[Math.floor(rnd() * CRU_LASER.length)] }, wt + k * 0.35);
     const hits = () => B.some(o => o && !o.gone && hyp(o.x - c.x, o.y - c.y) < o.r + c.len * 0.6 && c.pts.some(([lx, ly]) => { const [x, y] = cruWorld(c, lx, ly); return hyp(x - o.x, y - o.y) < o.r + 40; }));
     const near = () => infCru.some(o => !o.dead && hyp(o.x - c.x, o.y - c.y) < (o.len + c.len) * 0.55);
     // où : 10 % derrière le vaisseau (à l'écran), 50 % à l'écran devant lui (au-dessus des commandes), 40 % hors de l'écran, sur le chemin à venir
@@ -1992,7 +1993,7 @@ function infCruSpawn(e) { // vrai : l'apparition a eu lieu (sinon, on réessaie 
 }
 function infCruPack() { // pour le défi : chaque croiseur apparu (zone, apparition, rang, position, orientation, modèle…)
   const out = []; for (const [key, c] of infCruLog) { const [z, k, j] = key.split(':').map(Number);
-    out.push([z, k, j, Math.round(c.x), Math.round(c.y), Math.round(c.a * 1000), Math.round(c.len), c.m, c.pal, c.v, c.seed, Math.round(c.sp * 10), Math.max(0, CRU_LASER.indexOf(c.las))]); }
+    out.push([z, k, j, Math.round(c.x), Math.round(c.y), Math.round(c.a * 1000), Math.round(c.len), c.m, c.pal, c.v, c.seed, Math.round(c.sp * 10), Math.max(0, CRU_LASER.indexOf(c.las)), c.sk ?? -1]); }
   return out;
 }
 function cruFree() { // dessins des croiseurs disparus (sauf ceux que la 4ᵉ dimension garde)
@@ -2009,7 +2010,7 @@ function infCruTick() {
       const P = infCruPost, cnt = Math.random() < 0.6 ? 1 : 2; P.n--; P.next = wt + 2.5 + Math.random() * 3;
       for (let k = 0; k < cnt; k++) { const r = 250 + Math.random() * 650, an = Math.random() * Math.PI * 2, big = Math.random(), Z = infEndBox, by = baseOy - camY * baseScale, kx = v => Z ? Math.max((Z.x - baseOx) / baseScale + 60, Math.min((Z.x + Z.w - baseOx) / baseScale - 60, v)) : v, ky = v => Z ? Math.max((Z.y - by) / baseScale + 60, Math.min((Z.y + Z.h - by) / baseScale - 60, v)) : v; // (dans la zone qu'on voit)
         infCru.push(cruNew({ x: kx(P.x + Math.cos(an) * r), y: ky(P.y + Math.sin(an) * r * 0.8), a: Math.random() * Math.PI * 2, len: big < 0.6 ? 200 + Math.random() * 110 : big < 0.9 ? 310 + Math.random() * 90 : 400 + Math.random() * 70,
-          m: Math.floor(Math.random() * CRU_MODELS.length), pal: Math.floor(Math.random() * CRU_PAL.length), v: Math.floor(Math.random() * 4), seed: (Math.random() * 2 ** 31) | 0, sp: 4 + Math.random() * 10, las: CRU_LASER[Math.floor(Math.random() * CRU_LASER.length)] }, wt + k * 0.4)); }
+          m: Math.floor(Math.random() * CRU_MODELS.length), pal: Math.floor(Math.random() * EL_PAL.length), v: Math.floor(Math.random() * 4), ...cruSkin((Math.random() * 2 ** 31) | 0), sp: 4 + Math.random() * 10, las: CRU_LASER[Math.floor(Math.random() * CRU_LASER.length)] }, wt + k * 0.4)); }
     }
   } else if (state === 'play') infCruPost = undefined;
   // zones : le plan des apparitions, puis chaque apparition quand le vaisseau arrive à sa hauteur
@@ -2156,7 +2157,7 @@ function infCruDraw() { // mode Niveaux : chaque coque passe par le calque des o
     const rb = c.len * (c.out ? 11 : age < CRU_JUMP ? 4.6 : 0.62), ol = sh.mix ? objLayerBegin([c.x - rb, c.y - rb, c.x + rb, c.y + rb], false) : null, lay = ol && ol.g;
     ctx.save(); ctx.translate(c.x, c.y); ctx.rotate(c.a);
     if (c.out) { // départ en vitesse lumière : il s'étire et file droit devant, en accélérant
-      const f = Math.min(1, (wt - c.tOut) / (CRU_LEAVE * 0.75)), g = f ** 3, st = 1 + 2.4 * g, fw = c.len * 7 * g; if (f >= 1) { if (ol) objLayerEnd(ol); ctx.restore(); continue; }
+      const f = Math.min(1, (wt - c.tOut) / (c.vif ? CRU_JUMP * 0.45 : CRU_LEAVE * 0.75)), g = f ** 3, st = 1 + (c.vif ? 2.2 : 2.4) * g, fw = c.len * (c.vif ? 3.2 : 7) * g; /* (vif : accueil « Élite », il repart exactement comme il est arrivé) */ if (f >= 1) { if (ol) objLayerEnd(ol); ctx.restore(); continue; }
       { const gg = lay || ctx; if (lay) lay.setTransform(ctx.getTransform()); gg.globalAlpha = Math.min(1, (1 - f) * 2.2); gg.imageSmoothingEnabled = true; // (il part éclairé et assombri comme il l'était à l'arrêt)
         cruShadedDraw(gg, c, c.cv, -c.len / 2 + fw, -c.wd / 2, c.len * st, c.wd, c.x, c.y, c.a, lay ? 0 : c.shD, c.len); gg.globalAlpha = 1; if (lay) objLayerEnd(ol); }
       ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.3 * g * (1 - f); ctx.drawImage(c.cv, -c.len / 2 + fw * 0.4, -c.wd / 2, c.len * st * 1.5, c.wd); ctx.restore(); continue;
@@ -2208,7 +2209,7 @@ function infCruSetBurn(list) { // retour dans le temps : une planète consumée 
 }
 function infCruLens() { // la lentille d'une sortie de vitesse lumière : à la forme du croiseur (une chaîne de petites lentilles le long
   const out = [];                // de sa coque, chacune de la largeur de la tranche), sans bord visible
-  for (const c of infCru) { if (c.dead) continue; const J = c.out ? CRU_LEAVE : CRU_JUMP, tl = J * 0.364, age = c.out ? J * 1.1 - (wt - c.tOut) : wt - c.t0; if (age < 0 || age > J + tl) continue;
+  for (const c of infCru) { if (c.dead) continue; const J = c.out && !c.vif ? CRU_LEAVE : CRU_JUMP, tl = J * 0.364, age = c.out ? J * 1.1 - (wt - c.tOut) : wt - c.t0; if (age < 0 || age > J + tl) continue;
     const e = age / J, k = e < 0.55 ? Math.sin(e / 0.55 * Math.PI / 2) : Math.max(0, 1 - (age - 0.55 * J) / (0.45 * J + tl)); if (k < 0.01) continue;
     const n = 7, ca = Math.cos(c.a), sa = Math.sin(c.a);
     for (let q = 0; q < n; q++) { const i = Math.min(c.gw - 1, Math.floor((q + 0.5) / n * c.gw)), hw = c.colHW[i]; if (hw <= 0) continue;
