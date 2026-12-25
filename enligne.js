@@ -120,7 +120,7 @@ function netBattle(G0, P0, belts) { // une bataille commence
   const A = elA; for (const s of A.ships) s.base = new Map(s.c.cells.map(([i, j, c]) => [netKey(i, j), c]));
   net.start = null; net.rdy = net.oRdy = false;
   if (!net.host) { net.g = { w: new Map(), gas: new Map() }; net.lastS = performance.now(); net.n = 0; A.score = 0; return; }
-  net.h = { n: 0, w: new Map(), id: 0, D: {}, A: {}, st: {}, rot: {}, np: L.planets.length, pops: [], sk: [], belt: {}, ring: {}, gas: new Map(), dead: new Set(), c: A.ships.map(s => s.c.cells), blob: 0, mg: '' };
+  net.h = { n: 0, w: new Map(), id: 0, D: {}, A: {}, st: {}, rot: {}, np: L.planets.length, pops: [], evs: [], sk: [], belt: {}, ring: {}, gas: new Map(), dead: new Set(), c: A.ships.map(s => s.c.cells), blob: 0, mg: '' };
   net.v = null; net.j = null;
   netPut({ t: 'start', k: 1, planets: P0, belts, s: A.ships.map(s => ({ p: s.pk, x: s.c.x, y: s.c.y, a: s.c.a, t: s.c.t0, lv: s.lv })) });
 }
@@ -143,6 +143,7 @@ function netSend() {
     const q = [netR(c.x), netR(c.y), netR(c.a, 3), netR(c.dvx, 2), netR(c.dvy, 2), netR(c.w, 3), (s.aim ? 1 : 0) | (s.hit !== null ? 2 : 0) | (s.gmOn ? 4 : 0) | (s.gmU ? 8 : 0) | (c.suck ? 16 : 0), netR(s.fk, 2), netR(s.rv, 2), s.gv ? netR(s.gv.x, 2) : 0, s.gv ? netR(s.gv.y, 2) : 0, s.gv ? netR(s.gv.p, 2) : 0, s.ch === null ? 0 : netR(s.ch, 2), netR(s.aimT, 2)]; while (q.length > 7 && !q[q.length - 1]) q.pop(); return q; });
   m.me = [me.g4, netR(me.gm, 3), netR(me.cd, 2), Math.round(me.pts), me.bo === undefined ? -9 : netR(me.bo, 2)];
   if (n % 60 === 0) { m.k = A.ships.map(s => [Math.round(s.me ? A.score : s.pts), s.g4, netR(s.gm, 2)]); m.b = netR(beltClk, 2); }
+  if (H.evs.length) { m.ev = H.evs; H.evs = []; }
   if (H.pops.length) { m.po = H.pops; H.pops = []; }
   if (A.sd && !H.sd) { H.sd = true; m.sd = netR(A.sdT, 2); }
   if (A.fin && !H.fin) { H.fin = true; m.fin = 1; m.k = A.ships.map(s => [Math.round(s.me ? A.score : s.pts), s.g4, netR(s.gm, 2)]); }
@@ -208,6 +209,7 @@ function netApply(m) {
     if (!s.me) { s.gmU = !!(bt & 8); s.fkT = fk; s.rv = rv; s.gv = gp ? { x: gx, y: gy, p: gp } : null; } else if (!s.gmOn) s.gmU = false; });
   { const s = A.me, [g, u, cd, p, bo] = m.me; s.g4 = g; if (Math.abs(s.gm - u) > 0.08) s.gm = u; s.gm += (u - s.gm) * 0.3; s.cd = cd; if (bo > 0) s.bo = bo; if (!A.end) A.score = p; }
   for (const [n, t] of m.po || []) { A.pops.push({ n, txt: t, t: now }); if (A.pops.length > 4) A.pops.shift(); }
+  for (const [k, e] of m.ev || []) elSay(k, e);
   if (m.sd !== undefined) { A.sd = true; A.sdT = m.sd; }
   for (const [k, lx, ly, up] of m.sh || []) A.ships[k].sh = { lx, ly, t: now, up: !!up };
   for (const [k, r, x] of m.c || []) { const s = A.ships[k], c = s.c; if (c.dead) continue; c.cells = netCells([r, x], s.base); c.sil = null; cruRender(c); }

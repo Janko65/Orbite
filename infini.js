@@ -1769,6 +1769,7 @@ function cruShadedDraw(g, o, cv, x0, y0, w, h, ox, oy, ang, dk = 0, pw = w) { //
   const dark = () => { if (!o.cvD || o.cvDs !== cv) { const d = o.cvD && o.cvD.width === cv.width && o.cvD.height === cv.height ? o.cvD : document.createElement('canvas'); if (d !== o.cvD) { d.width = cv.width; d.height = cv.height; }
     const k = d.getContext('2d'); k.globalCompositeOperation = 'source-over'; k.clearRect(0, 0, d.width, d.height); k.drawImage(cv, 0, 0); k.globalCompositeOperation = 'source-atop'; k.fillStyle = 'rgba(4,6,10,0.68)'; k.fillRect(0, 0, d.width, d.height); k.globalCompositeOperation = 'source-over'; o.cvD = d; o.cvDs = cv; } return o.cvD; };
   const shade = () => { if (dk > 0.01) { const a0 = g.globalAlpha; g.globalAlpha = a0 * Math.min(1, dk / 0.68); g.drawImage(dark(), x0, y0, w, h); g.globalAlpha = a0; } }; // ombre portée qui le couvre tout entier
+  if (!infMode && homeBg && screen === 'home' && B) { elShade(g, o, cv, x0, y0, w, h, ox, oy, ang, pw, true); shade(); return; } // accueil : la même lumière douce qu'en « Élite », selon les étoiles de la scène
   if (!stars.length || px < 10) { g.drawImage(cv, x0, y0, w, h); if (dk > 0.01 && o.cvD && o.cvDs === cv) shade(); return; }
   // l'image éclairée (moitié vers l'étoile, l'autre dans la pénombre) est gardée tant que l'étoile ne tourne pas autour de l'objet
   // (1/96 de tour) ; plus petite quand l'objet est petit à l'écran (zoom arrière) : un seul dessin par image
