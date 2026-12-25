@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 570; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 571; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -6629,8 +6629,9 @@ function draw() {
       const tc = hudBlurCv || (hudBlurCv = document.createElement('canvas')), m = 10;
       // (flou fait au quart de la résolution : même aspect, une fraction du calcul ; la toile n'est retaillée que si le panneau change)
       const q = 0.25, sw = Math.ceil((pw + 2 * m) * sc), sh = Math.ceil((phh + 2 * m) * sc), w4 = Math.max(1, Math.ceil(sw * q)), h4 = Math.max(1, Math.ceil(sh * q));
+      const tf = performance.now(), fresh = tc.width !== w4 || tc.height !== h4 || !(tf - tc.t < 48); // (fond flou : 20 fois par seconde suffisent ; relire l'écran à chaque image coûte cher au téléphone)
       if (tc.width !== w4) tc.width = w4; if (tc.height !== h4) tc.height = h4;
-      const tg = tc.getContext('2d'); tg.setTransform(1, 0, 0, 1, 0, 0); tg.filter = `blur(${Math.max(1, Math.round(3 * sc * q))}px)`; tg.imageSmoothingEnabled = true; tg.globalCompositeOperation = 'copy'; tg.drawImage(cv, (px - m) * sc, (py - m) * sc, sw, sh, 0, 0, w4, h4); tg.globalCompositeOperation = 'source-over'; tg.filter = 'none';
+      if (fresh) { tc.t = tf; const tg = tc.getContext('2d'); tg.setTransform(1, 0, 0, 1, 0, 0); tg.filter = `blur(${Math.max(1, Math.round(3 * sc * q))}px)`; tg.imageSmoothingEnabled = true; tg.globalCompositeOperation = 'copy'; tg.drawImage(cv, (px - m) * sc, (py - m) * sc, sw, sh, 0, 0, w4, h4); tg.globalCompositeOperation = 'source-over'; tg.filter = 'none'; }
       ctx.save(); ctx.globalAlpha = pa; ctx.beginPath(); ctx.roundRect(px, py, pw, phh, 10); ctx.clip(); ctx.imageSmoothingEnabled = true;
       ctx.drawImage(tc, m * sc * q, m * sc * q, pw * sc * q, phh * sc * q, px, py, pw, phh);
       ctx.fillStyle = 'rgba(0,0,0,0.45)'; ctx.fillRect(px, py, pw, phh); ctx.restore();
@@ -6711,15 +6712,27 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 // ===== Boucle : pas de temps fixe =====
 let last = performance.now(), acc = 0;
+// Batterie : ne redessiner que ce qui a changé.
+// • niveaux et « Élite » avancent par pas de 1/60 s : sur un écran à 120 Hz, une image sur deux était la copie exacte de la précédente (« Vers l'infini », lui, dessine entre les pas : il garde toute sa fluidité)
+// • accueil et liste des niveaux, sans doigt ni animation rapide : 30 images par seconde ; sous une fenêtre ouverte, la scène est à l'arrêt : 12
+let loopT = -1e9, loopTouch = -1e9, loopMod = false, loopModT = 0, loopSlow = false; // dernière image, dernier geste, fenêtre ouverte (et depuis quand), scène au ralenti sous une fenêtre
+for (const n of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) addEventListener(n, () => { loopTouch = performance.now(); }, { capture: true, passive: true });
+function loopGap(now) { // temps minimal entre deux images (ms)
+  const m = !!document.querySelector('.modal'); if (m !== loopMod) { loopMod = m; loopModT = now; }
+  loopSlow = m && now - loopModT > 500 && !homeTr && screen !== 'editor' && !(eliteMode && netOn());
+  if (loopSlow) return 75;
+  if ((screen === 'home' || screen === 'levels') && !homeTr && !homeDrag && now - loopTouch > 1500 && homeP === homePage && homeFade >= 1 && !(elVis.c && !elVis.c.dead)) return 28;
+  return infMode && screen === 'game' ? 0 : 10;
+}
 function loop(now) { // une erreur dans une image ne doit jamais figer le jeu : on la note et l'image suivante repart
-  try { frame(now); } catch (err) { console.error(err); }
+  try { if (now < loopT || now - loopT >= loopGap(now)) { loopT = now; frame(now); } } catch (err) { console.error(err); }
   requestAnimationFrame(loop);
 }
 function frame(now) {
   const fdtR = Math.max(0, Math.min(0.1, (now - last) / 1000)); last = now; // (une horloge qui recule ne vole pas de temps au jeu)
   const fdt = fdtR * (infMode && infRewind && infRewind.ph === 'death' ? infRwSlow() : 1); // (4ᵉ dimension : après l'impact, le temps ralentit)
   acc += fdt; if (!(infMode && infRewind && infRewind.ph === 'back')) beltClk += fdt * (!infMode && L && L.bk || 1); // bk : ceintures plus vives (niveaux 61 à 80)
-  renderAdapt(fdtR);
+  if (loopSlow) slowT = 0; else renderAdapt(fdtR);
   if (screen === 'editor') { acc = 0; stateT += fdt; if (wakeWant) keepAwake(false); editorDraw(); return; } // l'éditeur ne montre que son niveau : rien de la partie d'avant n'est calculé ni dessiné
   let n = 0;
   if (screen === 'home' && homeTr) { if (homeTr.ph === 'elite') elLaunchStep(); else homeTrStep(); }
@@ -6731,7 +6744,7 @@ function frame(now) {
   while (acc >= DT && n < 6) { if (inWorld() && (!document.querySelector('.modal') || (eliteMode && netOn())) && !(infMode && infRewind && infRewind.ph === 'back')) tick(); acc -= DT; n++; } // jeu en pause sous une fenêtre
   if (n === 6) acc = 0;
   stateT += fdt;
-  if ((screen === 'game') !== wakeWant) keepAwake(screen === 'game');
+  { const w = screen === 'game' && !loopSlow; if (w !== wakeWant) keepAwake(w); } // (en pause sous une fenêtre : l'écran peut s'éteindre normalement)
   infRetex(); if (eliteMode && netGuest()) netMove(fdt); else { moveWrecks(fdt); moveBigBlobs(fdt); moveFlyRocks(fdt); } moveSparks(fdt);
   const starsHere = !!(B && B.some(b => b.star && !b.gone)); // une étoile : les débris qui l'approchent seront happés
   const live = B && infMode ? B.filter(b => !b.gone) : B, hitList = live && bigBlobs.length ? live.concat(bigBlobs) : live, capOf = new Map(); // obstacles des débris, et portée du canal de chaque étoile : une fois par image, pas par grain
