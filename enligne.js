@@ -50,7 +50,7 @@ function netGot(m) {
   if (m.t === 'hi') { if (N.hi) N.hi(m); return; }
   if (m.t === 'go') { if (N.go) N.go(); return; }
   if (m.t === 're') { if (m.pick) N.pick = netPick(m.pick); /* (mode aléatoire : il a changé de croiseur) */ N.oRdy = true; netTry(); return; }
-  if (N.host) { if (m.t === 'i') { N.j = m.j; N.jT = performance.now(); if (m.v) N.v = m.v; } else if (m.t === 'b') { if (elA && N.h) elMode(elA.ships[1], !!m.v); } else if (elA && N.h && wt >= elA.go) { const s = elA.ships[1]; if (m.t === 'f') elPress(s); else if (m.t === 'g') elGammaPress(s); } return; }
+  if (N.host) { if (m.t === 'i') { N.j = m.j; N.jT = performance.now(); if (m.v) N.v = m.v; } else if (elA && N.h && wt >= elA.go) { const s = elA.ships[1]; if (m.t === 'f' || m.t === 'b') elPress(s, m.t === 'b'); else if (m.t === 'g') elGammaPress(s); } return; }
   if (m.t === 'start') { N.start = m; N.rdy = N.oRdy = false; if (elA && eliteMode && screen === 'game') elStart(m); return; }
   if (m.t === 's' && N.g && elA) netApply(m);
 }
@@ -59,7 +59,7 @@ const netReplayTxt = () => net && net.rdy ? 'En attente…' : '';
 function netPick(o) { const q = o || {}, n = (v, l) => Number.isInteger(v) && v >= 0 && v < l.length ? v : 0; return { m: n(q.m, CRU_MODELS), pal: n(q.pal, EL_PAL), sk: n(q.sk, EL_SKIN), las: n(q.las, EL_LASER) }; }
 function netReady() { if (!net || net.rdy) return; net.rdy = true; netPut({ t: 're', pick: elMine() }); netTry(); }
 function netTry() { if (net && net.host && net.rdy && net.oRdy && elA) { net.rdy = net.oRdy = false; elStart(); } }
-function netPress(k) { if (netGuest()) netPut({ t: k }); else if (k === 'f') elPress(elA.me); else elGammaPress(elA.me); }
+function netPress(k) { if (netGuest()) netPut({ t: k }); else if (k === 'f' || k === 'b') elPress(elA.me, k === 'b'); else elGammaPress(elA.me); }
 const netJets = () => net && net.j && performance.now() - net.jT < 1500 ? net.j.map(([x, y, p]) => ({ x, y, p })) : [];
 const netPop = (n, txt) => { if (netHost() && net.h) net.h.pops.push([n, txt]); };
 function netHud(txt, now, hy) { // qui est parti, qui attend
@@ -120,7 +120,7 @@ const netKey = (i, j) => i * 1000 + j;
 function netBattle(G0, P0, belts) { // une bataille commence
   const A = elA; for (const s of A.ships) s.base = new Map(s.c.cells.map(([i, j, c]) => [netKey(i, j), c]));
   net.start = null; net.rdy = net.oRdy = false;
-  if (!net.host) { net.g = { w: new Map(), gas: new Map() }; net.lastS = performance.now(); net.n = 0; A.score = 0; netPut({ t: 'b', v: elBalls ? 1 : 0 }); return; }
+  if (!net.host) { net.g = { w: new Map(), gas: new Map() }; net.lastS = performance.now(); net.n = 0; A.score = 0; return; }
   net.h = { n: 0, w: new Map(), id: 0, D: {}, A: {}, st: {}, rot: {}, np: L.planets.length, pops: [], evs: [], sk: [], belt: {}, ring: {}, gas: new Map(), dead: new Set(), c: A.ships.map(s => s.c.cells), blob: 0, mg: '' };
   net.v = null; net.j = null;
   netPut({ t: 'start', k: 1, planets: P0, belts, s: A.ships.map(s => ({ p: s.pk, x: s.c.x, y: s.c.y, a: s.c.a, t: s.c.t0, lv: s.lv })) });
@@ -142,7 +142,7 @@ function netSend() {
   // croiseurs
   m.s = A.ships.map((s, k) => { const c = s.c; if (c.dead) { if (!H.dead.has(k) && s.deadT !== undefined) { H.dead.add(k); add('x', [k, netR(s.deadT, 2)]); } return 0; } if (k !== 1 && n % 12 && !near(c.x, c.y, 500)) return 0;
     const q = [netR(c.x), netR(c.y), netR(c.a, 3), netR(c.dvx, 2), netR(c.dvy, 2), netR(c.w, 3), (s.aim ? 1 : 0) | (s.hit !== null ? 2 : 0) | (s.gmOn ? 4 : 0) | (s.gmU ? 8 : 0) | (c.suck ? 16 : 0) | (s.md ? 32 : 0), netR(s.fk, 2), netR(s.rv, 2), s.gv ? netR(s.gv.x, 2) : 0, s.gv ? netR(s.gv.y, 2) : 0, s.gv ? netR(s.gv.p, 2) : 0, s.ch === null ? 0 : netR(s.ch, 2), netR(s.aimT, 2)]; while (q.length > 7 && !q[q.length - 1]) q.pop(); return q; });
-  m.me = [me.g4, netR(me.gm, 3), netR(me.cd, 2), Math.round(me.pts), me.bo === undefined ? -9 : netR(me.bo, 2)];
+  m.me = [me.g4, netR(me.gm, 3), netR(me.rl[0], 2), Math.round(me.pts), me.bo === undefined ? -9 : netR(me.bo, 2), netR(me.rl[1], 2)];
   if (n % 60 === 0) { m.k = A.ships.map(s => [Math.round(s.me ? A.score : s.pts), s.g4, netR(s.gm, 2)]); m.b = netR(beltClk, 2); }
   if (H.evs.length) { m.ev = H.evs; H.evs = []; }
   if (H.pops.length) { m.po = H.pops; H.pops = []; }
@@ -207,9 +207,9 @@ function netApply(m) {
   if (m.k) m.k.forEach(([p, g, u], k) => { const s = A.ships[k]; if (s.me) return; s.pts = p; s.g4 = g; s.gm = u; });
   m.s.forEach((q, k) => { if (!q) return; const s = A.ships[k], c = s.c; if (c.dead) return; const [x, y, a, vx, vy, w, bt, fk = 0, rv = 0, gx = 0, gy = 0, gp = 0, ch = 0, at = 0] = q, d = wt - m.T;
     s.ex = x + vx * d - c.x; s.ey = y + vy * d - c.y; s.ea = elWrap(a + w * d - c.a); if (!s.seen || hyp(s.ex, s.ey) > 90) { c.x += s.ex; c.y += s.ey; c.a += s.ea; s.ex = s.ey = s.ea = 0; s.seen = true; }
-    const u = s.me && wt >= A.go ? 0.3 : 1; c.dvx += (vx - c.dvx) * u; c.dvy += (vy - c.dvy) * u; c.w += (w - c.w) * u; s.aim = !!(bt & 1); s.hit = bt & 2 ? s.hit ?? at : null; s.aimT = at; s.ch = ch || null; s.gmOn = !!(bt & 4); if (!s.me) s.md = !!(bt & 32); if (bt & 16) c.suck = c.suck || { s: -1 };
+    const u = s.me && wt >= A.go ? 0.3 : 1; c.dvx += (vx - c.dvx) * u; c.dvy += (vy - c.dvy) * u; c.w += (w - c.w) * u; s.aim = !!(bt & 1); s.hit = bt & 2 ? s.hit ?? at : null; s.aimT = at; s.ch = ch || null; s.gmOn = !!(bt & 4); s.md = !!(bt & 32); if (bt & 16) c.suck = c.suck || { s: -1 };
     if (!s.me) { s.gmU = !!(bt & 8); s.fkT = fk; s.rv = rv; s.gv = gp ? { x: gx, y: gy, p: gp } : null; } else if (!s.gmOn) s.gmU = false; });
-  { const s = A.me, [g, u, cd, p, bo] = m.me; s.g4 = g; if (Math.abs(s.gm - u) > 0.08) s.gm = u; s.gm += (u - s.gm) * 0.3; s.cd = cd; if (bo > 0) s.bo = bo; if (!A.end) A.score = p; }
+  { const s = A.me, [g, u, cd, p, bo, cb] = m.me; s.g4 = g; if (Math.abs(s.gm - u) > 0.08) s.gm = u; s.gm += (u - s.gm) * 0.3; s.rl = [cd, cb]; if (bo > 0) s.bo = bo; if (!A.end) A.score = p; }
   for (const [n, t] of m.po || []) { A.pops.push({ n, txt: t, t: now }); if (A.pops.length > 4) A.pops.shift(); }
   for (const [k, e] of m.ev || []) elSay(k, e);
   if (m.sd !== undefined) { A.sd = true; A.sdT = m.sd; }

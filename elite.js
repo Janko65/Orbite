@@ -10,7 +10,7 @@ const EL_ACC = [11, 20], EL_BRK = [26, 56];             // réacteurs et freinag
 const EL_WMAX = 0.5, EL_WACC = 0.5, EL_W0 = 0.35;       // rotation : vitesse (rad/s) lancé, mise en route, part qui reste à l'arrêt
 const EL_VIR = 1.3;                                     // la course suit le nez (rad/s)
 const EL_CHARGE = 2;                                    // charge du tir, après l'appui (s)
-const EL_RELOAD = 10;                                   // après un tir : temps avant de pouvoir viser et tirer à nouveau (s), pour tous
+const EL_RELOAD = [10, 20];                             // après un tir, avant de pouvoir viser et tirer à nouveau avec la même arme (s) : laser, boule. Chacune a sa recharge
 const EL_TEST = 1;                                      // adversaires : temps pour tirer une fois quelque chose trouvé (s)
 const EL_FOES = [5, 10];                                // nombre d'adversaires, tiré au hasard à chaque partie (réglage « Aléatoire »)
 // réglages choisis avant la partie, gardés en mémoire : d = difficulté (0 : très simple, 1 : normal, 2 : très complexe), n = nombre de joueurs, soi compris (1 : aléatoire)
@@ -331,7 +331,7 @@ function elStart(G0 = null) { // G0 : en ligne, l'arène envoyée par l'hôte (v
   elA = { go: 5.6, me: null, ships: [], score: 0, pops: [], fin: 0, end: null, sd: false, cam: null, t0: performance.now(), rec: false, dmg: 0, kills: 0, g4d: 0, gas: [], rings: [] };
   spots.forEach(([x, y], k) => { const q = G0 && G0.s[k], me = G0 ? k === G0.k : !k, fr = !me && (G0 ? !k : host && k === 1), pk = q ? q.p : me ? elMine() : fr ? net.pick : elAny(); // fr : l'autre joueur
     const c = cruNew(elDef(pk, x, y, q ? q.a : Math.random() * Math.PI * 2), q ? q.t : me ? 0.7 : fr ? 0.95 : 1.2 + k * 0.32);
-    cruNoG.add(c.id); c.lasT = c.tOut = Infinity; c.dvx = c.dvy = c.w = 0; elCoef(c); c.el = { c, k, pk, me, hu: me || fr, net: fr, nom: fr ? net.nom : '', lv: me || fr ? -1 : q ? q.lv : lv[k - nbh], f: 0, gz: 0, br: 0, fk: 0, ta: c.a, pts: 0, g4: 0, gm: 1, gmOn: false, gmU: false, gv: null, gk: 0, go: 0, ga: 0, bk: false, rv: 0, gmT: elA.go, gmE: -9, sh: null, aim: false, aimT: 0, on: null, hit: null, ch: null, md: me && elBalls, cd: 0, tgt: null, nt: 0, side: Math.random() < 0.5 ? -1 : 1, wp: null, sd: null };
+    cruNoG.add(c.id); c.lasT = c.tOut = Infinity; c.dvx = c.dvy = c.w = 0; elCoef(c); c.el = { c, k, pk, me, hu: me || fr, net: fr, nom: fr ? net.nom : '', lv: me || fr ? -1 : q ? q.lv : lv[k - nbh], f: 0, gz: 0, br: 0, fk: 0, ta: c.a, pts: 0, g4: 0, gm: 1, gmOn: false, gmU: false, gv: null, gk: 0, go: 0, ga: 0, bk: false, rv: 0, gmT: elA.go, gmE: -9, sh: null, aim: false, aimT: 0, on: null, hit: null, ch: null, md: false, cd: 0, rl: [0, 0], tgt: null, nt: 0, side: Math.random() < 0.5 ? -1 : 1, wp: null, sd: null };
     infCru.push(c); elA.ships.push(c.el); }); elA.me = elA.ships[G0 ? G0.k : 0];
   if (net) netBattle(G0, P0, G.belts); else if (netBye) elA.note = { txt: netBye, t: performance.now() }; netBye = '';
   elCam(); elTex(2000);
@@ -404,9 +404,7 @@ function elPilot(s, J = elJets()) {
 const EL_GMA = 70; // poussée (m/s²)
 // réglage gaucher (menu pause) : tout passe de l'autre côté (bouton et jauge Gamma à droite ; jauge 4D à gauche)
 let elLeft = false; try { elLeft = localStorage.getItem('orbite-elite-gaucher') === '1'; } catch (e) {}
-const elModeBtn = () => ({ x: ctrl.x + (elLeft ? 1 : -1) * (ctrl.r + 50) * 0.72, y: ctrl.y - (ctrl.r + 50) * 0.69, r: 22 }); // laser ou boule : entre le bouton Gamma et celui du tir, sous le pouce
-let elBalls = false; try { elBalls = localStorage.getItem('orbite-elite-boule') === '1'; } catch (e) {} // le choix du joueur, gardé en mémoire
-function elModeTap() { const s = elA.me; if (s.c.dead || elLock(s)) return; elBalls = !elBalls; try { localStorage.setItem('orbite-elite-boule', elBalls ? '1' : '0'); } catch (e) {} s.md = elBalls; if (netGuest()) netPut({ t: 'b', v: elBalls ? 1 : 0 }); }
+const elBallBtn = () => ({ x: ctrl.x + (elLeft ? 1 : -1) * (ctrl.r + 50) * 0.72, y: ctrl.y - (ctrl.r + 50) * 0.69, r: 22 }); // la boule : entre le bouton Gamma et celui du laser, sous le pouce
 const elGammaBtn = () => ({ x: ctrl.x + (elLeft ? 1 : -1) * (ctrl.r + 52), y: ctrl.y, r: 22 });
 function elGammaPress(s) { if (s.c.dead || s.c.suck || s.gmU || elLock(s)) return; if (s.gmOn) s.gmOn = false; else if (s.gm > 0.02) { s.gmOn = true; elFieldCv(s.c, 'gm'); } } // (pas encore servi : un second appui rend les commandes normales)
 function elGammaO(s) { const c = s.c, hx = Math.cos(s.ga), hy = Math.sin(s.ga), t = elHull(c, c.x + hx * c.len, c.y + hy * c.len, -hx, -hy, c.len), d = (t < 0 ? 0 : c.len - t) + EL_GOF; return { x: c.x + hx * d, y: c.y + hy * d }; } // d'où sort la flamme : sur le contour bleu
@@ -453,12 +451,12 @@ function elSight(s, live) {
 }
 // bouton : un appui lance le radar (le pointillé, une seconde, ou plus s'il trouve quelque chose). Un second appui dans les deux secondes charge le tir, même sans rien en face ; il part deux secondes après
 const elAstre = s => { if (s.stop !== 'astre' || !s.tip) return false; const [x, y] = s.tip; return s.me ? elOn(x, y) : elView(s.c, { x, y, len: 0 }); };
-function elPress(s) { if (s.c.dead || s.c.suck || wt < s.cd || s.ch !== null || infLasers.some(l => l.el === s)) return; if (!s.aim) { s.aim = true; s.aimT = 0; s.hit = null; elRay(s); if (s.on || elAstre(s)) s.hit = 0; } else elCharge(s); }
-function elMode(s, v = !s.md) { if (!s.c.dead && s.ch === null) s.md = v; } // laser ou boule : pas pendant la charge
+function elPress(s, md = false) { // md : la boule, sinon le laser (viser avec l'une puis appuyer sur l'autre : la visée passe à l'autre)
+  if (s.c.dead || s.c.suck || wt < s.cd || wt < s.rl[+md] || s.ch !== null || infLasers.some(l => l.el === s)) return; if (!s.aim || s.md !== md) { s.md = md; s.aim = true; s.aimT = 0; s.hit = null; elRay(s); if (s.on || elAstre(s)) s.hit = 0; } else elCharge(s); }
 function elCharge(s) { s.ch = wt; s.aim = false; }
 function elFire(s) { // le laser part du nez, droit devant
   const c = s.c, [x0, y0] = elNose(c); const a = c.a;
-  s.aim = false; s.ch = null; s.on = s.hit = null; s.aimT = 0; s.cd = wt + EL_RELOAD; if (s.md) { sawNew(c, s); return; }
+  s.aim = false; s.ch = null; s.on = s.hit = null; s.aimT = 0; s.rl[+s.md] = wt + EL_RELOAD[+s.md]; if (!s.hu) s.cd = wt + elRnd(1, 2.5); if (s.md) { sawNew(c, s); return; }
   const l = { el: s, x0, y0, hx: Math.cos(a), hy: Math.sin(a), x1: 0, y1: 0, t0: wt, rgb: c.las, cid: c.id, len: LAS_R, nB: L.planets.length, cutB: [], key: c.id + ':' + wt }; infLasers.push(l); lasRay(l);
   if (!s.me && !l.shd && !elA.me.c.dead && lasPt(l, elA.me.c.x, elA.me.c.y) < 260) elPts(100, 'Tir esquivé');
   if (!l.shd) for (const o of elA.ships) if (o !== s && !o.me && !o.c.dead && lasPt(l, o.c.x, o.c.y) < 260) elPts(100, 'Tir esquivé', o);
@@ -743,7 +741,8 @@ function elBrain(s, live) {
     let k = d; if (s.lv >= 2) k += Math.abs(elWrap(Math.atan2(o.c.y - c.y, o.c.x - c.x) - c.a)) * 260; if (s.lv === 3 && o.tgt === s) k -= 250; if (!elClear(c.x, c.y, o.c.x, o.c.y)) k += 500; if (o === s.tgt) k -= 150; if (k < bs) { bs = k; foe = o; } }
   let vx = 0, vy = 0, av = 0, fd = 0, ram = false;
   // laser ou boule : la boule de près, ou (pour les meilleurs) quand une planète le sépare de sa cible
-  if (foe && s.ch === null && !(wt < (s.mt || 0) && s.mf === foe)) { s.mt = wt + elRnd(3, 6); s.mf = foe; const d = hyp(foe.c.x - c.x, foe.c.y - c.y), hd = !elClear(c.x, c.y, foe.c.x, foe.c.y); s.md = Math.random() < (hd ? [0.3, 0.4, 0.8, 0.9][s.lv] : d < 460 ? 0.5 : 0.2) && elClear(c.x, c.y, foe.c.x, foe.c.y, true); }
+  if (foe && s.ch === null && !s.aim && !(wt < (s.mt || 0) && s.mf === foe)) { s.mt = wt + elRnd(3, 6); s.mf = foe; const d = hyp(foe.c.x - c.x, foe.c.y - c.y), hd = !elClear(c.x, c.y, foe.c.x, foe.c.y); s.md = Math.random() < (hd ? [0.3, 0.4, 0.8, 0.9][s.lv] : d < 460 ? 0.5 : 0.2) && elClear(c.x, c.y, foe.c.x, foe.c.y, true); }
+  if (foe && s.ch === null && !s.aim && wt < s.rl[+s.md] && wt >= s.rl[+!s.md]) s.md = !s.md; // l'une se recharge : il prend l'autre
   if (foe) { const q = foe.c, dx = q.x - c.x, dy = q.y - c.y, d = fd = hyp(dx, dy) || 1, ux = dx / d, uy = dy / d, ap = Math.max(-1, Math.min(1, (d - Q.R) / 220)), hid = !elClear(c.x, c.y, q.x, q.y, s.md && s.lv >= 2);
     if (Math.random() < 0.05) s.side = -s.side; const sd = hid ? 1 : Q.side; vx = ux * ap - uy * s.side * sd; vy = uy * ap + ux * s.side * sd;
     s.ta = elLead(s, foe)[0] + (s.err || 0); s.wp = null;
@@ -778,7 +777,7 @@ function elBrain(s, live) {
   s.gz = sp < go - 0.04 ? Math.min(1, 0.45 + (go - sp) * 2) : 0; s.br = sp > go + 0.12 ? 0.9 : 0;
   if (s.lv && go < -0.05 && s.f < 1.5) { s.br = 0; if (sp > go + 0.05) { s.rv = 0.85; s.bk = true; } }
   // il allume son pointillé quand sa cible est presque dans l'axe, et l'éteint s'il la perd
-  s.tgt = foe; const off = foe ? Math.min(Math.abs(elWrap(Math.atan2(foe.c.y - c.y, foe.c.x - c.x) - c.a)), Math.abs(elWrap(elLead(s, foe)[0] - c.a))) : 9; if (!s.aim && s.ch === null && off < 0.3 && wt > s.cd) { s.aim = true; s.aimT = 0; s.hit = null; s.rt = elRnd(Q.react[0], Q.react[1]); s.err = (Math.random() + Math.random() - 1) * Q.miss * Math.PI / 180; } else if (s.aim && off > 0.7) s.aim = false;
+  s.tgt = foe; const off = foe ? Math.min(Math.abs(elWrap(Math.atan2(foe.c.y - c.y, foe.c.x - c.x) - c.a)), Math.abs(elWrap(elLead(s, foe)[0] - c.a))) : 9; if (!s.aim && s.ch === null && off < 0.3 && wt > s.cd && wt > s.rl[+s.md]) { s.aim = true; s.aimT = 0; s.hit = null; s.rt = elRnd(Q.react[0], Q.react[1]); s.err = (Math.random() + Math.random() - 1) * Q.miss * Math.PI / 180; } else if (s.aim && off > 0.7) s.aim = false;
 }
 
 // Gamma, pour un adversaire : une esquive de côté juste avant un tir qui le vise, ou un écart d'urgence avant une collision
@@ -800,7 +799,7 @@ function elBotGamma(s, live) {
 }
 
 // ----- commandes : celles des autres modes (doigts : touches ; clavier : keys), plus le bouton de tir et la pause -----
-const elFireBtn = () => ({ x: ctrl.x, y: ctrl.y - ctrl.r - 44, r: 22 }); // juste au-dessus du cercle des commandes
+const elLaserBtn = () => ({ x: ctrl.x, y: ctrl.y - ctrl.r - 44, r: 22 }); // juste au-dessus du cercle des commandes
 const elPauseBtn = () => ({ x: elLeft ? W - 30 : 30, y: ctrl.y - 72, r: 18 });
 const elIn = (e, b, m = 8) => hyp(e.clientX - b.x, e.clientY - b.y) <= b.r + m;
 // partie finie : un doigt déplace la carte, deux doigts zooment (jamais moins que la vue de jeu : trop d'astres à dessiner) (la bataille continue) ; un appui court sert aux boutons, ou les masque
@@ -814,8 +813,8 @@ function elDown(e) {
   if (A.end) { elV.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now(), on: elV.size > 0 }); if (elV.size > 1) for (const q of elV.values()) q.on = true; elVRef(); return; }
   if (elIn(e, elPauseBtn())) { elPause(); return; }
   if (elIn(e, elGammaBtn(), 8)) { if (wt >= A.go) netPress('g'); return; }
-  if (elIn(e, elModeBtn(), 8)) { elModeTap(); return; }
-  if (elIn(e, elFireBtn(), 12)) { if (wt >= A.go) netPress('f'); return; }
+  if (elIn(e, elBallBtn(), 10)) { if (wt >= A.go) netPress('b'); return; }
+  if (elIn(e, elLaserBtn(), 10)) { if (wt >= A.go) netPress('f'); return; }
   if (e.clientY >= bandTop) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
 }
 function elMove(e) { const q = elV.get(e.pointerId); if (q) { q.x = e.clientX; q.y = e.clientY; if (!q.on && hyp(q.x - q.x0, q.y - q.y0) > 10) { q.on = true; elVRef(); } if (elA && elA.end) elVMove(); return; } const t = touches.get(e.pointerId); if (t) { t.x = e.clientX; t.y = e.clientY; } }
@@ -824,8 +823,8 @@ function elUp(e) {
   if (e.type !== 'pointerup' || q.on || performance.now() - q.t > 500 || A.tShow === undefined || performance.now() < A.tShow + 300) return;
   const k = A.hide ? -1 : endBtns().findIndex(b => inBox(e, b)); if (k === 0) elReplay(); else if (k === 1) elQuit(); else A.hide = !A.hide;
 }
-function elKey(e, k) { // clavier : flèches (poussée), espace (tir), G (Gamma), B (laser ou boule)
-  if (k === 'escape') { elQuit(); return; } if (elA && elA.end) { if (k === 'r' || k === 'enter') elReplay(); return; } if (k === ' ' || k === 'enter') { e.preventDefault(); if (elA && wt >= elA.go && !e.repeat) netPress('f'); return; } if (k === 'g') { if (elA && wt >= elA.go && !e.repeat) netPress('g'); return; } if (k === 'b') { if (elA && !e.repeat) elModeTap(); return; } if (KEY_DIR[k]) { e.preventDefault(); keys.add(k); }
+function elKey(e, k) { // clavier : flèches (poussée), espace (laser), B (boule), G (Gamma)
+  if (k === 'escape') { elQuit(); return; } if (elA && elA.end) { if (k === 'r' || k === 'enter') elReplay(); return; } if (k === ' ' || k === 'enter') { e.preventDefault(); if (elA && wt >= elA.go && !e.repeat) netPress('f'); return; } if (k === 'g') { if (elA && wt >= elA.go && !e.repeat) netPress('g'); return; } if (k === 'b') { if (elA && wt >= elA.go && !e.repeat) netPress('b'); return; } if (KEY_DIR[k]) { e.preventDefault(); keys.add(k); }
 }
 function elPause() {
   touches.clear(); keys.clear(); const mc = modeColors(), a = mc.lv.rgb, b = mc.inf.rgb;
@@ -945,21 +944,15 @@ function elHud() {
       ctx.textBaseline = 'top'; ctx.font = `600 11px ${FONT}`; ctx.textAlign = elLeft ? 'right' : 'left'; ctx.fillStyle = '#d6f0ff'; ctx.fillText('Gamma', elLeft ? W - 10 : 10, gg.y + gg.h + 6); }
     { // bouton Gamma : grisé tant que la jauge est vide
       const b = elGammaBtn(), ok = s.gm > 0.02 && (A.end || c.dead || !elLock(s)); ctx.save(); if (!ok) ctx.globalAlpha = hud * 0.35; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fillStyle = s.gmOn ? 'rgba(135,206,250,0.35)' : 'rgba(0,0,0,0.5)'; ctx.fill(); ctx.strokeStyle = ok ? '#87cefa' : '#fff'; ctx.lineWidth = 2; ctx.stroke(); gammaFlame(b.x, b.y + b.r * 0.5, b.r * 0.6, ok ? ['#2f7dff', '#5ac8ff', '#e6f7ff'] : ['#8a8f98', '#b9bec6', '#eef0f3'], ok ? 1 + 0.07 * Math.sin(now / 70) : 1); ctx.restore(); }
-    { // laser ou boule : le bouton montre le tir choisi, à la couleur du croiseur
-      const b = elModeBtn(), ok = A.end || c.dead || !elLock(s), col = c.las; ctx.save(); if (!ok) ctx.globalAlpha = hud * 0.35; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fill(); ctx.strokeStyle = `rgb(${col})`; ctx.lineWidth = 2; ctx.stroke(); ctx.lineCap = ctx.lineJoin = 'round';
-      if (s.md) { const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, 9); g.addColorStop(0, '#fff'); g.addColorStop(0.5, '#fff'); g.addColorStop(0.8, `rgb(${col})`); g.addColorStop(1, `rgba(${col},0)`); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(b.x, b.y, 9, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = `rgb(${col})`; ctx.lineWidth = 1.5; ctx.beginPath(); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.5; for (const [d, o] of [[9.5, 0], [12, 0.24], [13, -0.06], [16.5, 0.16]]) { const x = b.x + Math.cos(a + o) * d, y = b.y + Math.sin(a + o) * d; d === 9.5 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); } } ctx.stroke(); }
-      else { ctx.beginPath(); ctx.moveTo(b.x - 12, b.y + 12); ctx.lineTo(b.x + 12, b.y - 12); ctx.strokeStyle = `rgba(${col},0.45)`; ctx.lineWidth = 8; ctx.stroke(); ctx.strokeStyle = `rgb(${col})`; ctx.lineWidth = 4.4; ctx.stroke(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.8; ctx.stroke(); }
-      ctx.restore(); }
     if (!A.end && !c.dead) { const m = s.gmU ? 'Poussée Gamma active' : s.gmOn ? 'Commandes Gamma' : wt - s.gmT < 2.2 && wt > s.gmT && s.gm > 0.02 ? 'Gamma prêt' : ''; if (m) { banner(m, 'gamma', hud); drawBanners(bandTop - 62); } } // les mêmes messages que dans les niveaux
     { const b = elPauseBtn(); ctx.strokeStyle = ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.stroke(); ctx.fillRect(b.x - 5.5, b.y - 7, 4, 14); ctx.fillRect(b.x + 1.5, b.y - 7, 4, 14); }
-    { // bouton de tir : un radar (test de visée), puis le laser quand un tir est possible ; pendant la charge, un cercle tourne autour
-      const b = elFireBtn(), col = c.las, ch = s.ch !== null, on = ch || (s.aim && s.hit !== null), cd = s.cd - wt; ctx.save(); if (cd > 0) ctx.globalAlpha = hud * 0.35; ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fillStyle = on ? `rgba(${col},${0.3 + 0.12 * Math.sin(now / 90)})` : 'rgba(0,0,0,0.5)'; ctx.fill(); ctx.strokeStyle = ch ? `rgba(${col},0.3)` : s.aim ? `rgb(${col})` : 'rgba(255,255,255,0.8)'; ctx.lineWidth = 2; ctx.stroke();
-      ctx.lineCap = 'round';
-      if (on) { const x = b.x + 5, y = b.y - 5; ctx.strokeStyle = ctx.fillStyle = `rgb(${col})`; ctx.lineWidth = 2.6; ctx.beginPath(); ctx.moveTo(b.x - 11, b.y + 11); ctx.lineTo(x, y); ctx.stroke(); ctx.beginPath(); ctx.arc(x, y, 3.2, 0, Math.PI * 2); ctx.fill(); // laser : un trait, un point, des éclats
-        ctx.lineWidth = 1.6; ctx.beginPath(); for (let i = 0; i < 8; i++) { if (i === 3) continue; const a = i * Math.PI / 4, r1 = i % 2 ? 9 : 10.5; ctx.moveTo(x + Math.cos(a) * 6, y + Math.sin(a) * 6); ctx.lineTo(x + Math.cos(a) * r1, y + Math.sin(a) * r1); } ctx.stroke(); }
-      else { const a = s.aim ? now / 160 : -Math.PI / 4; ctx.strokeStyle = s.aim ? `rgb(${col})` : '#fff'; ctx.lineWidth = 1.5; for (const r of [6, 12.5]) { ctx.beginPath(); ctx.arc(b.x, b.y, r, 0, Math.PI * 2); ctx.stroke(); } // radar : deux cercles et un balayage
-        ctx.fillStyle = s.aim ? `rgba(${col},0.35)` : 'rgba(255,255,255,0.22)'; ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.arc(b.x, b.y, 12.5, a - 0.9, a); ctx.closePath(); ctx.fill(); ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x + Math.cos(a) * 12.5, b.y + Math.sin(a) * 12.5); ctx.stroke(); }
-      if (cd > 0) { ctx.globalAlpha = hud; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, cd / EL_RELOAD)); ctx.stroke(); } // après un tir : grisé, et le cercle se vide jusqu'au prochain
+    // un bouton par arme (laser, boule). Un appui : la visée (un balayage tourne derrière le dessin) ; un second : la charge (un cercle tourne autour). Après le tir, chacun se recharge de son côté
+    for (const md of [false, true]) { const b = md ? elBallBtn() : elLaserBtn(), col = c.las, mine = s.md === md, ch = mine && s.ch !== null, aim = mine && s.aim, on = ch || (aim && s.hit !== null), cd = s.rl[+md] - wt, off = !A.end && !c.dead && !ch && elLock(s); ctx.save(); if (cd > 0 || off) ctx.globalAlpha = hud * 0.35;
+      ctx.beginPath(); ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2); ctx.fillStyle = on ? `rgba(${col},${0.3 + 0.12 * Math.sin(now / 90)})` : 'rgba(0,0,0,0.5)'; ctx.fill(); ctx.strokeStyle = ch ? `rgba(${col},0.3)` : aim ? `rgb(${col})` : 'rgba(255,255,255,0.8)'; ctx.lineWidth = 2; ctx.stroke(); ctx.lineCap = ctx.lineJoin = 'round';
+      if (aim) { const a = now / 160; ctx.fillStyle = `rgba(${col},0.35)`; ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.arc(b.x, b.y, b.r - 2, a - 0.9, a); ctx.closePath(); ctx.fill(); ctx.strokeStyle = `rgb(${col})`; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(b.x + Math.cos(a) * (b.r - 2), b.y + Math.sin(a) * (b.r - 2)); ctx.stroke(); }
+      if (md) { const g = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, 9); g.addColorStop(0, '#fff'); g.addColorStop(0.5, '#fff'); g.addColorStop(0.8, `rgb(${col})`); g.addColorStop(1, `rgba(${col},0)`); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(b.x, b.y, 9, 0, Math.PI * 2); ctx.fill(); ctx.strokeStyle = `rgb(${col})`; ctx.lineWidth = 1.5; ctx.beginPath(); for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.5; for (const [d, o] of [[9.5, 0], [12, 0.24], [13, -0.06], [16.5, 0.16]]) { const x = b.x + Math.cos(a + o) * d, y = b.y + Math.sin(a + o) * d; d === 9.5 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); } } ctx.stroke(); }
+      else { ctx.beginPath(); ctx.moveTo(b.x - 11, b.y + 11); ctx.lineTo(b.x + 11, b.y - 11); ctx.strokeStyle = `rgba(${col},0.45)`; ctx.lineWidth = 8; ctx.stroke(); ctx.strokeStyle = `rgb(${col})`; ctx.lineWidth = 4.4; ctx.stroke(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.8; ctx.stroke(); }
+      if (cd > 0) { ctx.globalAlpha = hud; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3.5; ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, cd / EL_RELOAD[+md])); ctx.stroke(); } // après un tir : grisé, et le cercle se vide jusqu'au prochain
       if (ch) { const k = Math.min(1, (wt - s.ch) / EL_CHARGE), a0 = -Math.PI / 2 + k * Math.PI * 4; ctx.strokeStyle = `rgb(${col})`; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(b.x, b.y, b.r + 1, a0, a0 + Math.PI * 2 * Math.max(0.06, k)); ctx.stroke(); }
       ctx.restore(); }
     if (A.sd && !A.end) {
