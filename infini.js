@@ -2106,8 +2106,8 @@ function infCruTick() {
     for (const o of infCru) { if (o === c || o.dead || !o.in || Math.abs(o.x - c.x) > (o.len + c.len) * 0.55 || Math.abs(o.y - c.y) > (o.len + c.len) * 0.55 || (c.el && o.el && (elSafe(c.el) || elSafe(o.el)))) continue; // (« Élite » : contact avec un bouclier 4D, voir elShips)
       let px = 0, py = 0, hit = c.pts.some(([lx, ly]) => { [px, py] = cruWorld(c, lx, ly); return cruCellHit(o, px, py); }) || o.pts.some(([lx, ly]) => { [px, py] = cruWorld(o, lx, ly); return cruCellHit(c, px, py); });
       if (!hit) continue;
-      if (cruPair(c, o, px, py)) break; // choc doux : comme contre un astre, les deux coques se fissurent peu à peu
-      const [ax, ay] = cruV(c), [bx, by] = cruV(o), rv = hyp(ax - bx, ay - by) + CRU_HIT;
+      if (cruPair(c, o, px, py)) { if (c.el && o.el) elClash(c.el, o.el); break; } // choc doux : comme contre un astre, les deux coques se fissurent peu à peu
+      if (c.el && o.el) elClash(c.el, o.el); const [ax, ay] = cruV(c), [bx, by] = cruV(o), rv = hyp(ax - bx, ay - by) + CRU_HIT;
       if (rv - CRU_HIT >= CRU_FAST) { const [dc, dO] = cruRam(cruMass(c), [ax, ay], cruMass(o), [bx, by]), l = rv - CRU_HIT, hx = (ax - bx) / l, hy = (ay - by) / l; cruBreak(c, px, py, rv, -hx, -hy, null, false, dc); cruBreak(o, px, py, rv, hx, hy, null, false, dO); break; } // lancés l'un contre l'autre : ils s'enfoncent l'un dans l'autre, sans rebondir
       cruBreak(c, px, py, rv, 0, 0, null); cruBreak(o, px, py, rv, 0, 0, null); break; }
     if (c.dead) continue;
@@ -2412,23 +2412,32 @@ function cruCutClip(cv, L1, i0, j0, KX, KY) { // efface ce qui dépasse des droi
     g.beginPath(); g.moveTo(x - ny * R, y + nx * R); g.lineTo(x + ny * R, y - nx * R); g.lineTo(x + ny * R - nx * R, y - nx * R - ny * R); g.lineTo(x - ny * R - nx * R, y + nx * R - ny * R); g.closePath(); g.fill(); }
   g.restore();
 }
+// un bout d'une image de coque : le cadre i0, j0, W0 × H0, et seulement autour des cases données (une case de marge)
+function cruCropCv(cv, a0, b0, cells, i0, j0, W0, H0, K) {
+  const o = document.createElement('canvas'); o.width = W0 * K; o.height = H0 * K; const g = o.getContext('2d'); if (!g) return o; g.drawImage(cv, (a0 - i0) * K, (b0 - j0) * K);
+  const M = document.createElement('canvas'); M.width = W0; M.height = H0; const m = M.getContext('2d'), im = m.createImageData(W0, H0); for (const [i, j] of cells) for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { const x = i - i0 + a, y = j - j0 + b; if (x >= 0 && y >= 0 && x < W0 && y < H0) im.data[(y * W0 + x) * 4 + 3] = 255; } m.putImageData(im, 0, 0);
+  g.globalCompositeOperation = 'destination-in'; g.imageSmoothingEnabled = false; g.drawImage(M, 0, 0, W0 * K, H0 * K); g.globalCompositeOperation = 'source-over'; return o;
+}
 function infWreckDraw(w) { // morceau de croiseur : son image haute définition (refaite si ses couleurs ont changé ; pendant la fonte, pas plus de ~10 fois par seconde)
-  const now = performance.now();
-  if (!w.cv || (w.cvDirty && !(w.hdT && now - w.hdT < 100))) {
+  const now = performance.now(); if (w.swQ) sawPunch(w);
+  if (!w.cv || (w.cvDirty && !(w.hdT && now - w.hdT < 100) && !(w.swT && now - w.swT < 250))) { // (pendant que la boule le scie : l'image est entaillée directement, à chaque image du jeu)
     let i0 = 1e9, j0 = 1e9, i1 = -1e9, j1 = -1e9; const ct = cruCutOf(w); for (const [i, j] of ct ? [...w.g, ...ct.F] : w.g) { i0 = Math.min(i0, i); j0 = Math.min(j0, j); i1 = Math.max(i1, i); j1 = Math.max(j1, j); }
     const W0 = i1 - i0 + 1, H0 = j1 - j0 + 1, base = cruBaseCv(W0, H0), g = base.getContext('2d'); if (!g) return;
     const im = g.createImageData(W0, H0); w.g.forEach(([i, j], k) => { const [r, gg, b] = w.pix[k][2].split(',').map(Number), o = ((j - j0) * W0 + (i - i0)) * 4; im.data[o] = r; im.data[o + 1] = gg; im.data[o + 2] = b; im.data[o + 3] = 255; });
     if (ct) for (const [i, j, n] of ct.F) { const [r, gg, b] = w.pix[n][2].split(',').map(Number), o = ((j - j0) * W0 + (i - i0)) * 4; im.data[o] = r; im.data[o + 1] = gg; im.data[o + 2] = b; im.data[o + 3] = 255; }
     const T = w.cru != null && CRU_TEX.get(w.cru), reuse = w.cv && w.cvW === W0 && w.cvH === H0 ? w.cv : null, prev = w.cv;
     if (T && T.tex) { const cl2 = w.g.map(([i, j], k) => [i, j, w.pix[k][2]]); if (ct) for (const [i, j, n] of ct.F) { const cc = w.pix[n][2], own = T.col.get(i * 1000 + j); if (own !== undefined) cl2.push([i, j, cc === T.col.get(w.g[n][0] * 1000 + w.g[n][1]) ? own : cc]); } // (même rougeoiement que la case voisine)
+      if (w.swM && w.cv && w.cv.width === w.cvW * T.K) { w.mk = cruCropCv(w.cv, w.i0, w.j0, cl2, i0, j0, W0, H0, T.K); w.mkN = w.g.length; w.mkW = W0; w.mkH = H0; } w.swM = false; // (la forme laissée par la boule, telle quelle)
       if (!w.mk || w.mkN !== w.g.length || w.mkW !== W0 || w.mkH !== H0) { w.mk = cruMask(cl2, i0, j0, W0, H0, T.K, w.mk || null); if (ct) cruCutClip(w.mk, ct.L, i0, j0, T.K, T.K); w.mkN = w.g.length; w.mkW = W0; w.mkH = H0; } // (refait seulement si le morceau a perdu des cases)
       w.cv = cruCompose(T, cl2, i0, j0, W0, H0, reuse, w.mk); } // découpé dans la texture du croiseur
     else { g.putImageData(im, 0, 0); w.cv = cruHD(base, W0, H0, i0, w.cru || 0, reuse); if (ct) cruCutClip(w.cv, ct.L, i0, j0, w.cv.width / W0, w.cv.height / H0); }
     if (prev && prev !== w.cv) freeCv(prev);
-    w.i0 = i0; w.j0 = j0; w.cvW = W0; w.cvH = H0; w.cvDirty = false; w.hdT = now; w.shK = null; w.cvDs = null; // (image repeinte sur place : l'éclairage et l'assombrissement gardés sont à refaire)
+    w.i0 = i0; w.j0 = j0; w.cvW = W0; w.cvH = H0; w.cvDirty = false; w.hdT = now; w.shK = null; w.cvDs = null; if (w.lumP) for (const p of w.lumP) p.s = null; w.lumNs = null; // (image repeinte sur place : l'éclairage et l'assombrissement gardés sont à refaire)
   }
   ctx.save(); ctx.translate(w.x, w.y); ctx.rotate(w.ang); ctx.imageSmoothingEnabled = true;
-  cruShadedDraw(ctx, w, w.cv, w.i0 * w.cs - w.ox, w.j0 * w.csy - w.oy, w.cvW * w.cs, w.cvH * w.csy, w.x, w.y, w.ang, objLayerOn ? 0 : (w.shD || 0)); ctx.restore();
+  cruShadedDraw(ctx, w, w.cv, w.i0 * w.cs - w.ox, w.j0 * w.csy - w.oy, w.cvW * w.cs, w.cvH * w.csy, w.x, w.y, w.ang, objLayerOn ? 0 : (w.shD || 0));
+  if (w.fd) { const f = w.fd, a = 1 - (now - f.t) / 900; if (a <= 0 || !f.cv.width) w.fd = null; else { const a0 = ctx.globalAlpha; ctx.globalAlpha = a0 * a * a * (3 - 2 * a); ctx.drawImage(f.cv, f.i0 * w.cs - w.ox, f.j0 * w.csy - w.oy, f.W * w.cs, f.H * w.csy); ctx.globalAlpha = a0; } } // (vient de se détacher : sa lumière d'avant s'efface en douceur)
+  ctx.restore();
 }
 let cruBaseC = null; // toile de travail (1 pixel par case), réutilisée
 function cruBaseCv(W, H) { if (!cruBaseC) cruBaseC = document.createElement('canvas'); if (cruBaseC.width !== W || cruBaseC.height !== H) { cruBaseC.width = W; cruBaseC.height = H; } else cruBaseC.getContext('2d').clearRect(0, 0, W, H); return cruBaseC; }

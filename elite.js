@@ -353,8 +353,8 @@ function elTick() {
   if (!A.me.c.dead) { ship.x = A.me.c.x; ship.y = A.me.c.y; elGraze(A.me); }
   for (const s of live) if (!s.me && !s.c.dead) elGraze(s);
   if (A.sd) for (const s of A.ships) if (!s.sd || wt - s.sd.t > 2.5) s.sd = { x: s.c.x + elRnd(-320, 320), y: s.c.y + elRnd(-320, 320), t: wt }; // mort subite : la position approximative de chacun
-  if (!A.end) { const foes = A.ships.filter(s => !s.me && !s.c.dead).length; if (A.me.c.dead) elEnd(false, foes); else if (!foes) elEnd(true, 0); }
-  if (A.end && !A.fin) { const l = A.ships.filter(s => !s.c.dead); if (l.length < 2) { A.fin = performance.now(); if (l[0] && !l[0].me) { l[0].pts += 1000; if (l[0].net) netPop(1000, 'Arène remportée'); } } } // la bataille est finie, avec ou sans le joueur : le classement final s'affiche 3 s plus tard (elEndA)
+  if (!A.fin) { const l = A.ships.filter(s => !s.c.dead); if (l.length > 1) { if (A.me.c.dead && !A.end) elEnd(false, l.length); }
+    else { if (A.tie === undefined) A.tie = wt; if (!l.length || wt - A.tie >= EL_TIE) elWin(l[0] || elTie()); } } // la bataille est finie, avec ou sans le joueur : le classement final s'affiche 3 s plus tard (elEndA)
   if (net) { netSparks(true); if (netHost()) netSend(); }
   elCull();
 }
@@ -577,7 +577,7 @@ function sawTick() {
   for (const q of infSaws) { if (q.end) continue; if (!sawMove(q)) { sawEnd(q); continue; } q.n++;
     if (q.d >= LAS_R) { sawEnd(q); continue; }
     for (const b of B) { if (!b || b.gone || !b.star) continue; const d = hyp(b.x - q.x, b.y - q.y); if (b.bh) { if (!q.P && d < b.r * INF_LENS) { const T = lasPath(q.x, q.y, q.hx, q.hy, 0, true); q.P = T.P; q.i = 1; q.H = b; q.ox = b.x; q.oy = b.y; } if (q.P && q.H.i === b.i) q.H = b; } else if (d < b.r + q.r * 0.3) { sawEnd(q, true); break; } } if (q.end) continue;
-    if (sawShips(q)) continue; if (q.n % 2 === 0) for (const w of wrecks.slice()) sawWreck(q, w);
+    if (sawShips(q)) continue; for (const w of wrecks.slice()) sawWreck(q, w);
     if (q.n % 2) sawBelts(q); if (q.n % 3 === 0) sawBodies(q); }
   if (wrecks.some(w => w.dead)) wrecks = wrecks.filter(w => !w.dead); infSaws = infSaws.filter(q => !q.end || wt - q.end < 0.4);
 }
@@ -592,24 +592,42 @@ function sawShips(q) { // vrai si un bouclier l'arrête
   for (const c of infCru) { if (c.dead || !c.in || c.id === q.cid || Math.abs(c.x - q.x) > c.len || Math.abs(c.y - q.y) > c.len) continue; const s = c.el;
     if (s && s.g4 >= 1) { if (!cruInside(c, q.x, q.y, EL_SHD + q.r * 0.6)) continue; s.g4 = 0; elSpark(s, q.x + q.hx * q.r * 0.6, q.y + q.hy * q.r * 0.6, -q.hx, -q.hy, 90); sawEnd(q, true); return true; }
     if (!cruInside(c, q.x, q.y, q.r * 0.8)) continue;
-    if (s && q.el) elKill(q.el, c, c.cells.length); const S = cruSrc(c); c.dead = true; if (!c.gas) cruGas(c, S.cells.map(p => { const [x, y] = cruWorld(c, (p.i + 0.5) * S.F.cs - S.F.ox, (p.j + 0.5) * S.F.csy - S.F.oy); return { x, y }; }));
-    const o = cruPiece(S.cells, S.F, c.id, 1); o.vx = S.vx; o.vy = S.vy; o.w = c.w || 0; o.lv = 1; wrecks.push(o); flashes.push({ x: q.x, y: q.y, r: 50, t0: performance.now(), rgb: '255,255,255', dur: 220 }); sawWreck(q, o); } // la coque, encore d'un bloc : la boule la découpe peu à peu
+    if (s && q.el) elKill(q.el, c, c.cells.length, '', 'boule'); const S = cruSrc(c); c.dead = true; if (!c.gas) cruGas(c, S.cells.map(p => { const [x, y] = cruWorld(c, (p.i + 0.5) * S.F.cs - S.F.ox, (p.j + 0.5) * S.F.csy - S.F.oy); return { x, y }; }));
+    const o = cruPiece(S.cells, S.F, c.id, 1); o.vx = S.vx; o.vy = S.vy; o.w = c.w || 0; o.lv = 1; o.lum = c.lum; if (c.cv && c.cv.width) sawAdopt(o, c.cv, 0, 0, c.gw, 0, c.lumP); wrecks.push(o); flashes.push({ x: q.x, y: q.y, r: 50, t0: performance.now(), rgb: '255,255,255', dur: 220 }); sawWreck(q, o); } // la coque, encore d'un bloc : la boule la découpe peu à peu
   if (q.el) for (const o of elA.ships) { if (o === q.el || o.c.dead) continue; const d = hyp(o.c.x - q.x, o.c.y - q.y), m = q.near.get(o); if (d < 260) q.near.set(o, 1); else if (d > 330 && m === 1) { q.near.set(o, 2); elPts(100, 'Tir esquivé', o); } }
   return false;
 }
+// l'entaille se voit tout de suite, au plus près de la boule : on l'efface dans l'image déjà prête du morceau (et dans ses copies éclairées), bord
+// arrondi et incandescent compris, au lieu de refaire toute l'image. Un morceau qui se détache reprend de même son bout d'image
+function sawMark(q, w, lx, ly) { // le chemin de la boule dans le repère de la coque
+  const G = q.gp || (q.gp = new Map()), x = lx + w.ox, y = ly + w.oy, o = G.get(w) || [x, y]; G.set(w, [x, y]); if (w.cv) (w.swQ = w.swQ || []).push([o[0], o[1], x, y, q.r]); w.swT = performance.now(); w.swM = true;
+}
+function sawPunch(w) {
+  const Q = w.swQ; w.swQ = null; if (!w.cv || !w.cv.width || !w.cvW) return; const cs = Math.max(w.cs, w.csy), L1 = [w.cv]; for (const p of w.lumP || []) if (p.s === w.cv) L1.push(p.cv); if (w.lumN && w.lumNs === w.cv) L1.push(w.lumN);
+  const me = { i0: w.i0, j0: w.j0, W: w.cvW, H: w.cvH }; if (w.fd) L1.push(w.fd.cv);
+  for (const cv of L1) { const fr = w.fd && cv === w.fd.cv ? w.fd : me, g = cv.getContext('2d'), kx = cv.width / fr.W / w.cs, ky = cv.height / fr.H / w.csy; g.save(); g.globalAlpha = 1; g.setTransform(kx, 0, 0, ky, -fr.i0 * w.cs * kx, -fr.j0 * w.csy * ky); g.lineCap = g.lineJoin = 'round';
+    const go = (d, col) => { g.strokeStyle = col; for (const [a, b, x, y, r] of Q) { g.lineWidth = 2 * (r + d); g.beginPath(); g.moveTo(a, b); g.lineTo(x + 0.01, y); g.stroke(); } };
+    if (cv !== w.lumN) { g.globalCompositeOperation = 'source-atop'; [[2.9, 3], [2.2, 2], [1.4, 1], [0.6, 0]].forEach(([d, k]) => go(d * cs, `rgb(${MOLT[k]})`)); }
+    g.globalCompositeOperation = 'destination-out'; go(0, '#000'); g.restore(); }
+}
+function sawAdopt(o, cv, a0, b0, cw, dl, P) { // o : nouveau morceau ; cv : l'image dont il vient (cadre a0, b0, large de cw cases)
+  let i0 = 1e9, j0 = 1e9, i1 = -1e9, j1 = -1e9; for (const [i, j] of o.g) { if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j; } const W0 = i1 - i0 + 1, H0 = j1 - j0 + 1, K = cv.width / cw; if (!(K >= 1)) return;
+  o.cv = cruCropCv(cv, a0, b0, o.g, i0, j0, W0, H0, K); o.i0 = i0; o.j0 = j0; o.cvW = W0; o.cvH = H0; o.cvDirty = true; o.swM = true; o.hdT = performance.now() + 150 + dl; const s = P && P.find(p => p.s === cv && p.cv.width); if (s) o.fd = { cv: cruCropCv(s.cv, a0, b0, o.g, i0, j0, W0, H0, s.cv.width / cw), i0, j0, W: W0, H: H0, t: performance.now() }; // (son image complète : un peu plus tard, un morceau à la fois)
+}
 function sawWreck(q, w) { // la boule ronge la carcasse sur sa largeur ; ce qui n'y tient plus se détache
   if (!w.cru || w.dead || !w.g || !w.pix.length || hyp(w.x - q.x, w.y - q.y) > w.rc + q.r * 1.3) return;
-  const ca = Math.cos(w.ang), sa = Math.sin(w.ang), lx = (q.x - w.x) * ca + (q.y - w.y) * sa, ly = -(q.x - w.x) * sa + (q.y - w.y) * ca, cs = Math.max(w.cs, w.csy), out = new Set(), r2 = q.r * q.r, sz = Math.max(0.6, cs * scale * 0.5);
+  const ca = Math.cos(w.ang), sa = Math.sin(w.ang), lx = (q.x - w.x) * ca + (q.y - w.y) * sa, ly = -(q.x - w.x) * sa + (q.y - w.y) * ca, cs = Math.max(w.cs, w.csy), out = new Set(), r2 = Math.max(1, q.r - cs * 0.7) ** 2, sz = Math.max(0.6, cs * scale * 0.5); sawMark(q, w, lx, ly);
   w.pix.forEach((p, n) => { const a = p[0] - lx, b = p[1] - ly; if (a * a + b * b < r2) out.add(n); }); if (!out.size) return;
-  const st = Math.max(1, Math.ceil(out.size / 26)); let k = 0; for (const n of out) { if (k++ % st) continue; const p = w.pix[n], X = w.x + p[0] * ca - p[1] * sa, Y = w.y + p[0] * sa + p[1] * ca, a = Math.atan2(Y - q.y, X - q.x) + Math.PI / 2 + elRnd(-0.5, 0.5), v = elRnd(30, 150), f = elRnd(0.4, 1.7); particles.push({ x: X, y: Y, vx: w.vx + Math.cos(a) * v - q.hx * 12, vy: w.vy + Math.sin(a) * v - q.hy * 12, life: f, max: 1.7, rgb: Math.random() < 0.65 ? MOLT[elInt(4)] : p[2], sz: sz * elRnd(0.5, 1) }); } // la gerbe part de côté, comme sous une scie
+  const st = Math.max(1, Math.ceil(out.size / 13)); let k = 0; for (const n of out) { if (k++ % st) continue; const p = w.pix[n], X = w.x + p[0] * ca - p[1] * sa, Y = w.y + p[0] * sa + p[1] * ca, a = Math.atan2(Y - q.y, X - q.x) + Math.PI / 2 + elRnd(-0.5, 0.5), v = elRnd(30, 150), f = elRnd(0.4, 1.7); particles.push({ x: X, y: Y, vx: w.vx + Math.cos(a) * v - q.hx * 12, vy: w.vy + Math.sin(a) * v - q.hy * 12, life: f, max: 1.7, rgb: Math.random() < 0.65 ? MOLT[elInt(4)] : p[2], sz: sz * elRnd(0.5, 1) }); } // la gerbe part de côté, comme sous une scie
   const vx = w.vx, vy = w.vy; cruTrim(w, n => !out.has(n)); if (w.pix.length < 14) { cruWreckEnd(w, { vx, vy }, false); return; }
-  { const c1 = Math.cos(w.ang), s1 = Math.sin(w.ang), l1 = (q.x - w.x) * c1 + (q.y - w.y) * s1, l2 = -(q.x - w.x) * s1 + (q.y - w.y) * c1, edge = [], R = q.r + cs * 3; w.pix.forEach((p, n) => { if (MOLT_SET.has(p[2])) return; const d = Math.hypot(p[0] - l1, p[1] - l2); if (d < R) { const f = (d - q.r) / (cs * 3); edge.push([n, f, p[2]]); p[2] = MOLT[Math.max(0, Math.min(4, Math.floor(f * 4)))]; p[3] = 0; } }); if (edge.length) { infMelt.push({ w, edge, t0: wt, dur: 9 }); w.cvDirty = true; } }
+  { const c1 = Math.cos(w.ang), s1 = Math.sin(w.ang), l1 = (q.x - w.x) * c1 + (q.y - w.y) * s1, l2 = -(q.x - w.x) * s1 + (q.y - w.y) * c1, edge = [], R = q.r + cs * 3; w.pix.forEach((p, n) => { if (MOLT_SET.has(p[2])) return; const d = Math.hypot(p[0] - l1, p[1] - l2); if (d < R) { const f = Math.max(0, (d - q.r) / (cs * 3)); edge.push([n, f, p[2]]); p[2] = MOLT[Math.max(0, Math.min(4, Math.floor(f * 4)))]; p[3] = 0; } }); if (edge.length) { infMelt.push({ w, edge, t0: wt, dur: 9 }); w.cvDirty = true; } }
   const parts = cruComps(w.g.map(([i, j], n) => [i, j, w.pix[n][2], n]), 1); if (parts.length < 2) return;
   const F = { x: w.x, y: w.y, ang: w.ang, cs: w.cs, csy: w.csy, ox: w.ox, oy: w.oy }, c1 = Math.cos(w.ang), s1 = Math.sin(w.ang), M = infMelt.filter(m => m.w === w), base = new Map(); for (const m of M) for (const e of m.edge) base.set(e[0], e[2]);
-  w.dead = true; if (w.cv) { freeCv(w.cv); w.cv = null; }
+  if (w.swQ) sawPunch(w); const cv0 = w.cv; w.dead = true; w.cv = null; let nk = 0;
   for (const l of parts) { if (l.length < 14) { for (const [, , , n] of l) { const p = w.pix[n], a = Math.random() * 6.3, v = elRnd(5, 40), f = elRnd(0.8, 2.4); particles.push({ x: w.x + p[0] * c1 - p[1] * s1, y: w.y + p[0] * s1 + p[1] * c1, vx: vx + Math.cos(a) * v, vy: vy + Math.sin(a) * v, life: f, max: 2.4, rgb: p[2], sz }); } continue; }
-    const o = cruPiece(l.map(([i, j, c, n]) => ({ i, j, col: base.get(n) || c })), F, w.cru, w.hits || 1), dx = o.x - w.x, dy = o.y - w.y, sg = (o.x - q.x) * q.hy - (o.y - q.y) * q.hx > 0 ? 1 : -1, v = 5 + 9 * 300 / (l.length + 300); o.vx = vx - w.w * dy + q.hy * sg * v; o.vy = vy + w.w * dx - q.hx * sg * v; o.w = w.w + sg * elRnd(0.02, 0.07); o.lv = w.lv || 1; o.sfT = wt;
+    const o = cruPiece(l.map(([i, j, c, n]) => ({ i, j, col: base.get(n) || c })), F, w.cru, w.hits || 1), dx = o.x - w.x, dy = o.y - w.y, sg = (o.x - q.x) * q.hy - (o.y - q.y) * q.hx > 0 ? 1 : -1, v = 5 + 9 * 300 / (l.length + 300); o.vx = vx - w.w * dy + q.hy * sg * v; o.vy = vy + w.w * dx - q.hx * sg * v; o.w = w.w + sg * elRnd(0.02, 0.07); o.lv = w.lv || 1; o.sfT = wt; if (w.lum) o.lum = { ...w.lum }; if (cv0 && cv0.width) sawAdopt(o, cv0, w.i0, w.j0, w.cvW, 70 * nk++, w.lumP); q.gp.set(o, q.gp.get(w));
     const rk = new Map(l.map((p, n) => [p[3], n])); for (const m of M) { const edge = m.edge.filter(e => rk.has(e[0])).map(e => [rk.get(e[0]), e[1], e[2]]); if (edge.length) { infMelt.push({ w: o, edge, t0: m.t0, dur: m.dur }); for (const [n, f, c] of edge) { const h = Math.floor((f + (wt - m.t0) / m.dur * 1.6) * 4); o.pix[n][2] = h >= 5 ? c : MOLT[Math.max(0, h)]; } } } wrecks.push(o); }
+  if (cv0) freeCv(cv0);
 }
 function sawBodies(q) { // planètes et lunes : creusées sur sa largeur à mesure qu'elle entre, puis ouvertes en deux quand elle atteint le milieu
   let ch = false; const n00 = L.planets.length; for (const b of B) { const i = b.i; if (b.gone || b.star || b.bh || (i === 0 && infMode) || i >= n00 || !movable(i)) continue; const X = q.x - b.x, Y = q.y - b.y, d = hyp(X, Y); if (d > b.r + q.r) continue; const D = dynBody(i); if (!D.h[i]) continue;
@@ -667,9 +685,9 @@ function elLas(l, c) { if (c && !c.dead) { [l.x0, l.y0] = elNose(c); l.hx = Math
 // plus un croiseur est fin, plus il est dur à toucher : ses points sont multipliés (d'après la surface de sa silhouette)
 const elCoef = c => { if (c.kf) return c.kf; const H = cruConvex(c.cells.map(([i, j]) => [(i + 0.5) / c.gw, (j + 0.5) / c.gh * c.wd / c.len])); let a = 0; H.forEach((p, k) => { const q = H[(k + 1) % H.length]; a += p[0] * q[1] - p[1] * q[0]; }); return (c.kf = Math.max(0.6, Math.min(1.5, Math.round(Math.sqrt(0.26 / (Math.abs(a) / 2)) * 10) / 10))); };
 const elCoefs = [], elCoefM = m => elCoefs[m] || (elCoefs[m] = elCoef(cruNew({ ...elDef({ ...elPick, m }), thumb: true }, 0)));
-function elHit(l, o) { elKill(l.el, o, o.cells.length); }
-function elKill(by, o, n, how = '') { // by a détruit le croiseur o, dont il restait n cases
-  const s = o.el; if (!s || s === by) return; s.by = by; const k = Math.round(n / o.n0 * 100), q = elCoef(o), t = q === 1 ? '' : ` ×${String(q).replace('.', ',')}`; elFeat(by);
+function elHit(l, o) { elKill(l.el, o, o.cells.length, '', 'laser'); }
+function elKill(by, o, n, how = '', arme = '') { // by a détruit le croiseur o, dont il restait n cases
+  const s = o.el; if (!s || s === by) return; s.by = by; elHurt(by, s); elMort(s, arme || how); const k = Math.round(n / o.n0 * 100), q = elCoef(o), t = q === 1 ? '' : ` ×${String(q).replace('.', ',')}`; elFeat(by); s.ko = Math.round(5 * k * q) + Math.round((s.hu ? 1000 : EL_BOTS[s.lv].pts) * q); // (ce que sa perte a rapporté)
   elPts(Math.round(5 * k * q), `Dégâts ${k} %${t}`, by); elPts(Math.round((s.hu ? 1000 : EL_BOTS[s.lv].pts) * q), `${CRU_LABEL[o.m]} abattu${[2, 4, 12, 19, 21, 22, 26].includes(o.m) ? 'e' : ''}${how}${t}`, by); if (by.me) elA.kills++;
 }
 // les exploits : premier sang, doublé (2 en moins de 10 s), rampage (3), domination (5). Annoncés en haut de l'écran, quand on est tranquille
@@ -690,17 +708,42 @@ function elSayDraw(txt, now, hy) {
   ctx.shadowColor = 'rgba(0,0,0,.8)'; ctx.shadowBlur = 5; if ('letterSpacing' in ctx) ctx.letterSpacing = '1.5px'; txt(t, x + iw + 9, y + 0.5, f, '#fff', 'left'); if (who && 'letterSpacing' in ctx) ctx.letterSpacing = '0px'; if (who) txt(who, x + iw + 9 + w + 9, y + 1, f2, `rgb(${c.las})`, 'left'); ctx.restore();
 }
 function elRock(c, b, n) { // un astre touche le croiseur c : si c'est un morceau de planète coupée par quelqu'un, les points sont pour lui
-  const by = L._dyn && L._dyn.own && L._dyn.own[b.i], s = c.el; if (!by || by === s || by.c.dead) return;
+  const by = L._dyn && L._dyn.own && L._dyn.own[b.i], s = c.el; if (!by || by === s || (by.c.dead && (elA.tie === undefined || elA.fin))) return;
   if (c.dead) { if (!s.by) elKill(by, c, n, ' par un débris'); return; }
-  const h = s.rk || (s.rk = new Set()); if (h.has(b.i)) return; h.add(b.i); elPts(100, 'Touché par un débris', by); // (abîmé ou arrêté par son bouclier : une fois par morceau)
+  const h = s.rk || (s.rk = new Set()); if (h.has(b.i)) return; h.add(b.i); elHurt(by, s); elPts(100, 'Touché par un débris', by); // (abîmé ou arrêté par son bouclier : une fois par morceau)
 }
 function elCut(l, i) { elPts(100, isMoonOrbit(i) ? 'Lune détruite' : 'Planète détruite', l.el); }
-function elPts(n, txt, s = elA && elA.me) { if (!elA) return; if (s.net) { if (!s.c.dead) { s.pts += n; netPop(n, txt); } return; } if (!s.me) { s.pts += n; return; } if (elA.end) return; // (les adversaires marquent des points selon les mêmes règles, même une fois le joueur éliminé)
+function elPts(n, txt, s = elA && elA.me) { if (!elA) return; if (s.net) { if (!s.c.dead || (elA.tie !== undefined && !elA.fin)) { s.pts += n; netPop(n, txt); } return; } if (!s.me) { s.pts += n; return; } if (elA.end) return; // (les adversaires marquent des points selon les mêmes règles, même une fois le joueur éliminé)
   elA.score += n; elA.pops.push({ n, txt, t: performance.now() }); if (elA.pops.length > 4) elA.pops.shift(); }
-function elDied(s) { if (s.me && elPick.al) { elPick.r = elAny(); elSavePick(); } /* mode aléatoire : un autre croiseur pour la prochaine partie */ s.deadT = wt; for (const o of elA.ships) if (o.tgt === s) o.tgt = null; }
+function elDied(s) { if (s.me && elPick.al) { elPick.r = elAny(); elSavePick(); } /* mode aléatoire : un autre croiseur pour la prochaine partie */ s.deadT = wt;
+  if (s.mortT !== wt) { let d0 = 1e9; for (const b of B) { if (b.gone) continue; const d = hyp(b.x - s.c.x, b.y - s.c.y) - b.r; if (d < d0) { d0 = d; s.mort = b.bh ? 'trou noir' : b.star ? 'étoile' : 'astre'; } } } // ni tir ni choc : l'astre le plus proche
+  for (const o of elA.ships) if (o.tgt === s) o.tgt = null; }
 function elGraze(s) { // frôler un astre : des points, une fois par passage
   const c = s.c; if (Math.round(wt / DT) % 6 || wt < elA.go) return; for (const b of B) { if (b.gone) { continue; } const d = hyp(b.x - c.x, b.y - c.y), R = b.bh ? b.r * INF_LENS : b.star ? b.r * 1.15 : b.r, g = d - R - c.len * 0.35, G = s.gr || (s.gr = new Map());
     if (g < 60 && !G.has(b.i)) G.set(b.i, false); else if (g > 110 && G.has(b.i)) { if (!G.get(b.i)) elPts(b.bh ? 200 : b.star ? 100 : 50, b.bh ? 'Trou noir frôlé' : b.star ? 'Étoile frôlée' : 'Frôlement', s); G.delete(b.i); } }
+}
+// ----- la fin de la bataille -----
+// Le dernier debout gagne. Si les derniers meurent presque en même temps (à EL_TIE près) :
+//  - ils se sont abattus l'un l'autre : le plus rapide gagne, celui qui a abattu l'autre en premier (au même instant : le score de la partie) ;
+//  - un seul a abattu l'autre : il gagne ; - morts de la même manière : le score ;
+//  - sinon : celui qui a touché l'autre en dernier, si c'était il y a moins de EL_TOUCH ; à défaut, le score. Mêmes règles pour les joueurs et les adversaires
+const EL_TOUCH = 10;
+const EL_TIE = 0.5;
+function elHurt(by, o) { if (by && o && by !== o) (by.dl || (by.dl = new Map())).set(o, wt); } // dernière fois que l'un a touché l'autre
+function elMort(s, k) { if (s) { s.mort = k; s.mortT = wt; } } // de quoi il meurt, à ce pas de jeu
+function elClash(a, b) { if (a && b) { elHurt(a, b); elHurt(b, a); elMort(a, 'choc'); elMort(b, 'choc'); } } // deux croiseurs se percutent
+const elScore = s => s.me ? elA.score : s.pts;
+function elTie() {
+  const l = elA.ships.filter(s => s.deadT >= elA.tie - 1e-6), pts = (p, q) => elScore(q) - elScore(p) || (q.nk || 0) - (p.nk || 0);
+  if (l.length === 2) { const [p, q] = l, kp = q.by === p, kq = p.by === q, t = (a, b) => { const v = a.dl && a.dl.get(b); return v !== undefined && b.deadT - v < EL_TOUCH ? v : -1; }, d = kp && kq ? p.deadT - q.deadT : kp !== kq ? (kp ? 1 : -1) : p.mort === q.mort ? 0 : t(p, q) - t(q, p);
+    if (Math.abs(d) > 1e-6) return d > 0 ? p : q;
+    if (kp && kq) { const a = elScore(p) - q.ko, b = elScore(q) - p.ko; if (a !== b) return a > b ? p : q; } } // abattus au même instant : le score d'avant cet échange (abattre un joueur rapporte plus qu'abattre un petit adversaire)
+  return l.sort(pts)[0];
+}
+const elOrder = () => { const A = elA, t = s => s.c.dead ? s.deadT : 1e9; return [...A.ships].sort((p, q) => (q === A.win) - (p === A.win) || t(q) - t(p) || elScore(q) - elScore(p)); }; // le classement
+function elWin(w) {
+  const A = elA; A.fin = performance.now(); A.win = w; if (w && !w.me) { w.pts += 1000; if (w.net) netPop(1000, 'Arène remportée'); }
+  if (!A.end) elEnd(w === A.me, elOrder().indexOf(A.me));
 }
 // l'écran de fin : 3 s après la victoire de quelqu'un (nous ou un autre), il arrive en fondu. Éliminé pendant que la bataille continue, le
 // classement provisoire vient comme avant ; s'il est encore affiché quand quelqu'un gagne, il reste, et le classement final le remplace 3 s après
@@ -963,7 +1006,7 @@ function elHud() {
     ctx.save(); ctx.globalAlpha = (A.end ? 0.85 : hud * 0.85) * nr; ctx.translate(cx + dx * f, cy + dy * f); ctx.rotate(Math.atan2(dy, dx)); ctx.fillStyle = `rgb(${o.c.las})`; ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(-5, -6); ctx.lineTo(-2, 0); ctx.lineTo(-5, 6); ctx.closePath(); ctx.fill(); ctx.restore();
     if (o.net && o.nom) { ctx.save(); ctx.globalAlpha = (A.end ? 0.85 : hud * 0.85) * nr; ctx.font = `700 11px ${FONT}`; const m = ctx.measureText(o.nom).width / 2 + 5; txt(o.nom, Math.max(m, Math.min(W - m, cx + dx * f)), cy + dy * f + 16, `700 11px ${FONT}`, `rgb(${o.c.las})`); ctx.restore(); } } // en ligne : le pseudo de l'autre joueur sous sa flèche
   if (!A.end) { const T = [[A.go - 2.4, '3'], [A.go - 1.6, '2'], [A.go - 0.8, '1'], [A.go, 'Engagement']]; for (let i = 0; i < 4; i++) { const e = (wt - T[i][0]) / (i < 3 ? 0.8 : 1.3); if (e < 0 || e >= 1) continue; ctx.globalAlpha = Math.min(1, (1 - e) * 2.2); const z = 1.35 - 0.35 * Math.min(1, e * 5); ctx.save(); ctx.translate(W / 2, hy + 86); ctx.scale(z, z); txt(T[i][1], 0, 0, `800 ${i < 3 ? 84 : 44}px ${FONT}`); ctx.restore(); } }
-  else { const a = elEndA(now); if (a > 0) { ctx.globalAlpha = a; const [b1, b2] = endBtns(), rh = 25, ly = b1.y - 22 - rh * elLast.length, rows = [...A.ships].sort((p, q) => (q.c.dead ? q.deadT : 1e9) - (p.c.dead ? p.deadT : 1e9)), won = A.end.won, fh = Math.max(14, Math.min(21, (ly - 40 - safeTop - (won ? 130 : 152)) / rows.length)), fy = ly - 34 - fh * rows.length, ty = fy - (won ? 78 : 100), top = ty - 90, g = ctx.createLinearGradient(0, top, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.25, 'rgba(0,0,0,0.62)'); g.addColorStop(1, 'rgba(0,0,0,0.88)'); ctx.fillStyle = g; ctx.fillRect(0, top, W, H);
+  else { const a = elEndA(now); if (a > 0) { ctx.globalAlpha = a; const [b1, b2] = endBtns(), rh = 25, ly = b1.y - 22 - rh * elLast.length, rows = elOrder(), won = A.end.won, fh = Math.max(14, Math.min(21, (ly - 40 - safeTop - (won ? 130 : 152)) / rows.length)), fy = ly - 34 - fh * rows.length, ty = fy - (won ? 78 : 100), top = ty - 90, g = ctx.createLinearGradient(0, top, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.25, 'rgba(0,0,0,0.62)'); g.addColorStop(1, 'rgba(0,0,0,0.88)'); ctx.fillStyle = g; ctx.fillRect(0, top, W, H);
       A.pty = ty; txt(A.end.won ? 'Arène remportée !' : 'Croiseur détruit', W / 2, ty, `800 24px ${FONT}`); txt(`${infFmt(A.score)} pts`, W / 2, ty + 32, `800 22px ${FONT}`, '#ffd60a'); if (!won) txt(A.rec ? 'Nouveau score max !' : `Score max ${infFmt(elBest)}`, W / 2, ty + 57, `600 13px ${FONT}`, A.rec ? '#30d158' : 'rgba(255,255,255,.7)');
       { if (A.finT) ctx.globalAlpha = a * Math.min(1, (now - A.finT) / EL_FADE); txt(A.finS ? 'Classement' : 'Classement provisoire · bataille en cours', W / 2, fy - 13, `700 11.5px ${FONT}`, 'rgba(255,255,255,.5)'); const w = Math.min(290, W - 50), x0 = W / 2 - w / 2; // tous les croiseurs, du dernier debout au premier abattu
         rows.forEach((o, i) => { const y = fy + fh * (i + 0.5), c = o.c, on = !c.dead && !A.finS; if (o.me) { ctx.fillStyle = 'rgba(255,255,255,.13)'; ctx.beginPath(); ctx.roundRect(x0 - 8, y - fh / 2 + 0.5, w + 16, fh - 1, 7); ctx.fill(); }

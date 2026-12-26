@@ -147,7 +147,7 @@ function netSend() {
   if (H.evs.length) { m.ev = H.evs; H.evs = []; }
   if (H.pops.length) { m.po = H.pops; H.pops = []; }
   if (A.sd && !H.sd) { H.sd = true; m.sd = netR(A.sdT, 2); }
-  if (A.fin && !H.fin) { H.fin = true; m.fin = 1; m.k = A.ships.map(s => [Math.round(s.me ? A.score : s.pts), s.g4, netR(s.gm, 2)]); }
+  if (A.fin && !H.fin) { H.fin = true; m.fin = 1 + A.ships.indexOf(A.win); m.k = A.ships.map(s => [Math.round(s.me ? A.score : s.pts), s.g4, netR(s.gm, 2)]); }
   A.ships.forEach((s, k) => { if (s.sh && s.sh !== s.shN) { s.shN = s.sh; add('sh', [k, Math.round(s.sh.lx), Math.round(s.sh.ly), s.sh.up ? 1 : 0]); }
     if (!s.c.dead && s.c.cells !== H.c[k] && (n % 24 === 0 || (n % 12 === 0 && near(s.c.x, s.c.y, 200)))) { H.c[k] = s.c.cells; add('c', [k, ...netRuns(s.c.cells, s.base)]); } });
   for (const l of infLasers) if (l.el && l.P) add('l', [l.el.k, netR(l.t0, 3), l.P.flat().map(v => Math.round(v))]);
@@ -215,16 +215,16 @@ function netApply(m) {
   if (m.sd !== undefined) { A.sd = true; A.sdT = m.sd; }
   for (const [k, lx, ly, up] of m.sh || []) A.ships[k].sh = { lx, ly, t: now, up: !!up };
   for (const [k, r, x] of m.c || []) { const s = A.ships[k], c = s.c; if (c.dead) continue; c.cells = netCells([r, x], s.base); c.sil = null; cruRender(c); }
-  for (const [k, t] of m.x || []) { const s = A.ships[k]; if (s.c.dead) continue; s.c.dead = true; s.gas4 = true; elDied(s); s.deadT = t; }
+  for (const [k, t] of m.x || []) { const s = A.ships[k]; if (s.c.dead) continue; if (infSaws.length && s.c.cv && s.c.cv.width) s.cvS = { cv: cruCopy(s.c.cv), i0: 0, j0: 0, cvW: s.c.gw }; s.c.dead = true; s.gas4 = true; elDied(s); s.deadT = t; }
   if ((m.x || []).length) { infCru = infCru.filter(c => !c.dead); cruFree(); }
   { const L1 = m.l || []; for (const l of infLasers) if (!L1.some(q => l.el.k === q[0] && Math.abs(l.t0 - q[1]) < 0.01)) l.off = true; infLasers = infLasers.filter(l => !l.off);
     for (const [k, t0, f] of L1) { let l = infLasers.find(q => q.el.k === k); const s = A.ships[k], P = []; for (let i = 0; i < f.length; i += 2) P.push([f[i], f[i + 1]]); if (!l) infLasers.push(l = { el: s, t0, rgb: s.c.las, cid: s.c.id, key: s.c.id + ':' + t0 }); l.P = P; [l.x0, l.y0] = P[0]; [l.x1, l.y1] = P[P.length - 1]; } }
-  { const Q = m.q || []; infSaws = Q.map(([k, t0, x, y, hx, hy, v, r, end]) => { const o = infSaws.find(q => q.k === k && Math.abs(q.t0 - t0) < 0.01), d = v * (wt - m.T), s = A.ships[k], n = { k, el: s, cid: s.c.id, rgb: s.c.las, t0, hx, hy, v, r, end, x: x + hx * d, y: y + hy * d }; if (o && !end) { n.x = o.x + (n.x - o.x) * 0.35; n.y = o.y + (n.y - o.y) * 0.35; } return n; }); }
+  { const Q = m.q || []; infSaws = Q.map(([k, t0, x, y, hx, hy, v, r, end]) => { const o = infSaws.find(q => q.k === k && Math.abs(q.t0 - t0) < 0.01), d = v * (wt - m.T), s = A.ships[k], n = { k, el: s, cid: s.c.id, rgb: s.c.las, gp: o && o.gp, t0, hx, hy, v, r, end, x: x + hx * d, y: y + hy * d }; if (o && !end) { n.x = o.x + (n.x - o.x) * 0.35; n.y = o.y + (n.y - o.y) * 0.35; } return n; }); }
   // épaves
   for (const [k, a, b, c, e, l] of m.ct || []) cruCutPut(A.ships[k].c.id, { a, b, c, e, k: l });
   for (const [id, k, r, x, cs, csy, ox, oy, X, Y, vx, vy, ang, w, mt] of m.w || []) { const s = A.ships[k], g = netCells([r, x], s.base), pix = g.map(([i, j, c]) => [(i + 0.5) * cs - ox, (j + 0.5) * csy - oy, c]), o = G.w.get(id) || {}, st = Math.max(1, Math.round(pix.length / 50)), nw = !G.w.has(id);
     infMelt = infMelt.filter(q => q.w !== o); Object.assign(o, { x: X, y: Y, vx, vy, ang, w, pix, g: g.map(q => [q[0], q[1]]), cs, csy, ox, oy, rc: Math.max(...pix.map(p => hyp(p[0], p[1]))) + Math.max(cs, csy), sz: Math.max(0.6, cs * scale * 0.5), body: true, cru: s.c.id, hits: o.hits || 0, cvDirty: true, cp: pix.filter((_, q) => q % st === 0), ckS: null });
-    if (nw) { G.w.set(id, o); wrecks.push(o); } for (const [t0, dur, I, F] of mt) { const edge = I.map((n, q) => [n, F[q] / 20, pix[n] && pix[n][2]]).filter(q => q[2]); infMelt.push({ w: o, edge, t0, dur }); for (const [n, f, c] of edge) { const q = Math.min(5, Math.floor((f + (wt - t0) / dur * 1.6) * 4)); pix[n][2] = q >= 5 ? c : MOLT[Math.max(0, q)]; } } }
+    if (nw) { if (infSaws.length) { const p = [...G.w.values()].filter(q => q !== o && q.cru === o.cru && !q.dead && q.swT && q.cv && q.cv.width).find(q => { const S = new Set(q.g.map(([i, j]) => i * 1000 + j)); return o.g.every(([i, j], n) => n % 9 || S.has(i * 1000 + j)); }) || s.cvS; /* celui dont il vient : il contient ses cases */ if (p) { if (p.swQ) sawPunch(p); sawAdopt(o, p.cv, p.i0, p.j0, p.cvW, 0, p.lumP); if (p === s.cvS) { freeCv(p.cv); s.cvS = null; } if (p.lum) o.lum = { ...p.lum }; } } G.w.set(id, o); wrecks.push(o); } for (const [t0, dur, I, F] of mt) { const edge = I.map((n, q) => [n, F[q] / 20, pix[n] && pix[n][2]]).filter(q => q[2]); infMelt.push({ w: o, edge, t0, dur }); for (const [n, f, c] of edge) { const q = Math.min(5, Math.floor((f + (wt - t0) / dur * 1.6) * 4)); pix[n][2] = q >= 5 ? c : MOLT[Math.max(0, q)]; } } }
   for (const [id, x, y, vx, vy, a, w] of m.wp || []) { const o = G.w.get(id); if (o) { o.ex = x - o.x; o.ey = y - o.y; if (hyp(o.ex, o.ey) > 40) { o.x = x; o.y = y; o.ex = o.ey = 0; } o.vx = vx; o.vy = vy; o.ang = a; o.w = w; } }
   for (const id of m.wx || []) { const o = G.w.get(id); if (!o) continue; G.w.delete(id); o.dead = true; if (o.cv) { freeCv(o.cv); o.cv = null; } }
   if (m.wx) wrecks = wrecks.filter(w => !w.dead);
@@ -239,7 +239,7 @@ function netApply(m) {
   for (const [x, y, vx, vy, life, sz] of m.sp || []) if (sparks.length < 1400) sparks.push({ x, y, vx, vy, age: 0, life, sz });
   for (const [o, f] of m.p || []) for (let i = 0; i < f.length; i += 7) particles.push({ x: f[i], y: f[i + 1], vx: f[i + 2], vy: f[i + 3], life: f[i + 4] < 0 ? Infinity : f[i + 4], max: f[i + 5], ...(f[i + 6] ? { sz: f[i + 6] } : {}), ...o });
   // la fin, une fois tout le reste à jour
-  if (m.fin && !A.fin) { A.fin = now; if (!A.me.c.dead && !A.end) elEnd(true, 0); }
+  if (m.fin && !A.fin) { A.fin = now; A.win = A.ships[m.fin - 1]; if (!A.end) elEnd(A.win === A.me, elOrder().indexOf(A.me)); }
 }
 function netTick() { // un pas de jeu chez l'invité : tout glisse sur sa lancée entre deux nouvelles de l'hôte
   const A = elA, G = net.g, now = performance.now(); if (!G.sync || now - net.lastS > 1500) { netInput(); return; }
@@ -250,9 +250,9 @@ function netTick() { // un pas de jeu chez l'invité : tout glisse sur sa lancé
     c.x += c.dvx * DT; c.y += c.dvy * DT; c.a += c.w * DT; if (s.ex || s.ey || s.ea) { const k = s.me ? 0.08 : 0.14; c.x += s.ex * k; c.y += s.ey * k; c.a += s.ea * k; s.ex *= 1 - k; s.ey *= 1 - k; s.ea *= 1 - k; }
     if (s.aim) { s.aimT += DT; elRay(s); } else s.on = null; }
   infLasers = infLasers.filter(l => wt - l.t0 < 0.8); for (const l of infLasers) { const c = l.el.c; if (!c.dead) l.P[0] = elNose(c); }
-  for (const q of infSaws) if (!q.end) { q.x += q.hx * q.v * DT; q.y += q.hy * q.v * DT; }
+  for (const q of infSaws) if (!q.end) { q.x += q.hx * q.v * DT; q.y += q.hy * q.v * DT; for (const w of wrecks) if (w.cru && !w.dead && w.g && hyp(w.x - q.x, w.y - q.y) < w.rc + q.r) { const ca = Math.cos(w.ang), sa = Math.sin(w.ang); sawMark(q, w, (q.x - w.x) * ca + (q.y - w.y) * sa, -(q.x - w.x) * sa + (q.y - w.y) * ca); } } // (l'entaille se dessine chez lui aussi, sans attendre l'hôte)
   cruMeltTick(); elGasTick(); { const s = A.me; if (!s.c.dead) { A.g4d += Math.max(-DT * 3, Math.min(DT * 1.6, s.g4 - A.g4d)); ship.x = s.c.x; ship.y = s.c.y; } }
-  if (!A.end && A.me.c.dead) elEnd(false, A.ships.filter(s => !s.me && !s.c.dead).length);
+  if (!A.end && A.me.c.dead) { const n = A.ships.filter(s => !s.c.dead).length; if (n > 1) elEnd(false, n); } // (moins de deux debout : l'hôte dit qui l'emporte)
   netInput(); elCull();
 }
 function netInput() { // ses commandes, et ce qu'il regarde
