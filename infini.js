@@ -77,7 +77,7 @@ function infStart(defi = null) {
   infSide = { l: { t0: null, cd: -1e9 }, r: { t0: null, cd: -1e9 } }; infRecAnim = null; infRockAcc = {}; infScore = 0; infShieldBelt = null; infOver = false; infRage = null; infShield = 0; infShieldC = 0; infShieldT = -1e9; infGraceT = -1e9; infStarGraceT = -1e9; infStarFrags = new Set(); infRecD = infRecS = false;
   infGhost = { t0: null, s: [], e: [], k: shipKind, vl: 0 }; infGhostOwnT0 = null;
   infTrap = null; infTime4D = false; infHist = []; infHistT = 0; infRewind = null; infBadgeT = -1e9; infPortal = null;
-  infCru = []; infCruZ = {}; infLasers = []; infBurn = new Map(); infG4 = 0; infCruLog = new Map(); infCruPost = undefined; infCruGot = new Set(); infMelt = []; infCruFx = []; infWreckAdd = []; infPCr = []; cruFree();
+  infCru = []; infCruZ = {}; infLasers = []; infSaws = []; infBurn = new Map(); infG4 = 0; infCruLog = new Map(); infCruPost = undefined; infCruGot = new Set(); infMelt = []; infCruFx = []; infWreckAdd = []; infPCr = []; cruFree();
   infGraze = new Map(); infNoGraze = new Set(); infGrazeT = -1e9; infTrail = []; infAspire = -1; infChargeDone = false; infWarp = null; infFlameK = 0; infThNow = null;
   screen = 'game';
 }
@@ -1599,7 +1599,7 @@ const CRU_PAL = [ // coque claire, coque, sombre, lumières
 ];
 const CRU_ACC = ['206,60,48', '190,84,40', '230,190,90', '40,110,190', '220,200,90', '190,40,40', '235,235,240', '60,150,140', '230,200,255', '235,110,40']; // couleur des marquages
 const CRU_LASER = ['255,70,60', '90,255,120', '255,160,40', '80,200,255'];
-let infCruGot = new Set(), infCruPost, infCru = [], infCruZ = {}, infCruAll = [], infLasers = [], infBurn = new Map(), infG4 = 0, infCruId = 0, infCruLog = new Map();
+let infCruGot = new Set(), infCruPost, infCru = [], infCruZ = {}, infCruAll = [], infLasers = [], infSaws = [], infBurn = new Map(), infG4 = 0, infCruId = 0, infCruLog = new Map();
 const cruOn = () => !infMode || !(infDefi && infDefi.cr !== 2); // (défis : seulement ceux qui enregistrent les croiseurs)
 // dessin d'un croiseur : une grille de cases (1 pixel = 1 case), et ses points de contact
 function cruBuild(c) {
@@ -1897,7 +1897,7 @@ function cruTextureNow(c, P, acc, M, cells0, gen) {
   for (let x = 0; x < HW; x++) { const tp = top[x], bt = bot[x]; if (tp < 0 || bt <= tp) continue; for (let y = tp, o = (tp * HW + x) * 4; y <= bt; y++, o += HW * 4) { if (!d[o + 3]) continue; const sh = CRU_SHADE[(((y - tp) / (bt - tp)) * 256) | 0]; const br = d[o] + d[o + 1] + d[o + 2] > 640; if (br) continue; d[o] *= sh; d[o + 1] *= sh; d[o + 2] *= sh; } }
   if (c.mort) for (let o = 0; o < d.length; o += 4) { const m = (d[o] + d[o + 1] + d[o + 2]) / 3; d[o] = (m * 0.75 + d[o] * 0.25) * 0.55; d[o + 1] = (m * 0.75 + d[o + 1] * 0.25) * 0.55; d[o + 2] = (m * 0.75 + d[o + 2] * 0.25) * 0.55; }
   g.putImageData(im, 0, 0);
-  c.tex = { tex: cv, K, col }; if (c.id != null) { CRU_TEX.set(c.id, c.tex); if (CRU_TEX.size > 60) CRU_TEX.delete(CRU_TEX.keys().next().value); }
+  c.tex = { tex: cv, K, col, m: c.m, gw: c.gw, gh: c.gh }; if (c.id != null) { CRU_TEX.set(c.id, c.tex); if (CRU_TEX.size > 60) CRU_TEX.delete(CRU_TEX.keys().next().value); }
   if (c.cv) { if (infCru.includes(c)) cruRender(c); else c.cv = cruCopy(cv); } // (aperçus de l'éditeur : hors de la réserve d'images)
   };
   // faite par tranches de quelques millisecondes, entre les images : aucun à-coup quand un croiseur apparaît
@@ -2017,7 +2017,7 @@ function cruFree() { // dessins des croiseurs disparus (sauf ceux que la 4ᵉ di
 }
 function infCruTick() {
   if (!cruOn() || !launched || !B) return;
-  cruFxTick(); cruWreckTick(); cruBeltTick(); cruWreckRings(); cruMeltTick(); cruRunTick(); cruCkTick(); cruWreckLife(); cruPairsTick();
+  cruFxTick(); cruWreckTick(); cruBeltTick(); cruRockTick(); cruWreckRings(); cruMeltTick(); cruRunTick(); cruCkTick(); cruWreckLife(); cruPairsTick();
   // partie finie : une fois sur cinq, d'autres croiseurs continuent d'arriver, pas loin de l'endroit de la mort
   if (infMode && state === 'lost' && !infRewind) {
     if (infCruPost === undefined) infCruPost = Math.random() < 0.2 ? { n: 2 + Math.floor(Math.random() * 3), next: wt + 1.5 + Math.random() * 2, x: ship.x, y: ship.y } : null;
@@ -2074,7 +2074,7 @@ function infCruTick() {
       if (c.el && !b.bh && !c.out && elSafe(c.el)) continue; // (bouclier 4D : voir elBounce)
       let hx = 0, hy = 0;
       if (c.pts.some(([lx, ly]) => { const [x, y] = cruWorld(c, lx, ly); hx = x; hy = y; return hyp(x - b.x, y - b.y) < b.r + c.len / c.gw; })) { // l'astre entame la coque, au fur et à mesure qu'il avance
-        const nc = c.cells.length, sf = cruSoft(c, b, hx, hy); if (sf && c.el) elRock(c, b, nc); if (sf === 1) break; if (sf === 2) continue; // choc doux : la coque se fissure seulement (voir cruSoft)
+        const nc = c.cells.length, sf = c.el && !b.bh ? elBump(c, b) : cruSoft(c, b, hx, hy); if (sf && c.el) elRock(c, b, nc); if (sf === 1) break; if (sf === 2) continue; // choc doux : la coque se fissure seulement (voir cruSoft)
         cruImpact(c, b, hx, hy);
         const d = hyp(hx - b.x, hy - b.y) || 1, nx = (hx - b.x) / d, ny = (hy - b.y) / d;
         cruBreak(c, b.x + nx * b.r, b.y + ny * b.r, hyp(cruV(c)[0] - (b.vx || 0), cruV(c)[1] - (b.vy || 0)) + CRU_HIT, nx, ny, b); if (c.el) elRock(c, b, nc); break; }
@@ -2121,7 +2121,7 @@ function infCruTick() {
     }
   }
   // lasers : brefs ; ils tuent le joueur qui passe dedans
-  infLasers = infLasers.filter(l => wt - l.t0 < 0.8);
+  infLasers = infLasers.filter(l => wt - l.t0 < 0.8); if (infSaws.length) sawTick();
   for (const l of infLasers.slice()) {
     const c = infCru.find(o => o.id === l.cid); if (l.el) elLas(l, c); else if (c && !c.dead) { l.hx = Math.cos(c.a); l.hy = Math.sin(c.a); l.x0 = c.x + l.hx * c.len / 2; l.y0 = c.y + l.hy * c.len / 2; }
     if (l.hx === undefined) { const d = hyp(l.x1 - l.x0, l.y1 - l.y0) || 1; l.hx = (l.x1 - l.x0) / d; l.hy = (l.y1 - l.y0) / d; l.nB = 0; l.cutB = []; l.key = l.cid + ':' + l.t0; } // (laser d'avant : 4D)
@@ -2156,7 +2156,7 @@ function cruKill(i, rgb) { // la planète consumée : roche morte, fissures de l
 // dessin (coordonnées du monde, sous le vaisseau)
 function infCruDraw() { // mode Niveaux : chaque coque passe par le calque des objets, où elle prend l'obscurité des ombres (lueurs et feux par-dessus)
   if (L.cru) cruWarnDraw();
-  if (!infCru.length && !infLasers.length && !infBurn.size) return;
+  if (!infCru.length && !infLasers.length && !infSaws.length && !infBurn.size) return;
   const now = performance.now();
   for (const [i, s] of infBurn) { // la planète se consume : une lueur de la couleur du laser qui gagne puis s'éteint sur la roche morte
     const b = B[i]; if (!b || b.gone || wt < s.t0) continue;
@@ -2193,6 +2193,7 @@ function infCruDraw() { // mode Niveaux : chaque coque passe par le calque des o
     cruGlow(c, now);
     ctx.restore();
   }
+  if (infSaws.length) sawDraw(now); if (homeBg && elVis.q) elVisDraw(now);
   for (const l of infLasers) { // laser : bref, intense
     const e = (wt - l.t0) / 0.8, al = Math.sin(Math.PI * Math.min(1, e)), w = 3 + 4 * al;
     ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.lineCap = ctx.lineJoin = 'round';
@@ -2278,12 +2279,19 @@ function cruWreckRings() { // les morceaux de croiseurs qui dérivent cassent au
 }
 // un croiseur, ou un morceau de croiseur, qui traverse une ceinture d'astéroïdes : il arrache les cailloux qu'il percute (ils
 // partent avec son élan, en éclats), comme un astre qui croise une ceinture
+function cruOcc(w) { // la tôle d'un morceau, case par case : (x, y, repère du morceau) → vrai s'il y a de la coque là (les points de contact allégés laissaient passer les rochers)
+  if (w.oc && w.oc.p === w.pix) return w.oc.f; let i0 = 1e9, i1 = -1e9, j0 = 1e9, j1 = -1e9; for (const [i, j] of w.g) { if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j; }
+  const n = i1 - i0 + 1, m = j1 - j0 + 1, E = new Uint8Array(n * m); for (const [i, j] of w.g) E[(j - j0) * n + i - i0] = 1;
+  const f = (x, y) => { const i = Math.floor((x + w.ox) / w.cs) - i0, j = Math.floor((y + w.oy) / w.csy) - j0; return i >= 0 && j >= 0 && i < n && j < m && E[j * n + i] === 1; }; w.oc = { p: w.pix, f }; return f;
+}
+const OCC_D = Array.from({ length: 8 }, (_, k) => [Math.cos(k * Math.PI / 4), Math.sin(k * Math.PI / 4)]);
 function cruBeltTick() {
   if (!B || !B.belts || !B.belts.length) return;
   const rot = beltClk * 0.02, objs = [];
   for (const c of infCru) if (c.in && !c.dead) { const [vx, vy] = cruV(c); objs.push({ x: c.x, y: c.y, R: c.len * 0.56, vx, vy, hit: (x, y, m) => cruCellHit(c, x, y) || (m > 2 && cruCellHit(c, x + (c.x - x) / (hyp(c.x - x, c.y - y) || 1) * m, y + (c.y - y) / (hyp(c.x - x, c.y - y) || 1) * m)) }); }
   for (const w of wrecks) if (w.cru && !w.dead && w.pix && w.pix.length) {
     const ca = Math.cos(w.ang), sa = Math.sin(w.ang), pts = w.cp || w.pix, cs = Math.max(w.cs || 2, w.csy || 2) * 0.6;
+    if ((homeBg || eliteMode) && w.g) { const f = cruOcc(w); objs.push({ x: w.x, y: w.y, R: w.rc, vx: w.vx || 0, vy: w.vy || 0, hit: (x, y, m) => { const lx = (x - w.x) * ca + (y - w.y) * sa, ly = -(x - w.x) * sa + (y - w.y) * ca; return f(lx, ly) || OCC_D.some(([a, b]) => f(lx + a * m, ly + b * m)); } }); continue; }
     objs.push({ x: w.x, y: w.y, R: w.rc, vx: w.vx || 0, vy: w.vy || 0, hit: (x, y, m) => { const lx = (x - w.x) * ca + (y - w.y) * sa, ly = -(x - w.x) * sa + (y - w.y) * ca, q = cs + m; return pts.some(([px, py]) => Math.abs(px - lx) < q && Math.abs(py - ly) < q && hyp(px - lx, py - ly) < q); } });
   }
   if (!objs.length) return;
@@ -2305,6 +2313,19 @@ function cruBeltTick() {
       }
     });
   }
+}
+// accueil et « Élite » : les rochers déjà détachés d'une ceinture cognent aussi les morceaux de coque ; ils rebondissent dessus et les poussent un peu
+function cruRockTick() {
+  if ((!homeBg && !eliteMode) || !flyRocks.length || Math.round(wt / DT) % 2) return;
+  for (const w of wrecks) { if (!w.cru || w.dead || !w.g || !w.pix.length) continue; let ca, sa, f = null;
+    for (const q of flyRocks) { if (q.dead) continue; const X = q.x - w.x, Y = q.y - w.y, R = w.rc + q.r; if (X > R || X < -R || Y > R || Y < -R || X * X + Y * Y > R * R) continue;
+      if (!f) { f = cruOcc(w); ca = Math.cos(w.ang); sa = Math.sin(w.ang); }
+      const lx = X * ca + Y * sa, ly = -X * sa + Y * ca; let sx = 0, sy = 0, n = f(lx, ly) ? 1 : 0; for (const [a, b] of OCC_D) if (f(lx + a * q.r, ly + b * q.r)) { sx -= a; sy -= b; n++; } if (!n) continue; if (n > 6) for (const [a, b] of OCC_D) for (const k of [2, 4, 8]) if (f(lx + a * q.r * k, ly + b * q.r * k)) { sx -= a; sy -= b; } // (entré dans la tôle : il ressort par le plus court)
+      let nx = sx * ca - sy * sa, ny = sx * sa + sy * ca, l = hyp(nx, ny); if (l < 0.01) { nx = X; ny = Y; l = hyp(X, Y) || 1; } nx /= l; ny /= l; // (de la tôle vers le rocher)
+      const vx = w.vx - w.w * Y, vy = w.vy + w.w * X, vn = (q.vx - vx) * nx + (q.vy - vy) * ny; q.x += nx * (n > 6 ? 3 : 1); q.y += ny * (n > 6 ? 3 : 1); if (vn >= 5) continue;
+      const mr = 1.8 * q.s * q.s, mw = w.pix.length * (w.cs || 2) * (w.csy || 2), j = (Math.max(6, -0.6 * vn) - vn) / (1 / mr + 1 / mw), I = mw * w.rc * w.rc * 0.4 || 1; q.vx += nx * j / mr; q.vy += ny * j / mr; q.w = (Math.random() - 0.5) * 6;
+      w.vx -= nx * j / mw; w.vy -= ny * j / mw; w.w = Math.max(-0.6, Math.min(0.6, w.w - (X * ny - Y * nx) * j / I));
+      if (vn < -10) for (let k = 0; k < 3; k++) { const a = Math.atan2(ny, nx) + (Math.random() - 0.5) * 2.4, v = 8 + Math.random() * 24, f = 0.3 + Math.random() * 0.5; particles.push({ x: q.x - nx * q.r, y: q.y - ny * q.r, vx: vx + Math.cos(a) * v, vy: vy + Math.sin(a) * v, life: f, max: 0.8, rgb: rockRGB(q.c), sz: 0.4 + Math.random() * 0.4 }); } } }
 }
 let infWreckBd = null; // point d'impact sur une épave (pour l'éclatement du vaisseau)
 function cruWreckTick() { // un morceau de croiseur touché : avec un bouclier, il éclate (et un tiers de la jauge 4D) ; sans bouclier, il est mortel
@@ -2411,6 +2432,56 @@ function infWreckDraw(w) { // morceau de croiseur : son image haute définition 
 }
 let cruBaseC = null; // toile de travail (1 pixel par case), réutilisée
 function cruBaseCv(W, H) { if (!cruBaseC) cruBaseC = document.createElement('canvas'); if (cruBaseC.width !== W || cruBaseC.height !== H) { cruBaseC.width = W; cruBaseC.height = H; } else cruBaseC.getContext('2d').clearRect(0, 0, W, H); return cruBaseC; }
+// ----- Par où une coque se fend : ses points faibles -----
+// Chaque case a une solidité : les bords tiennent, les jointures de tôles, le pied de la passerelle et les veines de la tôle cèdent mieux, une
+// fissure déjà ouverte n'offre presque plus de résistance (deux chocs à deux endroits : les fissures se rejoignent). Une fissure suit le chemin
+// le plus facile depuis le point d'impact, et coupe là où la coque est étroite : chaque modèle casse donc selon sa forme
+function cruCkField(cells, id, ck) { // cells : [[i, j], …]
+  let i0 = 1e9, i1 = -1, j0 = 1e9, j1 = -1; for (const [i, j] of cells) { if (i < i0) i0 = i; if (i > i1) i1 = i; if (j < j0) j0 = j; if (j > j1) j1 = j; }
+  i0--; j0--; const w = i1 - i0 + 2, h = j1 - j0 + 2, E = new Uint8Array(w * h), C = new Float32Array(w * h), T = id != null && CRU_TEX.get(id), M = T && CRU_MODELS[T.m], tw = M && M.tower, gw = T ? T.gw : 0, gh = T ? T.gh : 0;
+  for (const [i, j] of cells) E[(j - j0) * w + i - i0] = 9;
+  { const seen = new Uint8Array(w * h); for (let q0 = 0; q0 < w * h; q0++) { if (E[q0] || seen[q0]) continue; const l = [q0]; seen[q0] = 1; for (let k = 0; k < l.length; k++) { const q = l[k], x = q % w; for (const n of [x ? q - 1 : -1, x < w - 1 ? q + 1 : -1, q - w, q + w]) if (n >= 0 && n < w * h && !E[n] && !seen[n]) { seen[n] = 1; l.push(n); } } if (l.length <= 60 && q0 > w) for (const q of l) { E[q] = 9; C[q] = 0.2; } } } // (petits trous dans la coque : une fissure les enjambe)
+  for (let r = 1; r < 5; r++) for (let q = w; q < w * h - w; q++) if (E[q] === 9 && (E[q - 1] === r - 1 || E[q + 1] === r - 1 || E[q - w] === r - 1 || E[q + w] === r - 1)) E[q] = r; // (distance au bord, jusqu'à 4)
+  const sd = (id || 0) % 97, nw = (w >> 2) + 3, nh = (h >> 2) + 3, N0 = Float32Array.from({ length: nw * nh }, Math.random), nz = (x, y) => { const a = x | 0, b = y | 0, u = x - a, v = y - b, k = b * nw + a; return (N0[k] * (1 - u) + N0[k + 1] * u) * (1 - v) + (N0[k + nw] * (1 - u) + N0[k + nw + 1] * u) * v; }, V = T ? T.vein || (T.vein = new Map()) : null, vein = (i, j) => { if (!V) return cruVein(i, j, sd); const k = i * 1000 + j; let v = V.get(k); if (v === undefined) V.set(k, v = cruVein(i, j, sd)); return v; }; let n = 0; // (nz : deux chocs ne donnent jamais le même tracé)
+  for (const [i, j] of cells) { const q = (j - j0) * w + i - i0; let c = (0.35 + 0.9 * vein(i, j)) * (0.35 + 2.4 * nz((i - i0) / 4.5, (j - j0) / 4.5) ** 1.6) + 0.3 * Math.random(); if (i % 9 === 0 || j % 6 === 0) c *= 0.82;
+    if (tw) { const u = (i + 0.5) / gw, v = Math.abs((j + 0.5) / gh * 2 - 1), a = u > tw[0] - 0.012 && u < tw[1] + 0.012 && v < tw[2] + 0.04; if (a && (Math.abs(u - tw[0]) < 0.012 || Math.abs(u - tw[1]) < 0.012 || Math.abs(v - tw[2]) < 0.04)) c *= 0.55; else if (a) c *= 1.5; } // (elle contourne la passerelle plutôt que de la traverser)
+    if (E[q] === 1) c += 1.7; else if (E[q] === 2) c += 0.5; C[q] = c; n++; }
+  if (ck) for (const z of ck) for (const l of z.lines) for (let k = 0; k < l.t.length; k++) { const q = (l.p[k] % 1000 - j0) * w + Math.floor(l.p[k] / 1000) - i0; if (C[q]) C[q] = 0.1; }
+  return { i0, j0, w, h, E, C, n, at: (x, y) => { const i = Math.floor(x) - i0, j = Math.floor(y) - j0; return i < 0 || j < 0 || i >= w || j >= h ? 0 : C[j * w + i]; }, key: q => (q % w + i0) * 1000 + Math.floor(q / w) + j0 };
+}
+function cruCkFlow(G, x, y) { // depuis la case la plus proche de (x, y) : le plus facile chemin vers toutes les autres
+  const { w, h, C, i0, j0 } = G; let s = -1, sd = 1e9; for (let q = 0; q < w * h; q++) if (C[q]) { const a = q % w + i0 + 0.5 - x, b = Math.floor(q / w) + j0 + 0.5 - y, d = a * a + b * b; if (d < sd) { sd = d; s = q; } }
+  const D = new Int32Array(w * h).fill(1e9), P = new Int32Array(w * h).fill(-1), B0 = Array.from({ length: 64 }, () => []), O = [[1, 6], [-1, 6], [w, 6], [-w, 6], [w + 1, 8.5], [w - 1, 8.5], [1 - w, 8.5], [-1 - w, 8.5]]; if (s < 0) return null; D[s] = 0; B0[0].push(s); let left = 1, far = s;
+  for (let d = 0; left > 0; d++) { const b = B0[d & 63]; while (b.length) { const q = b.pop(); left--; if (D[q] !== d) continue; far = q; for (const [o, k] of O) { const n = q + o; if (!C[n]) continue; const e = d + Math.max(1, Math.min(60, Math.round(C[n] * k))); if (e < D[n]) { D[n] = e; P[n] = q; B0[e & 63].push(n); left++; } } } }
+  const S = D.filter(d => d < 1e9).sort();
+  return { s, D, P, far, x: s % w, y: Math.floor(s / w), share: d => { let a = 0, b = S.length; while (a < b) { const m = (a + b) >> 1; if (S[m] < d) a = m + 1; else b = m; } return a / S.length; } }; // (share : part de la coque plus proche que d)
+}
+const cruCkTrace = (F, q) => { const o = []; for (; q >= 0; q = F.P[q]) o.push(q); return o.reverse(); };
+function cruCkGo(G, a, b) { // de la case a à la case b, presque droit, en préférant la tôle fragile
+  const w = G.w, tx = b % w, ty = Math.floor(b / w), o = []; let i = a % w, j = Math.floor(a / w), th = Math.atan2(ty - j, tx - i);
+  for (let k = 0; k < 260 && (i !== tx || j !== ty); k++) { const t = Math.atan2(ty - j, tx - i), d = Math.hypot(tx - i, ty - j); let best = 1e9, bi = i, bj = j;
+    for (let di = -1; di <= 1; di++) for (let dj = -1; dj <= 1; dj++) { if (!di && !dj) continue; const c = G.C[(j + dj) * w + i + di]; if (!c && d > 1.5) continue; const e = Math.atan2(dj, di), v = (c || 0) * 1.7 + 1.1 * Math.abs(Math.sin((e - t) / 2)) * (d < 4 ? 6 : 1.7) + 0.7 * Math.abs(Math.sin((e - th) / 2)); if (v < best) { best = v; bi = i + di; bj = j + dj; } }
+    if (best === 1e9) break; th = Math.atan2(bj - j, bi - i); i = bi; j = bj; o.push(j * w + i); }
+  return o;
+}
+function cruCkNecks(G, F, end) { // le long de la coque, de l'impact jusqu'au bout « end » : sa largeur, place par place
+  const w = G.w, T = cruCkTrace(F, end), out = [];
+  for (let k = 3; k < T.length - 3; k += 2) { const q = T[k], a = T[Math.max(0, k - 5)], b = T[Math.min(T.length - 1, k + 5)], th = Math.atan2(Math.floor(b / w) - Math.floor(a / w), b % w - a % w) + Math.PI / 2; let bw = 1e9, e1 = q, e2 = q;
+    for (const f of [0, 0.3, -0.3, 0.6, -0.6]) { const x = q % w + 0.5, y = Math.floor(q / w) + 0.5, c = Math.cos(th + f) * 0.7, s = Math.sin(th + f) * 0.7, L2 = [0, 0], X = [q, q];
+      for (const m of [0, 1]) { const g = m ? -1 : 1; for (let t = 1; t < 200; t++) { const n = Math.floor(y + s * t * g) * w + Math.floor(x + c * t * g); if (!G.C[n]) break; X[m] = n; L2[m] = t * 0.7; } }
+      const l = L2[0] + L2[1] + 1; if (l < bw) { bw = l; [e1, e2] = X; } }
+    out.push({ q, k, wd: bw, e1, e2, f: F.share(F.D[q]), u: k / T.length }); }
+  return out;
+}
+function cruCkCut(G, F, inside) { // la fissure maîtresse : [cases, dans l'ordre où elle s'ouvre]. Elle va au plus facile, sans se contenter d'écorner la coque
+  const { w, h, E, C } = G, rnd = Math.random, ed = [], sm = []; let n = 0; for (let q = 0; q < w * h; q++) if (F.D[q] < 1e9) { if (E[q] === 1) ed.push(q); if (n++ % 23 === 0) sm.push(q); }
+  const lo = Math.max(5, Math.min(w, h) * 0.3), st = Math.max(1, Math.ceil(ed.length / 90)); let best = 1e9, pick = null; const L1 = [];
+  for (let k = Math.floor(rnd() * st); k < ed.length; k += st) { const q = ed[k], x = q % w - F.x, y = Math.floor(q / w) - F.y, d = Math.hypot(x, y); if (d < lo) continue; let a = 0; for (const m of sm) if ((m % w - F.x) * y - (Math.floor(m / w) - F.y) * x > 0) a++; a /= sm.length; const v = F.D[q] / 6 / (0.1 + Math.min(a, 1 - a)) * (0.88 + 0.24 * rnd()); L1.push([q, x / d, y / d, v]); if (v < best) { best = v; pick = [q, x / d, y / d]; } }
+  if (inside && pick) { let b2 = 1e9, q2 = -1; for (const [q, x, y, v] of L1) if (x * pick[1] + y * pick[2] < -0.3 && v < b2) { b2 = v; q2 = q; } if (q2 >= 0) return cruCkTrace(F, pick[0]).concat(cruCkTrace(F, q2)); }
+  let nk = null; for (const o of cruCkNecks(G, F, F.far)) { if (o.f < 0.03) continue; const v = (o.wd + 0.8 * o.k) / (0.1 + Math.min(o.f, 1 - o.f)) * (0.88 + 0.24 * rnd()); if (v < best) { best = v; nk = o; } }
+  return nk ? cruCkTrace(F, nk.q).concat(cruCkGo(G, nk.q, nk.e1), cruCkGo(G, nk.q, nk.e2)) : pick ? cruCkTrace(F, pick[0]) : [];
+}
+const cruCkLean = (G, x, y, th) => { let a = 0, b = 0; for (const d of [1.6, 3]) { a += G.at(x + Math.cos(th - 0.5) * d, y + Math.sin(th - 0.5) * d) || 1.2; b += G.at(x + Math.cos(th + 0.5) * d, y + Math.sin(th + 0.5) * d) || 1.2; } return Math.max(-0.2, Math.min(0.2, (a - b) * 0.13)); }; // elle penche du côté où la tôle est la plus fragile
 // la casse elle-même (croiseur ou morceau) : S = { cells [{i, j, col}], F, vx, vy, w (rotation), cid, hits, len (taille), sp }
 function cruFrac(S, ix, iy, spd, nx, ny, b) {
   const F = S.F, ca = Math.cos(F.ang), sa = Math.sin(F.ang), cs = F.cs, csy = F.csy, rnd = Math.random;
@@ -2429,11 +2500,12 @@ function cruFrac(S, ix, iy, spd, nx, ny, b) {
   // (un peu d'hésitation), suit un moment les jointures des tôles qu'elle rencontre (marches d'escalier), et s'arrête au bord de la
   // coque ou contre une autre fissure (une fissure n'en traverse pas une autre)
   let i0 = 1e9, i1 = -1e9, j0 = 1e9, j1 = -1e9; for (const q of pts) { i0 = Math.min(i0, q.i); i1 = Math.max(i1, q.i); j0 = Math.min(j0, q.j); j1 = Math.max(j1, q.j); }
-  const span = Math.max(i1 - i0, (j1 - j0) * csy / cs) + 2, si = Math.max(6, Math.round((i1 - i0) / 8)), sj = Math.max(3, Math.round((j1 - j0) / 3)), sy = cs / csy;
-  let fx = nx || ny ? -nx : F.x - ix, fy = nx || ny ? -ny : F.y - iy; { const l = hyp(fx, fy); if (l < 1e-6) { const a = rnd() * Math.PI * 2; fx = Math.cos(a); fy = Math.sin(a); } else { fx /= l; fy /= l; } }
+  const span = Math.max(i1 - i0, (j1 - j0) * csy / cs) + 2; const sy = cs / csy;
+  let fx = nx || ny ? nx : F.x - ix, fy = nx || ny ? ny : F.y - iy; { const l = hyp(fx, fy); if (l < 1e-6) { const a = rnd() * Math.PI * 2; fx = Math.cos(a); fy = Math.sin(a); } else { fx /= l; fy /= l; } }
   const lfx = fx * ca + fy * sa, lfy = -fx * sa + fy * ca, thF = Math.atan2(lfy, lfx), acr = (lfy >= 0 ? 1 : -1) * Math.PI / 2, inside = !(nx || ny);
   const dA = (t, a) => { let d = t - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
-  const own = new Map(); let nId = 0;
+  const own = new Map(); let nId = 0; const GF = S.pre ? null : cruCkField(pts.map(q => [q.i, q.j]), S.cid, S.ck), run = (l, wide) => { const id = ++nId; for (const n of l) { const k = GF.key(n), i = Math.floor(k / 1000), j = k % 1000; for (const [a, b] of wide ? [[i, j], [i + 1, j]] : [[i, j]]) { const q = at.get(a * 10000 + b); if (q && !gone.has(q)) { gone.add(q); crack.push(q); own.set(a * 10000 + b, id); } } } };
+  if (GF && S.ck) for (const z of S.ck) if (!z.run) for (const l of z.lines) for (let k = 0; k < (l === z.lines[0] ? l.p.length : l.t.length); k++) { const a = Math.floor(l.p[k] / 1000) * 10000 + l.p[k] % 1000, q = at.get(a); if (q && !gone.has(q)) { gone.add(q); crack.push(q); own.set(a, -1); } } // déjà fendu ailleurs par un choc plus doux : ça casse aussi depuis là
   const mark = (x, y, id, wide, th) => { // les cases sous la fissure ; true si elle bute sur une autre fissure
     let hull = false, stop = false; const gi = Math.floor(x), gj = Math.floor(y), side = Math.abs(Math.sin(th)) > 0.7;
     for (const [a0, b0] of wide ? [[gi, gj], [gi + (side ? 1 : 0), gj + (side ? 0 : 1)]] : [[gi, gj]]) {
@@ -2443,15 +2515,10 @@ function cruFrac(S, ix, iy, spd, nx, ny, b) {
     return [hull, stop];
   };
   const walk = (x, y, th, tgt, len, depth) => {
-    const id = ++nId; let entered = false, miss = 0, seam = 0, seamTh = 0;
+    const id = ++nId; let entered = false, miss = 0;
     for (let k = 0; k < len * 2; k++) { // (demi-pas : pas de trou dans la fissure)
-      if (seam > 0) { th = seamTh; seam--; }
-      else {
-        th += dA(tgt, th) * 0.06 + (rnd() - 0.5) * 0.16;
-        if (k > 6 && rnd() < 0.18) { // une jointure de tôles à peu près dans son sens : elle la suit un moment
-          if (Math.abs(x - Math.round(x / si) * si) < 0.5 && Math.abs(Math.sin(th)) > 0.45) { seamTh = Math.sin(th) > 0 ? Math.PI / 2 : -Math.PI / 2; seam = 4 + Math.floor(rnd() * 8); }
-          else if (Math.abs(y - Math.round(y / sj) * sj) < 0.5 && Math.abs(Math.cos(th)) > 0.45) { seamTh = Math.cos(th) > 0 ? 0 : Math.PI; seam = 4 + Math.floor(rnd() * 8); }
-        }
+      {
+        th += dA(tgt, th) * 0.06 + (rnd() - 0.5) * 0.16 + cruCkLean(GF, x, y, th);
       }
       x += Math.cos(th) * 0.5; y += Math.sin(th) * sy * 0.5;
       const [hull, stop] = mark(x, y, id, depth === 0, th);
@@ -2463,8 +2530,7 @@ function cruFrac(S, ix, iy, spd, nx, ny, b) {
   // la fissure maîtresse : en travers de la coque, dans le sens du choc (et des deux côtés si le choc est à l'intérieur de la coque)
   const th0 = Math.abs(dA(acr, thF)) < Math.PI / 2 ? thF + dA(acr, thF) * 0.55 : acr;
   const smash = S.one || S.pre || spd < 50 ? 0 : Math.max(0.15, Math.min(1, (spd - 50) / 110)), big = smash > 0 && pts.length > 150; // (big : voir plus bas)
-  if (!S.pre && !big) walk(ii, ij, th0, acr, span * 2, 0);
-  if (inside && !S.pre && !big) walk(ii, ij, th0 + Math.PI, -acr, span * 2, 0);
+  if (!S.pre && !big) { const Fl = cruCkFlow(GF, ii, ij); if (Fl) run(cruCkCut(GF, Fl, inside), true); }
   if (!S.one && !S.pre && !big) {
     if (hard < 0.25) { if (rnd() < 0.35) { const sg = rnd() < 0.5 ? 1 : -1; walk(ii, ij, thF + sg * (0.5 + rnd() * 0.4), thF + sg * 0.6, Math.round(span * 0.35), 1); } }
     else { // l'éventail : des fissures qui rayonnent depuis l'impact (tout autour si le choc est à l'intérieur)
@@ -2481,10 +2547,12 @@ function cruFrac(S, ix, iy, spd, nx, ny, b) {
   // une zone d'autant plus large que le choc est fort) ; puis des fissures courent depuis cette zone dans le reste de la coque et la
   // brisent de proche en proche (cruRunStart, cruRunTick)
   if (big) {
-    const R1 = 3 + span * (0.06 + 0.1 * smash), nR = 3 + Math.round(3 * smash), id = ++nId, w0 = rnd() * 9;
-    const ring = r => { for (let a = 0; a < 2 * Math.PI; a += 0.45 / r) { const q = r * (1 + 0.13 * Math.sin(a * 3 + w0) + 0.09 * Math.sin(a * 7 + w0 * 2)); mark(ii + Math.cos(a) * q, ij + Math.sin(a) * q * sy, id, false, a); } };
-    ring(R1); if (smash > 0.35) ring(R1 * 0.5);
-    for (let k = 0; k < nR; k++) { let th = thF + (inside ? (k / nR) * 2 * Math.PI : ((k + 0.5) / nR * 2 - 1) * 1.25) + (rnd() - 0.5) * 0.3, x = ii, y = ij; for (let q = 0; q < R1 * 2; q++) { th += (rnd() - 0.5) * 0.25; x += Math.cos(th) * 0.5; y += Math.sin(th) * sy * 0.5; mark(x, y, id, false, th); } }
+    const R1 = 3 + span * (0.06 + 0.1 * smash), nR = (inside ? 6 : 4) + Math.round(3 * smash), id = ++nId, T = []; // éclat de verre : des rayons inégaux, plus longs dans le sens du choc et là où la tôle est fragile ; des cassures droites les relient, à des distances inégales
+    for (let k = 0; k < nR; k++) { let th = thF + (inside ? k / nR * 2 * Math.PI : ((k + 0.5) / nR * 2 - 1) * 1.35) + (rnd() - 0.5) * 0.35, x = ii, y = ij; const t0 = th, l = [[x, y]], n = R1 * (0.75 + 0.55 * Math.abs(Math.cos((th - thF) / 2)) + 0.45 * rnd()) * 2;
+      for (let q = 0; q < n; q++) { th += dA(t0, th) * 0.05 + (rnd() - 0.5) * 0.2 + cruCkLean(GF, x, y, th); x += Math.cos(th) * 0.5; y += Math.sin(th) * sy * 0.5; mark(x, y, id, false, th); l.push([x, y]); } T.push(l); }
+    const link = ([x, y], [u, v]) => { const n = Math.ceil(hyp(u - x, v - y) * 2) || 1, b = (rnd() - 0.5) * 0.3; for (let q = 0; q <= n; q++) { const f = q / n, k = b * Math.sin(Math.PI * f); mark(x + (u - x) * f - (v - y) * k, y + (v - y) * f + (u - x) * k, id, false, 0); } };
+    for (const [f0, f1] of smash > 0.35 ? [[0.35, 0.5], [0.8, 1]] : [[0.75, 1]]) { const Q = T.map(l => l[Math.floor((l.length - 1) * (f0 + (f1 - f0) * rnd()))]); for (let k = 0; k < Q.length - (inside ? 0 : 1); k++) link(Q[k], Q[(k + 1) % Q.length]); }
+    if (!inside) for (const [l, g] of [[T[0], -1], [T[nR - 1], 1]]) { let [x, y] = l[Math.floor((l.length - 1) * 0.85)]; const th = thF + g * 2.1; for (let q = 0; q < R1 * 3 && GF.at(x, y); q++) { x += Math.cos(th) * 0.5; y += Math.sin(th) * sy * 0.5; mark(x, y, id, false, th); } } // (refermé jusqu'au bord de la coque, de chaque côté)
   }
   const vel = q => [S.vx - S.w * (q.y - F.y), S.vy + S.w * (q.x - F.x)];
   // éclats : l'écrasé (contre l'astre, il y reste ; au plus 140) et le long des fissures
@@ -2587,18 +2655,16 @@ function cruCkHit(o, at, F, ix, iy, rv, nx, ny) { // un choc doux : la fissure d
   const span = Math.max(i1 - i0, (j1 - j0) / sy) + 2, zs = (o.ck || []).slice();
   let z = null, zd = Math.max(8, span * 0.14); for (const q of zs) { if (q.run) continue; const d = hyp(q.i - ii, (q.j - ij) / sy); if (d < zd) { zd = d; z = q; } }
   if (!z) {
-    const mid = (i0 + i1) / 2, mj = (j0 + j1) / 2, up = mj - ij >= 0 ? 1 : -1, aim = span * 0.13, gi = ii + Math.max(-aim, Math.min(aim, mid - ii)), gj = ij + Math.max(-aim * sy, Math.min(aim * sy, mj - ij)); // (vers l'intérieur de la coque, un peu en retrait du point de choc)
-    const thF = Math.atan2((gj - ij) / sy, gi - ii), inl = hyp(gi - ii, (gj - ij) / sy);
-    const long = i1 - i0 >= (j1 - j0) / sy, acr = long ? up * Math.PI / 2 : (mid >= ii ? 0 : Math.PI); // en travers : au plus court
-    let main = null; for (let k = 0; k < 10; k++) { const l = cruCkWalk(at, ii, ij, thF + (rnd() - 0.5) * 0.3, inl * (0.8 + rnd() * 0.5), acr, span * 2, sy); if (!main || (l.p.length > main.p.length && main.p.length < span * 0.12)) main = l; }
-    if (!main.p.length) return null;
-    z = { i: ii, j: ij, n: 0, last: -1e9, lines: [main] }; zs.push(z); if (zs.length > 6) zs.shift();
+    const G = cruCkField([...at.keys()].map(k => [Math.floor(k / 1000), k % 1000]), o.g ? o.cru : o.id, zs), Fl = cruCkFlow(G, ii, ij); if (!Fl) return null; // au plus facile, selon la forme de la coque et ce qui est déjà fendu
+    const ks = [...new Set(cruCkCut(G, Fl, false).map(G.key))].filter(k => at.has(k)); if (!ks.length) return null; const e = ks[Math.floor((ks.length - 1) * 0.4)], thF = Math.atan2((e % 1000 + 0.5 - ij) / sy, Math.floor(e / 1000) + 0.5 - ii);
+    const main = { p: ks, b: ks.map(k => at.get(k)), t: [], th: thF }, star = [-1, 1].map(g => cruCkWalk(at, ii, ij, thF + g * (0.6 + rnd() * 0.5), 0, thF + g * (0.7 + rnd() * 0.5), span * (0.07 + rnd() * 0.08), sy)).filter(l => l.p.length > 2); // (et deux courtes fissures en étoile, depuis l'impact)
+    z = { i: ii, j: ij, n: 0, last: -1e9, lines: [main, ...star] }; zs.push(z); if (zs.length > 6) zs.shift();
   }
   o.ck = zs; if (wt - z.last < 0.45 && wt >= z.last) return null; // (un même choc ne compte qu'une fois)
   const pow = Math.min(1, rv / CRU_SOFT); z.last = wt; z.n++;
   const main = z.lines[0], open = (l, n) => { l.t = l.t.filter(t => t <= wt); for (let k = 0; k < n && l.t.length < l.p.length; k++) l.t.push(wt); };
   for (const l of z.lines) open(l, Math.ceil(l.p.length * (l === main ? 0.18 + 0.22 * pow : 0.4 + 0.3 * pow)));
-  if (z.n >= 2 && z.lines.length < 5) { // de plus en plus fissuré : des ramifications partent de la fissure principale
+  if (z.n >= 2 && z.lines.length < 7) { // de plus en plus fissuré : des ramifications partent de la fissure principale
     const m = 1 + (pow > 0.5 ? 1 : 0); for (let k = 0; k < m; k++) { const key = main.p[Math.floor(main.t.length * (0.15 + rnd() * 0.75))]; if (key === undefined) continue;
       const a = main.th + (rnd() < 0.5 ? 1 : -1) * (0.6 + rnd() * 0.7), l = cruCkWalk(at, Math.floor(key / 1000) + 0.5, key % 1000 + 0.5, a, 0, a, span * (0.1 + rnd() * 0.14), sy); open(l, Math.ceil(l.p.length * 0.6)); z.lines.push(l); } }
   if (z.n < 3 && main.t.length >= main.p.length) main.t.length = main.p.length - 1; // (jamais avant le 3ᵉ choc)
@@ -2622,16 +2688,16 @@ function cruCkGive(w, ck) { // un morceau garde les fissures qu'il porte déjà
 function cruRunStart(w, ix, iy, smash) {
   if (w.pix.length < 170 || w.ck && w.ck.some(z => z.run)) return; const rnd = Math.random, sy = w.cs / w.csy, c = Math.cos(w.ang), s = Math.sin(w.ang), at = new Map(); let i0 = 1e9, i1 = -1e9, j0 = 1e9, j1 = -1e9, st = null, bd = 1e9;
   w.g.forEach(([i, j], n) => { const p = w.pix[n]; at.set(i * 1000 + j, p[2]); i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j); const d = hyp(w.x + p[0] * c - p[1] * s - ix, w.y + p[0] * s + p[1] * c - iy); if (d < bd) { bd = d; st = [i, j]; } });
-  const long = i1 - i0 >= (j1 - j0) / sy, span = Math.max(i1 - i0, (j1 - j0) / sy) + 1, u0 = long ? st[0] - i0 : (st[1] - j0) / sy, L1 = u0, L2 = span - u0, mid = long ? (j0 + j1) / 2 : (i0 + i1) / 2, cand = [];
-  if (Math.min(L1, L2) > span * 0.2) cand.push(0); // (choc sur le flanc : la première coupe tout droit, en face)
-  for (const [L, sg] of [[L1, -1], [L2, 1]]) if (L > span * 0.2) for (const f of [0.24, 0.5, 0.76]) cand.push(sg * L * (f + (rnd() - 0.5) * 0.12));
-  cand.sort((a, b) => Math.abs(a) - Math.abs(b)); const n = Math.min(cand.length, 1 + Math.round(2.4 * smash * Math.min(1, span / 60))), zs = [];
-  for (const D of cand.slice(0, n)) {
-    const gx = long ? D : mid - st[0], gy = long ? (mid - st[1]) / sy : D, inl = hyp(gx, gy) * (D ? 1 : 0.6), th = Math.atan2(gy, gx) + (rnd() - 0.5) * 0.25, acr = long ? Math.PI / 2 : 0, sd = rnd() < 0.5 ? 1 : -1;
-    const a = cruCkWalk(at, st[0] + 0.5, st[1] + 0.5, th, inl, th, inl, sy); if (!a.p.length) continue;
-    const e = a.p[a.p.length - 1], ex = Math.floor(e / 1000) + 0.5, ey = e % 1000 + 0.5, t1 = acr + (sd < 0 ? Math.PI : 0) + (rnd() - 0.5) * 0.5, b = cruCkWalk(at, ex, ey, t1, 0, t1, span, sy), o = cruCkWalk(at, ex, ey, t1 + Math.PI, 0, t1 + Math.PI, span, sy);
-    const seen = new Set(a.p), add = (A, B2) => { B2.p.forEach((k, q) => { if (!seen.has(k)) { seen.add(k); A.p.push(k); A.b.push(B2.b[q]); } }); return A; }, from = a.p.length;
-    const main = add(a, b), opp = add({ p: [], b: [], t: [], th: o.th }, o); opp.from = from;
+  const span = Math.max(i1 - i0, (j1 - j0) / sy) + 1, zs = [], G = cruCkField(w.g, w.cru, w.ck), F = cruCkFlow(G, st[0] + 0.5, st[1] + 0.5); if (!F) return; const W2 = G.w, cand = [], xy = q => [q % W2 - F.x, Math.floor(q / W2) - F.y];
+  // elles cherchent les endroits étroits, du plus proche au plus loin, vers chaque bout de la coque
+  const [fx, fy] = xy(F.far); let oth = -1; for (let q = 0; q < W2 * G.h; q++) if (F.D[q] < 1e9 && (oth < 0 || F.D[q] > F.D[oth])) { const [x, y] = xy(q); if (x * fx + y * fy < -0.25 * hyp(x, y) * hyp(fx, fy)) oth = q; }
+  if (oth >= 0 && hyp(...xy(oth)) < span * 0.2) oth = -1;
+  if (oth >= 0) cand.push({ k: 0 }); // (choc sur le flanc : la première coupe la coque en face)
+  for (const end of oth >= 0 ? [F.far, oth] : [F.far]) { const N = cruCkNecks(G, F, end); for (const [a, b] of [[0.1, 0.37], [0.37, 0.64], [0.64, 0.9]]) { let m = null, v0 = 1e9; for (const o of N) if (o.u >= a && o.u < b) { const v = o.wd * (0.85 + 0.3 * rnd()) + 2; if (v < v0) { v0 = v; m = o; } } if (m) cand.push(m); } }
+  cand.sort((a, b) => a.k - b.k); const n = Math.min(cand.length, 1 + Math.round(2.4 * smash * Math.min(1, span / 60)));
+  const col = q => at.get(G.key(q)), line = (l, seen, from) => { const o = { p: [], b: [], t: [], th: 0 }; for (const q of l) { const k = G.key(q); if (seen.has(k) || !at.has(k)) continue; seen.add(k); o.p.push(k); o.b.push(col(q)); } if (from) o.from = from; return o; };
+  for (const c of cand.slice(0, n)) { const seen = new Set(), stem = c.k ? cruCkTrace(F, c.q) : cruCkCut(G, F, false); if (!stem.length) continue;
+    const main = line(c.k ? stem.concat(cruCkGo(G, c.q, c.e1)) : stem, seen), opp = c.k ? line(cruCkGo(G, c.q, c.e2), seen, Math.min(stem.length, main.p.length)) : { p: [] }; if (!main.p.length) continue;
     zs.push({ i: st[0], j: st[1], n: 9, last: wt, run: span * (1.1 + 1.1 * smash), lines: opp.p.length ? [main, opp] : [main] });
   }
   if (zs.length) w.ck = (w.ck || []).concat(zs);
@@ -2696,7 +2762,7 @@ function cruSoft(c, b, hx, hy) {
 // après n s de présence ; 0 : jamais), back (revient n s plus tard ; 0 : jamais), las (laser), lc (couleur), lt (1ᵉʳ tir, s), li (cadence, s) }
 const cruFromDef = (q, k) => ({ x: q.x, y: q.y, a: (q.a || 0) * Math.PI / 180, len: q.len, m: CRU_MODELS[q.m] ? q.m : 0, pal: CRU_PAL[q.pal] ? q.pal : 0, v: 1, sk: q.sk, seed: 1009 * ((q.sd ?? k) + 1) + (q.m || 0) * 17, sp: q.sp || 0, ...(q.mort ? { mort: true } : {}), las: CRU_LASER[q.lc || 0] || CRU_LASER[0] });
 function cruLevelInit() { // au chargement d'un niveau (et à chaque nouvel essai)
-  if (infCru.length || infLasers.length) { infCru = []; infLasers = []; } infCruFx = []; infWreckAdd = []; infCruHitBd = null;
+  if (infCru.length || infLasers.length) { infCru = []; infLasers = []; } infSaws = []; infCruFx = []; infWreckAdd = []; infCruHitBd = null;
   if (L) { delete L._cruK; for (const p of L.planets) if (p._sk0) { const o = p._sk0; delete p._sk0; delete p.skin; delete p.pal; Object.assign(p, o); } } // (astre brûlé par un laser à l'essai d'avant : il retrouve son aspect)
   cruNoG = new Set();
   if (!L || !L.cru || !L.cru.length) { cruFree(); return; }
@@ -2813,13 +2879,14 @@ function infWreckFlush() { if (infWreckAdd.length) { wrecks.push(...infWreckAdd)
 // laser : le rayon, refait à chaque image. Il traverse tout et coupe net ce qu'il croise (planète, croiseur, épave) ; seule une étoile
 // l'arrête. Un trou noir le dévie dès sa lentille, comme de la lumière : il se courbe du côté où il passe et tombe dedans en spirale ovale
 const LAS_R = 2600;
-function lasPath(x, y, hx, hy, cap = 0) { // la ligne suivie : { P : points, stop : 'star' | 'hole' | null }
+function lasPath(x, y, hx, hy, cap = 0, thru = false) { // (thru : la boule, qui traverse les planètes)
+  // la ligne suivie : { P : points, stop : 'star' | 'hole' | null }
   const P = [[x, y]]; let end = cap || LAS_R, H = null, stop = null;
   for (const b of B) { if (!b || b.gone || !b.star) continue;
     const dx = b.x - x, dy = b.y - y, along = dx * hx + dy * hy, rr = b.bh ? b.r * INF_LENS : b.r, d = hyp(dx, dy), off = Math.abs(dx * hy - dy * hx);
     let t; if (d < rr) t = 0; else { if (along <= 0 || off >= rr) continue; t = along - Math.sqrt(rr * rr - off * off); }
     if (t < end) { end = t; H = b.bh ? b : null; stop = b.bh ? 'hole' : 'star'; } }
-  if (eliteMode) for (const b of B) { if (!b || b.gone || b.star || b.bh) continue; // « Élite » : une planète ou une lune arrête le rayon (elle est détruite, mais protège ce qui est derrière)
+  if (eliteMode && !thru) for (const b of B) { if (!b || b.gone || b.star || b.bh) continue; // « Élite » : une planète ou une lune arrête le rayon (elle est détruite, mais protège ce qui est derrière)
     const dx = b.x - x, dy = b.y - y, along = dx * hx + dy * hy, off = Math.abs(dx * hy - dy * hx); if (along <= 0 || off >= b.r) continue;
     const t = along - Math.sqrt(b.r * b.r - off * off) + 0.5; if (t > 0 && t < end) { end = t; H = null; stop = 'astre'; } }
   x += hx * end; y += hy * end; if (end > 0) P.push([x, y]); if (!H) return { P, stop };
@@ -2921,10 +2988,10 @@ function cruMeltTick() { // les bords en fusion refroidissent : du blanc au roug
 function cruMeltReset() { for (const m of infMelt) { for (const [n, , col] of m.edge) { const p = m.w.pix[n]; if (p) { p[2] = col; p[3] = 0; } } m.w.cvDirty = true; } infMelt = []; }
 // le laser coupe net la planète ou la lune qu'il touche, le long du rayon : deux morceaux, les bords de la coupe en fusion
 // (blanc, jaune, orange, rouge, comme un croiseur traversé). Trop au bord pour couper en deux : le bout est tranché
-function cruLaserCut(i, px, py, tx, ty) {
+function cruLaserCut(i, px, py, tx, ty, rw = 5) { // rw : largeur du trait (la boule : bien plus large)
   const D = dynBody(i), A = snapshot(L, wt)[i]; if (!A || A.gone || !D.h[i]) return;
   const n0 = L.planets.length, now = performance.now(), nx = -ty, ny = tx;
-  let ok = splitPlanet(i, -1, A, { x: px, y: py, vx: A.vx + tx * 60, vy: A.vy + ty * 60, r: 5 });
+  let ok = splitPlanet(i, -1, A, { x: px, y: py, vx: A.vx + tx * 60, vy: A.vy + ty * 60, r: rw });
   if (!ok) { // trop au bord : le bout est tranché (comme un choc rasant)
     const h = D.h[i], w = 6, sd = (A.x - px) * nx + (A.y - py) * ny, sg = sd >= 0 ? 1 : -1;
     const poly = h.map((r, k) => { const a = k / PROF_N * Math.PI * 2; return [A.x + Math.cos(a) * r, A.y + Math.sin(a) * r]; });

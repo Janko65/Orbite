@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 571; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 579; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -1007,7 +1007,7 @@ function ringPaths(p, i, holes) {
 // deux passages ne se touchent nulle part dans le vide, donc aucune jointure
 let ringGA = 1, ringGK = 1; // (« Élite » : opacité et taille d'un anneau qui se dissipe)
 function drawRings(p, x, y, front, i, hp) {
-  const f = ringForm(p), c = ringColor(p), holes = screen === 'game' ? ringHoles[i] : null;
+  const f = ringForm(p), c = ringColor(p), holes = inWorld() ? ringHoles[i] : null; // (accueil compris : les anneaux y sont entamés aussi)
   ctx.save();
   if (front) { if (hp) profPath(x, y, hp, 0); else { ctx.beginPath(); ctx.arc(x, y, p.r, 0, Math.PI * 2); } ctx.clip(); }
   ctx.translate(x, y); ctx.rotate(f.tilt); ctx.scale(ringGK, f.flat * ringGK);
@@ -1057,7 +1057,7 @@ function breakRings(p, i, x, y, cut = null) {
       const a = (sg + 0.5) * da, lx = rr * Math.cos(a), ly = rr * Math.sin(a) * f.flat;
       const wx = x + lx * c - ly * sn, wy = y + lx * sn + ly * c;
       if (hyp(wx - C.x, wy - C.y) > reach) continue;
-      holes.add(key);
+      holes.add(key); if (C.mute) continue; // (la boule : effacé au contact, sans débris)
       const rgb = shade(rgbBase, row.k).slice(4, -1); // « r,g,b » de la bande touchée
       // débris : poussés par la coque du vaisseau (sa vitesse + un écart vers l'extérieur), puis livrés à la gravité
       const ddx = wx - C.x, ddy = wy - C.y, dd = hyp(ddx, ddy) || 1;
@@ -6721,7 +6721,7 @@ function loopGap(now) { // temps minimal entre deux images (ms)
   const m = !!document.querySelector('.modal'); if (m !== loopMod) { loopMod = m; loopModT = now; }
   loopSlow = m && now - loopModT > 500 && !homeTr && screen !== 'editor' && !(eliteMode && netOn());
   if (loopSlow) return 75;
-  if ((screen === 'home' || screen === 'levels') && !homeTr && !homeDrag && now - loopTouch > 1500 && homeP === homePage && homeFade >= 1 && !(elVis.c && !elVis.c.dead)) return 28;
+  if ((screen === 'home' || screen === 'levels') && !homeTr && !homeDrag && now - loopTouch > 1500 && homeP === homePage && homeFade >= 1 && !(elVis.c && !elVis.c.dead) && !infSaws.length) return 28;
   return infMode && screen === 'game' ? 0 : 10;
 }
 function loop(now) { // une erreur dans une image ne doit jamais figer le jeu : on la note et l'image suivante repart

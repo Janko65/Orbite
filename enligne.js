@@ -41,7 +41,7 @@ function netLost() { // l'autre est parti : on continue seul
 function netSolo() { // l'invité reprend le calcul de l'arène, d'après ce qu'il en a reçu
   const D = L._dyn; for (const k in D.h) { if (D.gone[k] || L.planets[k].star) continue; const p = L.planets[k]; D.hv = D.hv || {}; if (!D.hv[k]) D.hv[k] = new Array(PROF_N).fill(0); if (!(D.rc[k] >= 0)) D.rc[k] = 1; if (!(D.rmax[k] >= 0)) D.rmax[k] = p.r; if (!(D.m[k] >= 0)) D.m[k] = bodyMass(p); }
   for (const s of elA.ships) { s.ex = s.ey = s.ea = 0; if (!s.me) { s.gmOn = s.gmU = false; s.aim = false; s.ch = null; s.cd = Math.max(s.cd, wt + 2); } }
-  infLasers = []; B = snapshot(L, wt);
+  infLasers = []; infSaws = []; B = snapshot(L, wt);
 }
 function netGot(m) {
   const N = net;
@@ -50,7 +50,7 @@ function netGot(m) {
   if (m.t === 'hi') { if (N.hi) N.hi(m); return; }
   if (m.t === 'go') { if (N.go) N.go(); return; }
   if (m.t === 're') { if (m.pick) N.pick = netPick(m.pick); /* (mode aléatoire : il a changé de croiseur) */ N.oRdy = true; netTry(); return; }
-  if (N.host) { if (m.t === 'i') { N.j = m.j; N.jT = performance.now(); if (m.v) N.v = m.v; } else if (elA && N.h && wt >= elA.go) { const s = elA.ships[1]; if (m.t === 'f') elPress(s); else if (m.t === 'g') elGammaPress(s); } return; }
+  if (N.host) { if (m.t === 'i') { N.j = m.j; N.jT = performance.now(); if (m.v) N.v = m.v; } else if (m.t === 'b') { if (elA && N.h) elMode(elA.ships[1], !!m.v); } else if (elA && N.h && wt >= elA.go) { const s = elA.ships[1]; if (m.t === 'f') elPress(s); else if (m.t === 'g') elGammaPress(s); } return; }
   if (m.t === 'start') { N.start = m; N.rdy = N.oRdy = false; if (elA && eliteMode && screen === 'game') elStart(m); return; }
   if (m.t === 's' && N.g && elA) netApply(m);
 }
@@ -120,7 +120,7 @@ const netKey = (i, j) => i * 1000 + j;
 function netBattle(G0, P0, belts) { // une bataille commence
   const A = elA; for (const s of A.ships) s.base = new Map(s.c.cells.map(([i, j, c]) => [netKey(i, j), c]));
   net.start = null; net.rdy = net.oRdy = false;
-  if (!net.host) { net.g = { w: new Map(), gas: new Map() }; net.lastS = performance.now(); net.n = 0; A.score = 0; return; }
+  if (!net.host) { net.g = { w: new Map(), gas: new Map() }; net.lastS = performance.now(); net.n = 0; A.score = 0; netPut({ t: 'b', v: elBalls ? 1 : 0 }); return; }
   net.h = { n: 0, w: new Map(), id: 0, D: {}, A: {}, st: {}, rot: {}, np: L.planets.length, pops: [], evs: [], sk: [], belt: {}, ring: {}, gas: new Map(), dead: new Set(), c: A.ships.map(s => s.c.cells), blob: 0, mg: '' };
   net.v = null; net.j = null;
   netPut({ t: 'start', k: 1, planets: P0, belts, s: A.ships.map(s => ({ p: s.pk, x: s.c.x, y: s.c.y, a: s.c.a, t: s.c.t0, lv: s.lv })) });
@@ -141,7 +141,7 @@ function netSend() {
   const m = { t: 's', T: netR(wt, 3) }, add = (k, v) => { (m[k] = m[k] || []).push(v); };
   // croiseurs
   m.s = A.ships.map((s, k) => { const c = s.c; if (c.dead) { if (!H.dead.has(k) && s.deadT !== undefined) { H.dead.add(k); add('x', [k, netR(s.deadT, 2)]); } return 0; } if (k !== 1 && n % 12 && !near(c.x, c.y, 500)) return 0;
-    const q = [netR(c.x), netR(c.y), netR(c.a, 3), netR(c.dvx, 2), netR(c.dvy, 2), netR(c.w, 3), (s.aim ? 1 : 0) | (s.hit !== null ? 2 : 0) | (s.gmOn ? 4 : 0) | (s.gmU ? 8 : 0) | (c.suck ? 16 : 0), netR(s.fk, 2), netR(s.rv, 2), s.gv ? netR(s.gv.x, 2) : 0, s.gv ? netR(s.gv.y, 2) : 0, s.gv ? netR(s.gv.p, 2) : 0, s.ch === null ? 0 : netR(s.ch, 2), netR(s.aimT, 2)]; while (q.length > 7 && !q[q.length - 1]) q.pop(); return q; });
+    const q = [netR(c.x), netR(c.y), netR(c.a, 3), netR(c.dvx, 2), netR(c.dvy, 2), netR(c.w, 3), (s.aim ? 1 : 0) | (s.hit !== null ? 2 : 0) | (s.gmOn ? 4 : 0) | (s.gmU ? 8 : 0) | (c.suck ? 16 : 0) | (s.md ? 32 : 0), netR(s.fk, 2), netR(s.rv, 2), s.gv ? netR(s.gv.x, 2) : 0, s.gv ? netR(s.gv.y, 2) : 0, s.gv ? netR(s.gv.p, 2) : 0, s.ch === null ? 0 : netR(s.ch, 2), netR(s.aimT, 2)]; while (q.length > 7 && !q[q.length - 1]) q.pop(); return q; });
   m.me = [me.g4, netR(me.gm, 3), netR(me.cd, 2), Math.round(me.pts), me.bo === undefined ? -9 : netR(me.bo, 2)];
   if (n % 60 === 0) { m.k = A.ships.map(s => [Math.round(s.me ? A.score : s.pts), s.g4, netR(s.gm, 2)]); m.b = netR(beltClk, 2); }
   if (H.evs.length) { m.ev = H.evs; H.evs = []; }
@@ -151,6 +151,7 @@ function netSend() {
   A.ships.forEach((s, k) => { if (s.sh && s.sh !== s.shN) { s.shN = s.sh; add('sh', [k, Math.round(s.sh.lx), Math.round(s.sh.ly), s.sh.up ? 1 : 0]); }
     if (!s.c.dead && s.c.cells !== H.c[k] && (n % 24 === 0 || (n % 12 === 0 && near(s.c.x, s.c.y, 200)))) { H.c[k] = s.c.cells; add('c', [k, ...netRuns(s.c.cells, s.base)]); } });
   for (const l of infLasers) if (l.el && l.P) add('l', [l.el.k, netR(l.t0, 3), l.P.flat().map(v => Math.round(v))]);
+  for (const q of infSaws) add('q', [q.k, netR(q.t0, 3), netR(q.x), netR(q.y), netR(q.hx, 3), netR(q.hy, 3), Math.round(q.v), netR(q.r), q.end ? netR(q.end, 2) : 0]);
   // astres : nouveaux morceaux, trajectoires (seulement quand elles s'écartent de ce que l'invité prolonge), rotations, état, profils
   if (L.planets.length > H.np) { m.pl = L.planets.slice(H.np); H.np = L.planets.length; }
   const slow = n % 90 === 0, mid = n % 9 === 0, here = L.planets.map((_, i) => { const b = B[i]; return !!b && !b.gone && near(b.x, b.y, b.r * 2 + 350); });
@@ -206,7 +207,7 @@ function netApply(m) {
   if (m.k) m.k.forEach(([p, g, u], k) => { const s = A.ships[k]; if (s.me) return; s.pts = p; s.g4 = g; s.gm = u; });
   m.s.forEach((q, k) => { if (!q) return; const s = A.ships[k], c = s.c; if (c.dead) return; const [x, y, a, vx, vy, w, bt, fk = 0, rv = 0, gx = 0, gy = 0, gp = 0, ch = 0, at = 0] = q, d = wt - m.T;
     s.ex = x + vx * d - c.x; s.ey = y + vy * d - c.y; s.ea = elWrap(a + w * d - c.a); if (!s.seen || hyp(s.ex, s.ey) > 90) { c.x += s.ex; c.y += s.ey; c.a += s.ea; s.ex = s.ey = s.ea = 0; s.seen = true; }
-    const u = s.me && wt >= A.go ? 0.3 : 1; c.dvx += (vx - c.dvx) * u; c.dvy += (vy - c.dvy) * u; c.w += (w - c.w) * u; s.aim = !!(bt & 1); s.hit = bt & 2 ? s.hit ?? at : null; s.aimT = at; s.ch = ch || null; s.gmOn = !!(bt & 4); if (bt & 16) c.suck = c.suck || { s: -1 };
+    const u = s.me && wt >= A.go ? 0.3 : 1; c.dvx += (vx - c.dvx) * u; c.dvy += (vy - c.dvy) * u; c.w += (w - c.w) * u; s.aim = !!(bt & 1); s.hit = bt & 2 ? s.hit ?? at : null; s.aimT = at; s.ch = ch || null; s.gmOn = !!(bt & 4); if (!s.me) s.md = !!(bt & 32); if (bt & 16) c.suck = c.suck || { s: -1 };
     if (!s.me) { s.gmU = !!(bt & 8); s.fkT = fk; s.rv = rv; s.gv = gp ? { x: gx, y: gy, p: gp } : null; } else if (!s.gmOn) s.gmU = false; });
   { const s = A.me, [g, u, cd, p, bo] = m.me; s.g4 = g; if (Math.abs(s.gm - u) > 0.08) s.gm = u; s.gm += (u - s.gm) * 0.3; s.cd = cd; if (bo > 0) s.bo = bo; if (!A.end) A.score = p; }
   for (const [n, t] of m.po || []) { A.pops.push({ n, txt: t, t: now }); if (A.pops.length > 4) A.pops.shift(); }
@@ -218,6 +219,7 @@ function netApply(m) {
   if ((m.x || []).length) { infCru = infCru.filter(c => !c.dead); cruFree(); }
   { const L1 = m.l || []; for (const l of infLasers) if (!L1.some(q => l.el.k === q[0] && Math.abs(l.t0 - q[1]) < 0.01)) l.off = true; infLasers = infLasers.filter(l => !l.off);
     for (const [k, t0, f] of L1) { let l = infLasers.find(q => q.el.k === k); const s = A.ships[k], P = []; for (let i = 0; i < f.length; i += 2) P.push([f[i], f[i + 1]]); if (!l) infLasers.push(l = { el: s, t0, rgb: s.c.las, cid: s.c.id, key: s.c.id + ':' + t0 }); l.P = P; [l.x0, l.y0] = P[0]; [l.x1, l.y1] = P[P.length - 1]; } }
+  { const Q = m.q || []; infSaws = Q.map(([k, t0, x, y, hx, hy, v, r, end]) => { const o = infSaws.find(q => q.k === k && Math.abs(q.t0 - t0) < 0.01), d = v * (wt - m.T), s = A.ships[k], n = { k, el: s, cid: s.c.id, rgb: s.c.las, t0, hx, hy, v, r, end, x: x + hx * d, y: y + hy * d }; if (o && !end) { n.x = o.x + (n.x - o.x) * 0.35; n.y = o.y + (n.y - o.y) * 0.35; } return n; }); }
   // épaves
   for (const [k, a, b, c, e, l] of m.ct || []) cruCutPut(A.ships[k].c.id, { a, b, c, e, k: l });
   for (const [id, k, r, x, cs, csy, ox, oy, X, Y, vx, vy, ang, w, mt] of m.w || []) { const s = A.ships[k], g = netCells([r, x], s.base), pix = g.map(([i, j, c]) => [(i + 0.5) * cs - ox, (j + 0.5) * csy - oy, c]), o = G.w.get(id) || {}, st = Math.max(1, Math.round(pix.length / 50)), nw = !G.w.has(id);
@@ -248,6 +250,7 @@ function netTick() { // un pas de jeu chez l'invité : tout glisse sur sa lancé
     c.x += c.dvx * DT; c.y += c.dvy * DT; c.a += c.w * DT; if (s.ex || s.ey || s.ea) { const k = s.me ? 0.08 : 0.14; c.x += s.ex * k; c.y += s.ey * k; c.a += s.ea * k; s.ex *= 1 - k; s.ey *= 1 - k; s.ea *= 1 - k; }
     if (s.aim) { s.aimT += DT; elRay(s); } else s.on = null; }
   infLasers = infLasers.filter(l => wt - l.t0 < 0.8); for (const l of infLasers) { const c = l.el.c; if (!c.dead) l.P[0] = elNose(c); }
+  for (const q of infSaws) if (!q.end) { q.x += q.hx * q.v * DT; q.y += q.hy * q.v * DT; }
   cruMeltTick(); elGasTick(); { const s = A.me; if (!s.c.dead) { A.g4d += Math.max(-DT * 3, Math.min(DT * 1.6, s.g4 - A.g4d)); ship.x = s.c.x; ship.y = s.c.y; } }
   if (!A.end && A.me.c.dead) elEnd(false, A.ships.filter(s => !s.me && !s.c.dead).length);
   netInput(); elCull();
@@ -262,6 +265,6 @@ function netMove(fdt) { // épaves, boules de magma et cailloux : en ligne droit
   for (const q of bigBlobs) { q.x += q.vx * fdt; q.y += q.vy * fdt; q.ph += fdt; q.heat = Math.max(0, q.heat - fdt / 25); }
   for (const q of flyRocks) { fall(q, ...gravity(B, q.x, q.y), fdt); q.x += q.vx * fdt; q.y += q.vy * fdt; q.a += q.w * fdt; q.hot = 0; if (B.some(b => !b.gone && hyp(b.x - q.x, b.y - q.y) < (b.h ? surfR(b, q.x - b.x, q.y - b.y) : b.r))) q.dead = true; }
   for (const s of elA.ships) if (!s.c.dead && s.c.in) elRocks(s.c);
-  for (const l of infLasers) if (l.P) for (const q of flyRocks) if (lasPt(l, q.x, q.y) < q.r + 2) q.dead = true; // (pulvérisés ; l'éclat vient de l'hôte)
+  for (const l of infLasers) if (l.P) for (const q of flyRocks) if (lasPt(l, q.x, q.y) < q.r + 2) q.dead = true; for (const l of infSaws) if (!l.end) sawDust(l); // (pulvérisés ; l'éclat vient de l'hôte)
   if (flyRocks.some(q => q.dead)) flyRocks = flyRocks.filter(q => !q.dead);
 }
