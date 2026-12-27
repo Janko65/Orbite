@@ -230,7 +230,7 @@ function openEditor(idx) {
 function edClean() {
   homeBg = false; infMode = infEnd = false; curLook = null; visCache = []; skyLight = null; wt = 0; launched = false; B = []; selPlanet = -1;
   particles = []; sparks = []; shocks = []; flashes = []; wrecks = []; bigBlobs = []; flyRocks = []; ringHoles = {}; beltGone = {}; contactGlow = {}; texQCur = {};
-  infCru = []; infLasers = []; infCruFx = []; infWreckAdd = []; infMelt = []; view = { z: 1, px: 0, py: 0 };
+  infCru = []; infLasers = []; infSaws = []; infCruFx = []; infWreckAdd = []; infMelt = []; view = { z: 1, px: 0, py: 0 };
   edDrop();
 }
 // oublie tout geste en cours (doigts posés, glissé, appui long, menu ouvert) : ils visaient peut-être un élément qui n'existe plus

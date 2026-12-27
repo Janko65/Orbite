@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 585; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 589; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -176,7 +176,7 @@ const RED_DEFAULT = 0.15; // redressement par défaut tant que l'utilisateur n'a
 const redOf = () => { if (shipRed['*'] === undefined && shipRed[shipKind] !== undefined) { shipRed = { '*': shipRed[shipKind] }; try { localStorage.setItem('orbite-redressement', JSON.stringify(shipRed)); } catch (e) {} } return shipRed['*'] ?? RED_DEFAULT; };
 // stabilisation assistée : après ~3 s stable face à un astre, la commande se bloque nez en haut (cercle rouge), puis verte une fois posé
 let assist = null, stabT = 0, assistMsgT = -1e9;
-const ctrlFix = () => fixedNorth || (eliteMode && elRot); // commandes à quatre boutons (« Élite », vaisseau vers le haut : toujours)
+const ctrlFix = () => eliteMode ? elFix : fixedNorth; // commandes à quatre boutons (« Élite » a son propre choix)
 const ctrlUp = () => ctrlFix() || !!assist;
 let fixedNorth = false; // commande : vaisseau orienté comme en vol (boussole) ou toujours vers le nord (fixe)
 try { fixedNorth = localStorage.getItem('orbite-commande') === 'fixe'; } catch (e) {}
@@ -3646,7 +3646,7 @@ function freeBody(i) { // l'astre quitte son orbite : il garde sa vitesse du mom
   const st = D.st[i]; if (st.t !== wt) { st.x += st.vx * (wt - st.t); st.y += st.vy * (wt - st.t); st.t = wt; }
   return st;
 }
-const movable = i => { const p = L.planets[i]; return !!p && !p.star && !(L._dyn && L._dyn.gone[i]); }; // tout astre percuté par un autre élément se détache (seul ce qui est touché)
+const movable = i => { const p = L.planets[i]; return !!p && !p.star && !p.inv /* indestructible (« Élite », Jörmungand) */ && !(L._dyn && L._dyn.gone[i]); }; // tout astre percuté par un autre élément se détache (seul ce qui est touché)
 const isMoonOrbit = i => { const p = L.planets[i]; return !!p && !p.star && (p.type === 'lune' || (!!p.orbit && !!L.planets[p.orbit.p] && !L.planets[p.orbit.p].star) || p.r <= SMALL_R); }; // une lune : de type lune, en orbite autour d'une planète, ou un petit astre (rayon ≤ 60)
 // Le niveau devient instable (un astre décroche après un choc, ou un niveau conçu instable) : seuls les astres percutés se détachent
 // (les autres restent sur leur orbite) ; ceux qui sont détachés ressentent la gravité de tous les autres, sans limite de zone.
@@ -4186,7 +4186,7 @@ function collideBodies(t, dt) {
       const deep = magmaK(P) && d < 0.55 * L.planets[P].r, v1 = (D.touch[i + ':' + j] || {}).v ?? rv0; // magmatique : un astre entré profondément, arrivé vite, la fait éclater (même petit)
       if ((magmaK(P) ? deep : d < coresP) && !fresh && !(liquid && rv0 < 25) && movable(P) && ((deep && v1 >= 30) || (rv0 >= SPLIT_V && splitEnergy(P, Q, rv0, D.touch[i + ':' + j], P === i))) && splitPlanet(P, Q, PB, QB)) continue;
     }
-    if ((d < ra + rb && rv0 < 30) || (liquid && rv0 < 25 && d < 0.5 * (sa + sb))) { // (lancé, il traverse : seuls deux noyaux qui se touchent lentement fusionnent)
+    if ((d < ra + rb && (rv0 < 30 || L.planets[i].inv || L.planets[j].inv)) || (liquid && rv0 < 25 && d < 0.5 * (sa + sb))) { // (lancé, il traverse : seuls deux noyaux qui se touchent lentement fusionnent)
       // un astre qui traverse une planète assez vite la tranche en deux ; sinon les deux fusionnent (deux masses de lave lentes se mêlent)
       const ma = D.m[i] ?? bodyMass(L.planets[i]), mb = D.m[j] ?? bodyMass(L.planets[j]);
       const [P, Q, PB, QB] = ma >= mb ? [i, j, a, b] : [j, i, b, a];
@@ -4232,6 +4232,7 @@ function mergeBodies(i, j) {
   let a = i, b = j;
   if (!movable(i) || (movable(j) && mj > mi)) { a = j; b = i; }
   if (!movable(a)) { a = !movable(i) ? i : j; b = a === i ? j : i; } // un astre fixe garde sa place
+  if (L.planets[b].inv) [a, b] = [b, a]; // (l'indestructible absorbe l'autre)
   if (!movable(b)) return;
   const Bt = snapshot(L, wt), A = Bt[a], Bb = Bt[b], ma = D.m[a] ?? bodyMass(L.planets[a]), mb = D.m[b] ?? bodyMass(L.planets[b]);
   dynBody(a); dynBody(b);
@@ -4259,7 +4260,7 @@ function mergeBodies(i, j) {
     const ar = q => q.reduce((s2, r) => s2 + r * r, 0) * Math.PI / PROF_N, dA = (D.dens || {})[a] ?? bodyMass(L.planets[a]) / (Math.PI * L.planets[a].r ** 2);
     D.madd[a] = ma + mb - dA * (ar(D.h[a]) + ar(D.h[b]));
   } else D.madd[a] = (D.madd[a] || 0) + mb; // son noyau (et ce qui reste) s'ajoute
-  D.m[a] = ma + mb; D.gone[b] = true; D.alias[b] = a; delete D.st[b]; beltCollapse(a); // l'astre qui grossit : sa ceinture s'effondre sur lui
+  D.m[a] = ma + mb; D.gone[b] = true; D.alias[b] = a; delete D.st[b]; if (!L.planets[a].inv) beltCollapse(a); // l'astre qui grossit : sa ceinture s'effondre sur lui
   (D.merges = D.merges || []).push({ a, b, t0: wt, p: 0, e: 0, S, rcA: D.rc[a], rcB, off: [Bb.x - A.x - S[0], Bb.y - A.y - S[1]], core: isMoonBody(b), grow, h0: D.h[a].slice() });
   if (liquidM) { (D.lava = D.lava || {})[a] = 1; (D.hv = D.hv || {})[a] = D.hv[a] || new Array(PROF_N).fill(0); }
   flashes.push({ x: (A.x + Bb.x) / 2, y: (A.y + Bb.y) / 2, r: 60 + L.planets[b].r * 1.5, t0: performance.now(), rgb: '255,190,120', dur: 1200, ring: true }); // les noyaux se rencontrent
