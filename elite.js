@@ -834,7 +834,7 @@ function elCalm(s, live) { // peut-il se permettre de ne plus rien commander pen
   return true;
 }
 function elSawTo(c, far) { // une boule (celle d'un autre) va-t-elle passer sur le croiseur c ? [direction de fuite, distance] ou null
-  for (const q of infSaws) { if (q.cid === c.id || q.end) continue; const dx = c.x - q.x, dy = c.y - q.y, vx = q.hx * q.v - c.dvx, vy = q.hy * q.v - c.dvy, vv = vx * vx + vy * vy || 1, t = (dx * vx + dy * vy) / vv, d = hyp(dx, dy); if (t < 0 || d > far || q.d + d > LAS_R + 200) continue;
+  for (const q of infSaws) { if (q.cid === c.id || q.end) continue; const dx = c.x - q.x, dy = c.y - q.y, vx = q.hx * q.v - c.dvx, vy = q.hy * q.v - c.dvy, vv = vx * vx + vy * vy || 1, t = (dx * vx + dy * vy) / vv, d = hyp(dx, dy); if (t < 0 || d > far || q.d + d > LAS_R + 200 || !elView(c, { x: q.x, y: q.y, len: q.r })) continue;
     if (hyp(dx - vx * t, dy - vy * t) > c.len * 0.6 + q.r + 30) continue; const p = dx * -q.hy + dy * q.hx, k = p >= 0 ? 1 : -1; return [-q.hy * k, q.hx * k, d, q]; } return null;
 }
 function elBrain(s, live) {
@@ -852,15 +852,14 @@ function elBrain(s, live) {
     if (Math.random() < 0.05) s.side = -s.side; const sd = hid ? 1 : Q.side; vx = ux * ap - uy * s.side * sd; vy = uy * ap + ux * s.side * sd;
     s.ta = elLead(s, foe)[0] + (s.err || 0); s.wp = null;
     if (s.lv >= 2 && s.g4 >= 1 && !elSafe(foe) && d < 650 && !hid) { ram = true; vx = vy = 0; } // bouclier plein, tout près de quelqu'un qui n'en a pas : il lui fonce dessus
-  } else { // personne en vue : il va vers un autre joueur (approximativement ; le plus simple erre)
-    if (!s.wp || hyp(s.wp[0] - c.x, s.wp[1] - c.y) < 350 || wt > s.wp[2]) { const os = live.filter(o => o !== s && !o.c.dead); let o = os[elInt(os.length)]; if (s.lv >= 1) for (const q of os) if (hyp(q.c.x - c.x, q.c.y - c.y) < hyp(o.c.x - c.x, o.c.y - c.y)) o = q;
-      const n = [0, 900, 600, 350][s.lv]; s.wp = elAr.n === 2 ? [...(s.lp || elAny2(Math.min(500, EL_W / 7))), wt + 45] /* (un duel : il va là où il l'a vu en dernier, puis il cherche) */ : o && s.lv ? [...elInto(o.c.x + elRnd(-n, n), o.c.y + elRnd(-n, n), 300), wt + 14] : [...elAny2(Math.min(500, EL_W / 7)), wt + 45]; if (elAr.n === 2) s.lp = null; }
+  } else { // personne en vue : il cherche
+    if (!s.wp || hyp(s.wp[0] - c.x, s.wp[1] - c.y) < 350 || wt > s.wp[2]) { s.wp = [...(s.lv && s.lp || elAny2(Math.min(500, EL_W / 7))), wt + 45]; s.lp = null; } // aucune indication, comme le joueur : il va là où il a vu quelqu'un en dernier (le plus simple l'oublie), puis il cherche au hasard
     let [wx, wy] = s.wp; const lo = s.lv && s.g4 < 1 && elA.gas.filter(l => !l.end && !(s.nog && s.nog.has(l))).map(l => [l, ...elGasAt(l)]).filter(([, x, y]) => elView(c, { x, y, len: 300 })).sort((a, b) => hyp(a[1] - c.x, a[2] - c.y) - hyp(b[1] - c.x, b[2] - c.y))[0];
     if (lo) { wx = lo[1]; wy = lo[2]; if (s.gl !== lo[0]) { s.gl = lo[0]; s.gt = wt; } else if (wt - s.gt > 15) (s.nog = s.nog || new Set()).add(lo[0]); } /* il va chercher un nuage 4D qu'il voit (et y renonce s'il n'y arrive pas) */ else if (elA.sd && elAr.n !== 2) { const o = live.find(q => q !== s); if (o && o.sd) { wx = o.sd.x; wy = o.sd.y; } }
     else if (s.lv >= 2 && s.gm < 0.5) { let bd = 1900; for (const b of B) { if (!b.star || b.bh || b.gone) continue; const dx = c.x - b.x, dy = c.y - b.y, d = hyp(dx, dy) || 1; if (d < bd) { bd = d; const a = Math.atan2(dy, dx) + 0.7 * s.side, R = b.r * 1.2 + 230; wx = b.x + Math.cos(a) * R; wy = b.y + Math.sin(a) * R; } } } // Gamma presque vide : il longe l'étoile la plus proche pour la recharger
     const dx = wx - c.x, dy = wy - c.y, d = hyp(dx, dy) || 1; vx = dx / d; vy = dy / d; s.ta = Math.atan2(dy, dx); }
   // on le vise : il se dérobe de côté, ou derrière l'astre le plus proche
-  let th = null; for (const o of live) if (o !== s && !o.c.dead && o.tgt === s && (o.aim || o.ch !== null) && o.aimT > Q.evade && !(s.lv === 3 && foe === o && s.hit !== null && (o.hit === null || s.aimT - s.hit > o.aimT - o.hit))) th = o;
+  let th = null; for (const o of live) if (o !== s && !o.c.dead && o.tgt === s && elView(c, o.c) /* (il ne se dérobe qu'à ce qu'il voit) */ && (o.aim || o.ch !== null) && o.aimT > Q.evade && !(s.lv === 3 && foe === o && s.hit !== null && (o.hit === null || s.aimT - s.hit > o.aimT - o.hit))) th = o;
   if (th && Q.evade < 9) { const dx = c.x - th.c.x, dy = c.y - th.c.y, d = hyp(dx, dy) || 1, ux = dx / d, uy = dy / d; let hx = -uy * s.side, hy = ux * s.side;
     if (s.lv >= 2) { let bd = 800; for (const b of B) { if (b.gone || b.star || b.r < 45) continue; const tx = b.x - th.c.x, ty = b.y - th.c.y, td = hyp(tx, ty) || 1, px = b.x + tx / td * (b.r + 270), py = b.y + ty / td * (b.r + 270), e = hyp(px - c.x, py - c.y); if (e < bd) { bd = e; hx = (px - c.x) / (e || 1); hy = (py - c.y) / (e || 1); } } }
     vx = hx * 1.5 + vx * 0.2; vy = hy * 1.5 + vy * 0.2; }
