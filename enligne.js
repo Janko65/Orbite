@@ -50,7 +50,7 @@ function netGot(m) {
   if (m.t === 'hi') { if (N.hi) N.hi(m); return; }
   if (m.t === 'go') { if (N.go) N.go(); return; }
   if (m.t === 're') { if (m.pick) N.pick = netPick(m.pick); /* (mode aléatoire : il a changé de croiseur) */ N.oRdy = true; netTry(); return; }
-  if (N.host) { if (m.t === 'i') { N.j = m.j; N.jT = performance.now(); if (m.v) N.v = m.v; } else if (elA && N.h && wt >= elA.go) { const s = elA.ships[1]; if (m.t === 'f' || m.t === 'b') elPress(s, m.t === 'b'); else if (m.t === 'g') elGammaPress(s); } return; }
+  if (N.host) { if (m.t === 'i') { N.j = m.j; N.jT = performance.now(); if (m.v) N.v = m.v; if (elA && elA.ships[1]) elA.ships[1].rot = !!m.r; } else if (elA && N.h && wt >= elA.go) { const s = elA.ships[1]; if (m.t === 'f' || m.t === 'b') elPress(s, m.t === 'b'); else if (m.t === 'g') elGammaPress(s); } return; }
   if (m.t === 'start') { N.start = m; N.rdy = N.oRdy = false; if (elA && eliteMode && screen === 'game') elStart(m); return; }
   if (m.t === 's' && N.g && elA) netApply(m);
 }
@@ -81,12 +81,17 @@ function elPlay() {
     const css = el('style', {}, '.elr{display:block;width:100%;height:34px;margin:0;padding:0;background:none;border:0;outline:none;-webkit-appearance:none;appearance:none;touch-action:none}.elr::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:rgba(255,255,255,.22)}.elr::-moz-range-track{height:6px;border-radius:3px;background:rgba(255,255,255,.22)}.elr::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-10px;border-radius:13px;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.6)}.elr::-moz-range-thumb{width:26px;height:26px;border-radius:13px;background:#fff;border:0}');
     const slide = (t, k, min, max, f) => { const v = el('span', { style: 'color:#fff;font-weight:800' }, f(elSet[k])), r = el('input', { type: 'range', class: 'elr', style: 'width:100%;height:34px;min-height:0;margin:0;padding:0;border:0;background:none;box-sizing:border-box', min, max, step: 1, value: elSet[k], 'aria-label': t, oninput: e => { elSet[k] = +e.target.value; v.textContent = f(elSet[k]); try { localStorage.setItem('orbite-elite-reglages', JSON.stringify(elSet)); } catch (x) {} } });
       return el('div', {}, el('div', { style: 'display:flex;justify-content:space-between;font-size:13px;color:rgba(255,255,255,.65)' }, el('span', {}, t), v), r); }; // un réglage à curseur, gardé en mémoire
-    const home = () => show(css, head('Élite'), note('Pseudo (affiché dans le classement)'), nom, slide('Difficulté', 'd', 0, 2, x => EL_DIF[x]), slide('Nombre de joueurs', 'n', 1, EL_FOES[1] + 1, x => x > 1 ? String(x) : 'Aléatoire'), el('button', { style: pri, onclick: () => { if (ask()) line(); } }, 'En ligne'), el('button', { style: sec, onclick: () => { if (ask()) go(); } }, 'Hors-ligne'));
+    const pic = {}, map = k => pic[k] || (pic[k] = elArMini(k, 58, 58)), ply = q => q.n ? `${q.n} joueurs, imposé` : 'Nombre de joueurs libre';
+    const card = (k, on, f, more) => { const q = EL_AR[k]; return el('button', { style: `width:100%;display:flex;align-items:center;gap:12px;text-align:left;padding:8px 12px 8px 8px;border-radius:16px;color:#fff;background:${on ? 'rgba(135,206,250,.18)' : 'rgba(255,255,255,.06)'};border:1px solid ${on ? '#87cefa' : 'rgba(255,255,255,.18)'}`, onclick: f }, map(k),
+      el('div', { style: 'flex:1;min-width:0' }, el('div', { style: 'font-size:15px;font-weight:800' }, q ? q.nom : 'Aléatoire'), el('div', { style: 'font-size:12px;line-height:1.3;font-weight:500;color:rgba(255,255,255,.65);margin-top:2px' }, q ? q.txt : 'Une autre arène à chaque bataille'), q ? el('div', { style: `font-size:11.5px;font-weight:700;margin-top:3px;color:${q.n ? '#ffd60a' : '#9fdcff'}` }, ply(q)) : null), more ? el('div', { style: 'font-size:22px;color:rgba(255,255,255,.5)' }, '›') : null); };
+    const arenes = () => { show(head('Choisir l’arène'), ...[-1, ...EL_AR.keys()].map(k => card(k, elSet.a === k, () => { elSet.a = k; try { localStorage.setItem('orbite-elite-reglages', JSON.stringify(elSet)); } catch (x) {} home(); box.scrollTop = 0; }))); box.scrollTop = 0; };
+    const nbj = () => { const q = EL_AR[elSet.a]; if (q && q.n) return el('div', { style: 'display:flex;justify-content:space-between;font-size:13px;color:rgba(255,255,255,.65);padding:4px 0' }, el('span', {}, 'Nombre de joueurs'), el('span', { style: 'color:#ffd60a;font-weight:800' }, `${q.n}, imposé`)); return slide('Nombre de joueurs', 'n', 1, EL_FOES[1] + 1, x => x > 1 ? String(x) : 'Aléatoire'); };
+    const home = () => show(css, head('Élite'), note('Pseudo (affiché dans le classement)'), nom, slide('Difficulté', 'd', 0, 2, x => EL_DIF[x]), nbj(), note('Arène'), card(elSet.a, false, arenes, true), el('button', { style: pri, onclick: () => { if (ask()) line(); } }, 'En ligne'), el('button', { style: sec, onclick: () => { if (ask()) go(); } }, 'Hors-ligne'));
     const back = f => el('button', { style: sec, onclick: () => { netLeave(); f(); } }, '‹  Retour');
     const bad = t => { netLeave(); show(head('En ligne'), note(t, '#ffb4a8'), back(line)); };
     const line = () => { const code = el('input', { type: 'text', maxlength: 4, placeholder: 'CODE', autocomplete: 'off', autocapitalize: 'characters', autocorrect: 'off', spellcheck: 'false', style: fld + ';text-align:center;letter-spacing:8px;text-transform:uppercase' });
       const ok = () => { const c = code.value.trim().toUpperCase(); if (c.length === 4) join(c); else { code.style.borderColor = '#ff6a5a'; code.focus(); } }; code.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); });
-      show(head('En ligne'), note('La difficulté et le nombre de joueurs sont ceux de la personne qui crée la partie.'), el('button', { style: pri, onclick: create }, 'Créer une partie'), note('Ou entre le code de ton ami :'), code, el('button', { style: sec, onclick: ok }, 'Rejoindre'), back(home)); };
+      show(head('En ligne'), note('L’arène, la difficulté et le nombre de joueurs sont ceux de la personne qui crée la partie.'), el('button', { style: pri, onclick: create }, 'Créer une partie'), note('Ou entre le code de ton ami :'), code, el('button', { style: sec, onclick: ok }, 'Rejoindre'), back(home)); };
     const wait = t => show(head('En ligne'), note(t), back(line));
     const mk = host => { const N = net = { host, conn: null, peer: null, nom: '', pick: null, last: performance.now(), lastS: 0, j: null, jT: 0, v: null, h: null, g: null, start: null, rdy: false, oRdy: false, ok: false, ui: bad, iv: setInterval(netBeat, 1000) }; return N; };
     const meet = (N, m) => { if (m.v !== APP_VERSION) { bad(`Vos deux jeux n’ont pas la même version (${APP_VERSION} et ${m.v}). Fermez puis rouvrez le jeu pour le mettre à jour.`); return false; } N.nom = String(m.nom || 'Joueur').slice(0, 12); N.pick = netPick(m.pick); N.ok = true;
@@ -123,7 +128,7 @@ function netBattle(G0, P0, belts) { // une bataille commence
   if (!net.host) { net.g = { w: new Map(), gas: new Map() }; net.lastS = performance.now(); net.n = 0; A.score = 0; return; }
   net.h = { n: 0, w: new Map(), id: 0, D: {}, A: {}, st: {}, rot: {}, np: L.planets.length, pops: [], evs: [], sk: [], belt: {}, ring: {}, gas: new Map(), dead: new Set(), c: A.ships.map(s => s.c.cells), blob: 0, mg: '' };
   net.v = null; net.j = null;
-  netPut({ t: 'start', k: 1, planets: P0, belts, s: A.ships.map(s => ({ p: s.pk, x: s.c.x, y: s.c.y, a: s.c.a, t: s.c.t0, lv: s.lv })) });
+  netPut({ t: 'start', ar: A.ar, k: 1, planets: P0, belts, s: A.ships.map(s => ({ p: s.pk, x: s.c.x, y: s.c.y, a: s.c.a, t: s.c.t0, lv: s.lv })) });
 }
 function netRuns(cells, base) { // des cases de croiseur : triées, par suites ; à part, celles dont la couleur n'est pas celle d'origine
   const L0 = cells.map(([i, j, c]) => [netKey(i, j), c]).sort((a, b) => a[0] - b[0]), r = [], x = {}; let p = 0;
@@ -256,8 +261,8 @@ function netTick() { // un pas de jeu chez l'invité : tout glisse sur sa lancé
   netInput(); elCull();
 }
 function netInput() { // ses commandes, et ce qu'il regarde
-  if (++net.n % 3) return; const A = elA, J = A.end || wt < A.go ? [] : elJets(), z = scale || baseScale;
-  netPut({ t: 'i', j: J.map(v => [netR(v.x, 3), netR(v.y, 3), netR(v.p, 2)]), v: [Math.round((W / 2 - ox) / z), Math.round((H / 2 - oy) / z), Math.round(W / 2 / z), Math.round(H / 2 / z)] });
+  if (++net.n % 3) return; const A = elA, J = A.end || wt < A.go ? [] : elJets(), z = scale || baseScale, V = elVb();
+  netPut({ t: 'i', j: J.map(v => [netR(v.x, 3), netR(v.y, 3), netR(v.p, 2)]), r: elRot ? 1 : 0, v: [Math.round((V[0] + V[2]) / 2), Math.round((V[1] + V[3]) / 2), Math.round((V[2] - V[0]) / 2), Math.round((V[3] - V[1]) / 2)] });
 }
 function netMove(fdt) { // épaves, boules de magma et cailloux : en ligne droite ; c'est l'hôte qui décide de ce qu'ils touchent
   if (!B || !inWorld()) return; if (performance.now() - net.lastS > 1500) return;

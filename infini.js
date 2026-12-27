@@ -683,7 +683,7 @@ function infCap() {
   if (r <= INF_RING_CAP) return;
   // trop de poussière d'anneau : on retire d'abord celle hors de la vue, puis celle déjà posée, et seulement en dernier la plus ancienne
   // (avant, la plus ancienne partait d'abord : une partie de l'anneau qui se défaisait sous nos yeux s'effaçait d'un coup)
-  const m = 60, xl = -ox / scale - m, xr = (W - ox) / scale + m, yt = -oy / scale - m, yb = (H - oy) / scale + m;
+  const m = 60; let xl = -ox / scale - m, xr = (W - ox) / scale + m, yt = -oy / scale - m, yb = (H - oy) / scale + m; if (eliteMode && elVA) { const V = elVb(); [xl, yt, xr, yb] = [V[0] - m, V[1] - m, V[2] + m, V[3] + m]; }
   const pass = f => { for (let k = 0; k < particles.length && r > INF_RING_CAP; k++) { const q = particles[k]; if (q.dead || !q.ring || !f(q)) continue; q.life = 0; q.dead = true; r--; } };
   pass(q => q.x < xl || q.x > xr || q.y < yt || q.y > yb);
   pass(q => q.sl !== undefined || q.life < Infinity);
@@ -3840,7 +3840,7 @@ function gulpStep() {
 }
 function gulpDraw() { // au-dessus des astres ; rien ne se dessine dans le disque noir
   if (!L || !B) return; gulpStep(); const Z = gulpS, tt = wt; if (!Z.m.size && !Z.fly.length && !Z.dust.length && !Z.flash) return;
-  ctx.save(); ctx.beginPath(); ctx.rect(-ox / scale - 50, -oy / scale - 50, W / scale + 100, H / scale + 100); /* (l'écran : en mode infini, l'altitude dépasse le million) */ for (const S of B) if (S && S.bh && !S.gone) { ctx.moveTo(S.x + S.r, S.y); ctx.arc(S.x, S.y, S.r, 0, Math.PI * 2); } ctx.clip('evenodd');
+  ctx.save(); ctx.beginPath(); if (eliteMode && elVA) { const V = elVb(); ctx.rect(V[0] - 50, V[1] - 50, V[2] - V[0] + 100, V[3] - V[1] + 100); } else ctx.rect(-ox / scale - 50, -oy / scale - 50, W / scale + 100, H / scale + 100); /* (l'écran : en mode infini, l'altitude dépasse le million) */ for (const S of B) if (S && S.bh && !S.gone) { ctx.moveTo(S.x + S.r, S.y); ctx.arc(S.x, S.y, S.r, 0, Math.PI * 2); } ctx.clip('evenodd');
   for (const o of Z.fly) gulpPiece(o);
   const cold = new Map(), hot = new Map(); for (const o of Z.dust) { const S = gulpHoleOf(o.H); if (!S) continue; const h = Math.min(1, o.hot * (1 - o.t * 0.12) + Math.max(0, 1.6 - 0.55 * o.r / S.r)), x = S.x + Math.cos(o.th) * o.r, y = S.y + Math.sin(o.th) * o.r, m = h > 0.35 ? hot : cold, c = h > 0.35 ? (o.len || o.own ? o.c : h > 0.85 ? '255,228,150' : h > 0.6 ? '255,160,60' : '225,85,30') : o.c; let q = m.get(c); if (!q) m.set(c, q = []); q.push(x, y, o.sz, o.th, o.len ? 1 : 0, S.r / o.r, gulpSense(S)); }
   const put = (m, al) => m.forEach((q, c) => { ctx.fillStyle = ctx.strokeStyle = `rgba(${c},${al})`; ctx.beginPath(); for (let k = 0; k < q.length; k += 7) { const r = q[k + 2] / Math.min(1, scale * 1.4); if (!q[k + 4]) { if (r * scale < 0.95) ctx.rect(q[k] - r, q[k + 1] - r, r * 2, r * 2); else { ctx.moveTo(q[k] + r, q[k + 1]); ctx.arc(q[k], q[k + 1], r, 0, 7); } } } ctx.fill();
