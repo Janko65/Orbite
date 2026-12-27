@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 591; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 592; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -362,7 +362,7 @@ const rgbOf = hex => { const n = parseInt((hex || '#888888').slice(1), 16); retu
 // light : couleur du liseré de lumière que le fond (nébuleuse, cœur galactique, géante) pose sur le bord des astres
 const SKY = {
   voie: { name: 'Voie lactée', bg: ['#03050b', '#0a0f1d'], neb: ['#6f86c8', '#9fb4e8', '#e8d8c0', '#5060a0'], dust: '#010206', band: 1, stars: 1.4, tint: ['#cfe0ff', '#fff4e0', '#ffd0a0', '#ffffff'], light: '170,195,255', lk: 0.5 },
-  ambre: { name: "Mer d'ambre", bg: ['#0c0603', '#1b0e05'], neb: ['#d08a3a', '#f0b060', '#a0502a', '#ffd890'], dust: '#060301', band: 1, stars: 0.8, tint: ['#ffe8c0', '#ffd090', '#ffffff'], light: '255,175,95', lk: 0.75, extra: 'geante' },
+  ambre: { name: "Mer d'ambre", bg: ['#0c0603', '#1b0e05'], neb: ['#d08a3a', '#f0b060', '#a0502a', '#ffd890'], dust: '#060301', band: 1, stars: 0.8, tint: ['#ffe8c0', '#ffd090', '#ffffff'], light: '255,175,95', lk: 0.75 },
   empire: { name: 'Ancien Empire', bg: ['#0a0805', '#15100a'], neb: ['#e0b060', '#ffd890', '#a07040', '#fff0c0'], dust: '#040302', band: 1, stars: 2.2, tint: ['#fff0d0', '#ffe0a0', '#ffffff'], light: '255,215,150', lk: 0.65, extra: 'core' },
   pourpre: { name: 'Nébuleuse de cendre', bg: ['#0a0410', '#14061c'], neb: ['#c040a0', '#ff70c0', '#7030a0', '#ff9060'], dust: '#040107', band: 0, stars: 0.9, tint: ['#ffd0f0', '#ffffff', '#d0c0ff'], light: '255,120,200', lk: 0.7, extra: 'piliers' },
   aurore: { name: 'Aurore', bg: ['#020a0c', '#04121a'], neb: ['#30c0a0', '#60f0c0', '#2080c0', '#a0fff0'], dust: '#010305', band: 0, stars: 1.1, tint: ['#e0fff8', '#d0e8ff', '#ffffff'], light: '120,240,210', lk: 0.6, extra: 'voiles' },
@@ -547,20 +547,6 @@ function buildSky() {
     g.fillStyle = 'rgba(255,255,255,0.95)'; g.beginPath(); g.arc(x, y, s * 0.6, 0, Math.PI * 2); g.fill();
   }
   g.globalCompositeOperation = 'source-over';
-  if (T.extra === 'geante') { // une géante gazeuse immense dans un coin, éclairée en croissant par la nébuleuse
-    const ga = ca + Math.PI + R(-0.5, 0.5), GR = D * R(0.55, 0.7), gx = w / 2 + Math.cos(ga) * (D * 0.5 + GR * 0.72), gy = h / 2 + Math.sin(ga) * (D * 0.5 + GR * 0.72);
-    const lx = cx - gx, ly = cy - gy, ll = Math.hypot(lx, ly) || 1, ux = lx / ll, uy = ly / ll;
-    g.save(); g.beginPath(); g.arc(gx, gy, GR, 0, Math.PI * 2); g.clip();
-    g.fillStyle = '#120a05'; g.fillRect(gx - GR, gy - GR, GR * 2, GR * 2);
-    g.translate(gx, gy); g.rotate(R(-0.4, 0.4));
-    for (let k = 0; k < 40; k++) { g.fillStyle = hexA(pick(T.neb), R(0.03, 0.09)); g.fillRect(-GR, -GR + k * GR / 20, GR * 2, GR / 20 * R(0.5, 1.2)); }
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    const cg = g.createRadialGradient(gx - ux * GR * 0.12, gy - uy * GR * 0.12, GR * 0.9, gx - ux * GR * 0.12, gy - uy * GR * 0.12, GR * 1.12);
-    cg.addColorStop(0, 'rgba(0,0,0,0)'); cg.addColorStop(1, hexA(T.neb[3], 0.55)); g.fillStyle = cg; g.fillRect(gx - GR, gy - GR, GR * 2, GR * 2);
-    const sh = g.createRadialGradient(gx + ux * GR * 0.3, gy + uy * GR * 0.3, GR * 0.2, gx, gy, GR); sh.addColorStop(0, 'rgba(0,0,0,0.1)'); sh.addColorStop(1, 'rgba(0,0,0,0.55)'); g.fillStyle = sh; g.fillRect(gx - GR, gy - GR, GR * 2, GR * 2);
-    g.restore();
-    g.globalCompositeOperation = 'lighter'; g.strokeStyle = hexA(T.neb[1], 0.12); g.lineWidth = U * 0.02; g.beginPath(); g.arc(gx, gy, GR * 1.01, Math.atan2(uy, ux) - 1.2, Math.atan2(uy, ux) + 1.2); g.stroke(); g.globalCompositeOperation = 'source-over';
-  }
   if (T.nv) skyScene(T.extra, g, { w, h, U, D, cx, cy, ba, T, rnd, R, pick, soft });
   const vg = g.createRadialGradient(w / 2, h / 2, U * 0.3, w / 2, h / 2, D * 0.75); vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.45)'); g.fillStyle = vg; g.fillRect(0, 0, w, h); // vignette
   c.keep = skyKeep(); skyCv = c; skyAll.push(c); skyFree();
