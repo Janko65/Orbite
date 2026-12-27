@@ -475,7 +475,7 @@ const EL_REAR = 0.75; // demi-angle, à l'arrière, où le doigt allume les réa
 // vue « vaisseau vers le haut » (choix dans la pause) : la carte tourne autour du croiseur, de elVA. elScr : un point de l'arène, à l'écran
 let elFix = true; try { elFix = localStorage.getItem('orbite-elite-commande') !== 'boussole'; } catch (e) {} // fixe : vaisseau vers le haut (la carte tourne) et quatre boutons ; boussole : carte fixe et cercle. Le bouton et la pause changent les deux ensemble
 let elRot = elFix; const elVue = v => { elFix = elRot = v; touches.clear(); try { localStorage.setItem('orbite-elite-commande', v ? 'fixe' : 'boussole'); } catch (e) {} for (const s of elA ? elA.ships : []) if (!s.net) s.rot = v; };
-let elVA = 0, elVCo = 1, elVSi = 0; const elCy = () => (safeTop + 60 + bandTop) / 2;
+let elVA = 0, elVCo = 1, elVSi = 0; const elCy = () => { const m = (safeTop + 60 + bandTop) / 2; return m + (bandTop - m) * 0.26; }; // hauteur du croiseur à l'écran : un peu sous le milieu
 const elScr = (x, y) => { const X = ox + x * scale, Y = oy + y * scale; if (!elVA) return [X, Y]; const a = X - W / 2, b = Y - elCy(); return [W / 2 + a * elVCo - b * elVSi, elCy() + a * elVSi + b * elVCo]; };
 const elUns = (X, Y) => { if (!elVA) return [X, Y]; const a = X - W / 2, b = Y - elCy(); return [W / 2 + a * elVCo + b * elVSi, elCy() - a * elVSi + b * elVCo]; }; // un point de l'écran, avant rotation
 const elVb = () => { const P = [[0, 0], [W, 0], [0, H], [W, H]].map(p => elUns(...p)), X = P.map(p => (p[0] - ox) / scale), Y = P.map(p => (p[1] - oy) / scale); return [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)]; }; // ce que l'écran montre de l'arène (rectangle qui l'englobe)
@@ -913,7 +913,7 @@ const elV = new Map(); let elVR = null;
 const elVMid = () => { const P = [...elV.values()].slice(0, 2).map(q => { const [x, y] = elUns(q.x, q.y); return { x, y }; }), n = P.length; return { x: P.reduce((a, q) => a + q.x, 0) / n, y: P.reduce((a, q) => a + q.y, 0) / n, d: n > 1 ? hyp(P[0].x - P[1].x, P[0].y - P[1].y) || 1 : 0 }; };
 function elVRef() { if (!elV.size) { elVR = null; return; } const A = elA, m = elVMid(); A.v = A.v || { x: A.cam.x, y: A.cam.y, z: 1 }; elCam(); elVR = { d: m.d, z: A.v.z, wx: (m.x - ox) / scale, wy: (m.y - oy) / scale }; }
 function elVMove() { const v = elA.v, m = elVMid(), R = elVR; if (!R || ![...elV.values()].some(q => q.on)) return; if (R.d && m.d) v.z = Math.max(1, Math.min(3, R.z * m.d / R.d)); // le point pris sous les doigts y reste
-  const k = baseScale * v.z; v.x = Math.max(0, Math.min(EL_W, R.wx - (m.x - W / 2) / k)); v.y = Math.max(0, Math.min(EL_H, R.wy - (m.y - (safeTop + 60 + bandTop) / 2) / k)); }
+  const k = baseScale * v.z; v.x = Math.max(0, Math.min(EL_W, R.wx - (m.x - W / 2) / k)); v.y = Math.max(0, Math.min(EL_H, R.wy - (m.y - elCy()) / k)); }
 function elDown(e) {
   const A = elA; if (!A) return; try { cv.setPointerCapture(e.pointerId); } catch (err) {}
   if (A.end) { elV.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: performance.now(), on: elV.size > 0 }); if (elV.size > 1) for (const q of elV.values()) q.on = true; elVRef(); return; }
@@ -958,7 +958,7 @@ function elCam() { // la vue suit le croiseur, au milieu de l'écran de jeu ; le
   const V = elA && elA.end && elA.v; // (vue libre, une fois la partie finie)
   scale = baseScale * (V ? V.z : 1); if (!elA || !elA.me) return; const c = elA.me.c, x = V ? V.x : Math.max(0, Math.min(EL_W, c.x)), y = V ? V.y : Math.max(0, Math.min(EL_H, c.y)); if (!elRot) elA.rot = 0; else if (!V && !c.dead) elA.rot = elWrap(-c.a - Math.PI / 2); elVA = elA.rot; elVCo = Math.cos(elVA); elVSi = Math.sin(elVA);
   if (elA.cam && (V || !c.dead)) { const dx = (x - elA.cam.x) * scale * 0.12, dy = (y - elA.cam.y) * scale * 0.12; if (dx || dy) for (const s of bgStars) { s.x = ((s.x - dx) % W + W) % W; s.y = ((s.y - dy) % H + H) % H; } }
-  if (!elA.cam || V || !c.dead) elA.cam = { x, y }; ox = W / 2 - elA.cam.x * scale; oy = (safeTop + 60 + bandTop) / 2 - elA.cam.y * scale;
+  if (!elA.cam || V || !c.dead) elA.cam = { x, y }; ox = W / 2 - elA.cam.x * scale; oy = elCy() - elA.cam.y * scale;
 }
 function elBall(s, now) { // charge du tir : une boule de lumière, à la couleur du laser, grossit pendant deux secondes là d'où il va partir ; au tir, elle disparaît (ou se décroche)
   const c = s.c, k = Math.min(1, (wt - s.ch) / EL_CHARGE), r = (4 + 24 * k * k * (3 - 2 * k)) * (0.94 + 0.06 * Math.sin(now / 38)), hx = Math.cos(c.a), hy = Math.sin(c.a), x = c.x + hx * (c.len / 2 + r * 0.7), y = c.y + hy * (c.len / 2 + r * 0.7);
@@ -1073,7 +1073,7 @@ function elHud() {
       const e = wt - A.sdT; if (e < 2.6) { ctx.globalAlpha = Math.min(1, e * 4, (2.6 - e) * 2); txt('Duel au sommet', W / 2, H * 0.3, `800 34px ${FONT}`, '#ff5a4a'); } }
   }
   // duel au sommet : une petite flèche au bord de l'écran vers l'adversaire hors de la vue, à la couleur de son laser (jamais dans une arène de duel : il faut le trouver)
-  if (A.sd && elAr.n !== 2) for (const o of A.ships) { if (o.me || o.c.dead || elOn(o.c.x, o.c.y, 60)) continue; const nr = 1; const cx = W / 2, yb = bandTop - 44, cy = (safeTop + 60 + yb) / 2, [sX, sY] = elScr(o.c.x, o.c.y), dx = sX - cx, dy = sY - cy, f = Math.min((W / 2 - 16) / (Math.abs(dx) || 1), ((yb - safeTop - 60) / 2 - 12) / (Math.abs(dy) || 1), 1);
+  if (A.sd && elAr.n !== 2) for (const o of A.ships) { if (o.me || o.c.dead || elOn(o.c.x, o.c.y, 60)) continue; const nr = 1; const cx = W / 2, yb = bandTop - 44, cy = elCy(), [sX, sY] = elScr(o.c.x, o.c.y), dx = sX - cx, dy = sY - cy, f = Math.min((W / 2 - 16) / (Math.abs(dx) || 1), (dy > 0 ? yb - cy - 12 : cy - safeTop - 72) / (Math.abs(dy) || 1), 1);
     ctx.save(); ctx.globalAlpha = (A.end ? 0.85 : hud * 0.85) * nr; ctx.translate(cx + dx * f, cy + dy * f); ctx.rotate(Math.atan2(dy, dx)); ctx.fillStyle = `rgb(${o.c.las})`; ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(-5, -6); ctx.lineTo(-2, 0); ctx.lineTo(-5, 6); ctx.closePath(); ctx.fill(); ctx.restore();
     if (o.net && o.nom) { ctx.save(); ctx.globalAlpha = (A.end ? 0.85 : hud * 0.85) * nr; ctx.font = `700 11px ${FONT}`; const m = ctx.measureText(o.nom).width / 2 + 5; txt(o.nom, Math.max(m, Math.min(W - m, cx + dx * f)), cy + dy * f + 16, `700 11px ${FONT}`, `rgb(${o.c.las})`); ctx.restore(); } } // en ligne : le pseudo de l'autre joueur sous sa flèche
   if (!A.end && wt < A.go + 1.2) { ctx.globalAlpha = Math.min(1, Math.max(0, (wt - 1.4) / 0.5), (A.go + 1.2 - wt) * 2); txt(elAr.nom, W / 2, hy + 150, `800 22px ${FONT}`); ctx.font = `600 12.5px ${FONT}`; const Z = [], w = W - 70; for (const q of elAr.txt.split(' ')) { const l = Z.length ? Z[Z.length - 1] + ' ' + q : q; if (Z.length && ctx.measureText(l).width <= w) Z[Z.length - 1] = l; else Z.push(q); } Z.forEach((l, i) => txt(l, W / 2, hy + 173 + i * 17, `600 12.5px ${FONT}`, 'rgba(255,255,255,.75)')); } // le nom de l'arène
