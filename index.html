@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 596; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 597; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -1694,7 +1694,7 @@ const glass = (x, y, rx, ry, c) => {
   const E = (dx, dy, k, m, f) => { ctx.fillStyle = f; ctx.beginPath(); ctx.ellipse(x + dx, y + dy, rx * k, ry * m, 0, 0, 7); ctx.fill(); };
   E(0, 0, 1 + 0.16 / rx, 1 + 0.16 / ry, '#23272d'); const g = ctx.createLinearGradient(x, y - ry, x, y + ry); g.addColorStop(0, mixHex('#0c1118', c, 0.62)); g.addColorStop(0.42, mixHex('#070a0f', c, 0.22)); g.addColorStop(1, '#05070a'); E(0, 0, 1, 1, g);
   ctx.save(); ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 7); ctx.clip(); ctx.fillStyle = 'rgba(205,228,248,0.5)'; ctx.beginPath(); ctx.ellipse(x - rx * 0.1, y - ry * 0.25, rx * 0.86, ry * 0.8, 0, 0, 7); ctx.ellipse(x + rx * 0.1, y - ry * 0.08, rx * 0.86, ry * 0.8, 0, 0, 7); ctx.fill('evenodd'); ctx.restore();
-  if (shipEm) { const k = ctx; shipEm.setTransform(k.getTransform()); shipEm.fillStyle = '#0000ff'; shipEm.beginPath(); shipEm.ellipse(x, y, rx, ry, 0, 0, 7); shipEm.fill(); }
+  if (shipEm) { const k = ctx; shipEm.setTransform(k.getTransform()); shipEm.fillStyle = '#0000ff'; shipEm.beginPath(); shipEm.ellipse(x, y, rx + 0.2, ry + 0.2, 0, 0, 7); shipEm.fill(); }
 };
 const poly = (pts, fill) => { ctx.fillStyle = fill; ctx.beginPath(); pts.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.closePath(); ctx.fill(); };
 const svgp = (d, fill) => { ctx.fillStyle = fill; ctx.fill(epP(d)); };
@@ -1708,6 +1708,7 @@ const myJet = (x, r, c) => { ctx.fillStyle = '#0d0e10'; ctx.fillRect(x - r, 7.5,
 const epPs = new Map(), epP = d => { let p = epPs.get(d); if (!p) epPs.set(d, p = new Path2D(d)); return p; };
 const epPlate = (d, a, b, c, rim, seed, n = 18) => {
   const P = epP(d), R = rng(seed * 97 + 13); ctx.save(); ctx.fillStyle = metal(a, b, c); ctx.fill(P); ctx.clip(P);
+  if (shipEm) n = 0; // (rendu avec lumière : coque lisse, sans panneaux ni joints)
   for (let k = 0; k < n; k++) { const x = R() * 8, y = -10 + R() * 18.6, w = 0.3 + R() * 1.5, h = 0.25 + R() * 1.7, v = R(); ctx.fillStyle = v < 0.6 ? `rgba(0,0,0,${0.12 + v * 0.4})` : `rgba(210,225,245,${(v - 0.5) * 0.3})`; ctx.fillRect(x, y, w, h); ctx.fillRect(-x - w, y, w, h); }
   if (n) { ctx.fillStyle = 'rgba(0,0,0,0.42)'; for (let y = -9.4 + R(); y < 8.6; y += 0.9 + R() * 1.5) ctx.fillRect(-9, y, 18, 0.09); for (let x = 0.7 + R() * 0.6; x < 8; x += 0.9 + R() * 1.1) { ctx.fillRect(x, -10, 0.08, 19); ctx.fillRect(-x, -10, 0.08, 19); } }
   const g = ctx.createLinearGradient(0, -10, 0, 8.6); g.addColorStop(0, 'rgba(255,255,255,0.16)'); g.addColorStop(0.4, 'rgba(255,255,255,0)'); g.addColorStop(1, 'rgba(0,0,0,0.45)'); ctx.fillStyle = g; ctx.fillRect(-9, -11, 18, 20); ctx.restore(); if (!shipEm) { ctx.strokeStyle = rim; ctx.lineWidth = 0.13; ctx.stroke(P); } // (rendu réaliste : aucun liseré, l'arête est faite par la lumière)
@@ -2251,10 +2252,10 @@ function drawShip(kind, x, y, ang, unit, dim, anchor = true, raw = false) {
   ctx.restore();
 }
 // ===== Rendu réaliste des vaisseaux =====
-// Le dessin donne les pièces et leurs couleurs ; on en tire une matière (tôles, joints, rivets, suie, usure) puis un relief (corps rond,
+// Le dessin donne les pièces et leurs couleurs ; on en tire une matière (peinture mate, légère suie) puis un relief (corps rond,
 // ailes, arêtes arrondies, creux) qu'on éclaire comme du métal peint. Aucun trait de contour. Calculé une fois par taille, puis réutilisé.
 const shipFine = new Set(SHIPS.slice(31).map(q => q.id)), shipSpr = new Map(), shipMats = new Map(), SHIP_L0 = [-0.6, -0.42, 0.68];
-const shipHash = (x, y, z) => { let h = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263) + Math.imul(z | 0, 2147483647) | 0; h = Math.imul(h ^ h >>> 13, 1274126177); return ((h ^ h >>> 16) >>> 0) / 4294967296; };
+
 function shipMat(kind, k) { // k : pixels par unité de dessin
   const key = kind + '|' + k.toFixed(2); let M = shipMats.get(key); if (M) return M;
   const w = Math.ceil(18 * k), h = Math.ceil(21 * k), mk = () => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c.getContext('2d', { willReadFrequently: true }); }, g = mk(), e = mk(); if (!g || !e) return null;
@@ -2263,23 +2264,18 @@ function shipMat(kind, k) { // k : pixels par unité de dessin
   const d = g.getImageData(0, 0, w, h).data, em = e.getImageData(0, 0, w, h).data, xc = 9 * k, cf = SHIP_3D[kind] || { rb: 3, n: 2 }, R = new Float32Array(h), fine = shipFine.has(kind), sd = SHIPS.findIndex(q => q.id === kind) + 1; freeCv(g.canvas); freeCv(e.canvas);
   let top = h, bot = 0; const X0 = new Int32Array(h).fill(-1), X1 = new Int32Array(h).fill(-1);
   for (let y = 0; y < h; y++) { for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 40) { if (X0[y] < 0) X0[y] = x; X1[y] = x; } if (X0[y] >= 0) { top = Math.min(top, y); bot = y; } }
-  for (let y = 0; y < h; y++) { const rev = cf.rev && (!cf.legs || (y - top) / Math.max(1, bot - top) < cf.legs); R[y] = X0[y] < 0 ? 0 : Math.min(rev ? Infinity : (cf.rb || 3) * k, Math.max(xc - X0[y], X1[y] + 1 - xc)); }
-  // joints des tôles (vaisseaux simples ; les autres ont déjà les leurs)
-  const rj = rng(sd * 131 + 7), ys = []; for (let y = -9.2 + rj(); y < 8; y += 1.1 + rj() * 1.7) ys.push(y); const ss = [-0.78, -0.36 + rj() * 0.12, 0.2 + rj() * 0.16, 0.7], gw = 0.055, big = Math.max(0.2, Math.min(1, (k - 2) / 12)), det = (fine ? 0.45 : 1) * big; // (petit à l'écran : moins de détails, pour rester net et lisible)
-  const line = (u, wd) => Math.max(0, Math.min(1, wd * k / 2 + 0.5 - Math.abs(u) * k)) * Math.min(1, wd * k + 0.25);
+  const RL = new Float32Array(h), RR = new Float32Array(h), ic = Math.round(xc), al = (x, y) => x < 0 || x >= w ? 0 : d[(y * w + x) * 4 + 3];
+  for (let y = 0; y < h; y++) { const Y = (y + 0.5) / k - 11, rev = cf.rev && (!cf.legs || (y - top) / Math.max(1, bot - top) < cf.legs), cap = rev ? Infinity : (cf.rb ?? 3) * k; if (X0[y] < 0 || (cf.by && (Y < cf.by[0] || Y > cf.by[1])) || al(ic, y) < 100 || al(ic - 1, y) < 100) continue;
+    let a = 0, b = 0; const lim = cf.gap ? -1 : 150; while (a < cap && ic - 1 - a > X0[y] && al(ic - 1 - a, y) > lim) a++; while (b < cap && ic + b < X1[y] && al(ic + b, y) > lim) b++; // (gap : un rail creux au milieu fait partie du corps)
+     RL[y] = Math.min(cap, xc - ic + a + al(ic - 1 - a, y) / 255); RR[y] = Math.min(cap, ic - xc + b + al(ic + b, y) / 255); R[y] = Math.max(RL[y], RR[y]); }
   for (let y = 0; y < h; y++) { const Y = (y + 0.5) / k - 11, Ry = R[y]; if (X0[y] < 0) continue;
     for (let x = X0[y]; x <= X1[y]; x++) { const i = (y * w + x) * 4; if (d[i + 3] < 4) continue;
       const E = Math.max(em[i], em[i + 1]) * em[i + 3] / 65025, gl = em[i + 2] > 200 && em[i] < 40 && em[i + 1] < 40; em[i] = Math.round(E * 255); em[i + 2] = gl ? 255 : 0; em[i + 1] = 0; em[i + 3] = d[i + 3];
       if (gl) continue; let r = d[i], v = d[i + 1], b = d[i + 2], m = 1; const X = (x + 0.5) / k - 9, body = Math.abs(x + 0.5 - xc) < Ry;
-      if (!fine) { const l = r * 0.3 + v * 0.59 + b * 0.11, q = 0.7 + 0.3 * E, t = 0.9 + 0.1 * E; r = (l + (r - l) * q) * t; v = (l + (v - l) * q) * t; b = (l + (b - l) * q) * t; // peinture mate, usée : plus de couleurs de jouet
-        let row = 0, col = 0, gr = 0; const yy = body ? Y : Y - Math.abs(X) * 0.5; for (const q2 of ys) { if (yy > q2) row++; gr = Math.max(gr, line(yy - q2, gw)); }
-        if (body) { const s = Math.asin(Math.max(-1, Math.min(1, (x + 0.5 - xc) / Ry))) / 1.5708; for (const q2 of ss) { if (s > q2) col++; if (row % 3) gr = Math.max(gr, line((s - q2) * Ry / k, gw)); } if (k > 9) for (const q2 of ys) if (Math.abs(Y - q2 - 0.17) < 0.045 && Math.abs((s * 14) % 1) < 0.22) gr = Math.max(gr, 0.45); }
-        else { const c = X / 1.55; col = Math.floor(c) + 9; gr = Math.max(gr, line((c - Math.round(c)) * 1.55, gw)); }
-        m *= (1 - 0.5 * gr * big) * (0.93 + 0.14 * shipHash(row, col, sd)); }
-      m *= 1 + (shipHash(x, y, sd) - 0.5) * 0.05 * det; { const c = Math.floor(X * 5), t = Math.max(0, Math.sin(Y * 1.1 + shipHash(c, 3, sd) * 9)); m *= 1 - 0.13 * det * t * shipHash(c, 1, sd); } // grain, coulures
-      const so = Math.max(0, Math.min(1, (Y - 3.6) / 5)); m *= 1 - 0.36 * so * so * (0.7 + 0.6 * shipHash(Math.floor(X * 4), 5, sd)); // suie près des réacteurs
+      if (!fine) { const l = r * 0.3 + v * 0.59 + b * 0.11, q = 0.86 + 0.14 * E, t = 0.9 + 0.1 * E; r = (l + (r - l) * q) * t; v = (l + (v - l) * q) * t; b = (l + (b - l) * q) * t; } // peinture mate : plus de couleurs de jouet
+      const so = Math.max(0, Math.min(1, (Y - 3.6) / 5)); m *= 1 - 0.28 * so * so; // légère suie près des réacteurs
       m = m * (1 - E) + E; d[i] = r * m; d[i + 1] = v * m; d[i + 2] = b * (m - 0.04 * so * (1 - E)); } }
-  M = { w, h, k, xc, d, em, R, fine }; if (shipMats.size > 24) shipMats.delete(shipMats.keys().next().value); shipMats.set(key, M); return M;
+  M = { w, h, k, xc, d, em, R, RL, RR, top, fine }; if (shipMats.size > 24) shipMats.delete(shipMats.keys().next().value); shipMats.set(key, M); return M;
 }
 // éclaire une image de vaisseau ; Lt : direction de la lumière (vers elle), tint : sa couleur ; R : demi-largeur du corps par rangée
 function shipShade(d, em, w, h, k, xc, R, out, Lt = SHIP_L0, tint = [1, 1, 1]) {
@@ -2298,7 +2294,7 @@ function shipShade(d, em, w, h, k, xc, R, out, Lt = SHIP_L0, tint = [1, 1, 1]) {
     if (!G) { const c = 0.9 * Math.min(1, k / 10); if (d[xm * 4 + 3] > 200 && d[xp * 4 + 3] > 200) nx -= (lu[xp] - lu[xm]) * c; if (d[ym * 4 + 3] > 200 && d[yp * 4 + 3] > 200) ny -= (lu[yp] - lu[ym]) * c; } // joints en creux
     const nl = 1 / Math.hypot(nx, ny, nz); nx *= nl; ny *= nl; nz *= nl;
     const df = Math.max(0, nx * lx + ny * ly + nz * lz), sp = Math.pow(Math.max(0, nx * hx + ny * hy + nz * hz), G ? 90 : 26), rx = 2 * nz * nx, u1 = (rx * -Math.sign(lx || -1) - 0.62) / 0.16, u2 = (rx * Math.sign(lx || -1) - 0.86) / 0.1;
-    const refl = (0.16 * Math.exp(-u1 * u1) + 0.07 * Math.exp(-u2 * u2)) * (body ? 1 : 0.3), sm = Math.max(0, Math.min(1, (14 - k) / 10)), am = 0.11 + 0.14 * sm - 0.05 * ny, I = (am + (1.32 + 0.1 * sm) * df * (0.4 + 0.6 * df)) * sh, S = (sp * (G ? 0.8 : 0.3) + refl) * sh;
+    const refl = (0.16 * Math.exp(-u1 * u1) + 0.07 * Math.exp(-u2 * u2)) * (body ? 1 : 0.3), sm = Math.max(0, Math.min(1, (14 - k) / 10)), am = 0.17 + 0.1 * sm - 0.05 * ny, I = (am + (1.32 + 0.1 * sm) * df * (0.4 + 0.6 * df)) * sh, S = (sp * (G ? 0.8 : 0.3) + refl) * sh;
     for (let c = 0; c < 3; c++) { const al = d[i + c] / 255; let v = al * I * (df > 0 ? tint[c] : 1) + S * (0.35 + 0.65 * al) * tint[c] + (c === 2 ? 0.012 : 0); if (v > 0.72) v = 0.72 + 0.28 * (1 - Math.exp(-(v - 0.72) / 0.28)); if (E > 0) v += (Math.max(v, al * 1.08) - v) * Math.min(1, E * 1.5); out[i + c] = v * 255; }
     out[i + 3] = a;
   }
@@ -5739,7 +5735,7 @@ let homeShipKey = '', homeSpA = null, homeSpE = null;
 function homeShipPaint(M, c, cw, ch, x0, y0, th, Lt, tint) {
   const cvs = [homeSpA = homeSpA || document.createElement('canvas'), homeSpE = homeSpE || document.createElement('canvas')], gs = [], R = new Float32Array(ch);
   for (let y = 0; y < ch; y++) R[y] = M.R[y - y0] || 0;
-  for (const [n, src] of [[0, M.d], [1, M.em]]) { const k = cvs[n]; k.width = cw; k.height = ch; const g = k.getContext('2d', { willReadFrequently: true }); if (!g) return null; g.putImageData(new ImageData(new Uint8ClampedArray(src), M.w, M.h), x0, y0); if (th) home3D(g, cw, ch, x0 + M.xc, M.k, th, n, R); gs.push(g); }
+  for (const [n, src] of [[0, M.d], [1, M.em]]) { const k = cvs[n]; k.width = cw; k.height = ch; const g = k.getContext('2d', { willReadFrequently: true }); if (!g) return null; g.putImageData(new ImageData(new Uint8ClampedArray(src), M.w, M.h), x0, y0); if (th) home3D(g, cw, ch, x0 + M.xc, M.k, th, n, M, y0); gs.push(g); }
   const a = gs[0].getImageData(0, 0, cw, ch), e = gs[1].getImageData(0, 0, cw, ch); if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
   const g = c.getContext('2d'); if (!g) return null; g.setTransform(1, 0, 0, 1, 0, 0); shipShade(a.data, e.data, cw, ch, M.k, x0 + M.xc, R, a.data, Lt, tint); g.putImageData(a, 0, 0); return g;
 }
@@ -5763,48 +5759,57 @@ function drawHomeShip(hl, lt) {
 // vaisseaux ronds, toute la silhouette est un solide de révolution) dont la surface défile ; les ailes / ailerons / pieds sont des
 // plaques qui tournent autour de l'axe : 2 (de chaque côté) ou 4 (en croix, deux de face et de dos). Le dos = le devant en miroir.
 // rb : demi-largeur du corps (unités du vaisseau) ; rev : solide de révolution ; n : nombre d'ailes
-const SHIP_3D = { fusee: { rb: 3.05, n: 4 }, module: { rb: 4.5, n: 4 }, capsule: { rev: true }, navette: { rb: 2.9, n: 2 }, soucoupe: { rev: true, legs: 0.6, rb: 1.2, n: 4 },
-  cargo: { rb: 3.8, n: 2 }, intercepteur: { rb: 1.9, n: 2 }, aile: { rb: 2.3, n: 2 }, nef: { rb: 2.8, n: 4 }, anneau: { rev: true }, croissant: { rb: 1.4, n: 2 },
-  dague: { rb: 1.7, n: 2 }, delta: { rb: 1.8, n: 2 }, marteau: { rb: 1.7, n: 2 }, pelerin: { rb: 3.4, n: 2 }, harpon: { rb: 1.2, n: 2 }, braise: { rb: 2.2, n: 2 },
-  cathedrale: { rev: true }, scarabee: { rev: true, legs: 0.86, rb: 2.4, n: 4 }, filante: { rb: 1.5, n: 4 }, lanterne: { rev: true, legs: 0.62, rb: 1.6, n: 4 },
-  colibri: { rb: 1.9, n: 2 }, manta: { rb: 2.3, n: 2 }, fleche: { rb: 1.3, n: 2 }, goeland: { rb: 1.8, n: 2 }, comete: { rb: 3.1, n: 4 }, sillage: { rb: 1.5, n: 2 },
-  perle: { rev: true, legs: 0.7, rb: 2.3, n: 2 }, zephyr: { rb: 1.7, n: 2 }, aurore: { rb: 1.3, n: 2 }, vega: { rb: 2.5, n: 4 },
-  drakkar: { rb: 2.8, n: 2 }, lance: { rb: 2, n: 2 }, hoplite: { rb: 2.7, n: 2 }, aspis: { rb: 2, n: 2 }, corbeau: { rb: 1.7, n: 2 }, fenrir: { rb: 1.8, n: 2 }, valkyrie: { rb: 1.7, n: 2 }, obsidienne: { rb: 2.6, n: 4 }, tartare: { rb: 2.5, n: 2 }, olympe: { rb: 2.2, n: 4 }, givre: { rb: 2, n: 4 }, ragnarok: { rb: 3, n: 2 }, styx: { rb: 2.2, n: 2 },
-  anubis: { rb: 1.5, n: 2 }, barque: { rb: 3, n: 2 }, horus: { rb: 1.7, n: 2 }, obelisque: { rb: 2.3, n: 4 }, apophis: { rb: 1, n: 2 }, osiris: { rb: 3, n: 4 }, benben: { rb: 2, n: 4 }, sekhmet: { rb: 1.9, n: 2 }, yggdrasil: { rb: 1.8, n: 4 }, mjolnir: { rb: 1.6, n: 2 }, bifrost: { rb: 1.9, n: 2 }, hel: { rb: 2.2, n: 2 }, sleipnir: { rb: 1.5, n: 4 }, gungnir: { rb: 1.8, n: 2 }, jotunn: { rb: 4, n: 2 }, nidhogg: { rb: 1.4, n: 2 } };
+const SHIP_3D = { fusee: { rb: 3.05, n: 4 }, module: { rb: 4.5, n: 4, y4: -5 }, capsule: { rev: true, legs: 0.86, rb: 1.6, n: 4 }, navette: { rb: 2.9, n: 2, fin: 0.5 }, soucoupe: { rev: true, legs: 0.6, rb: 1.2, n: 4, st: [0.35, 1.45] },
+  cargo: { rb: 3.8, n: 2, t: 0.2 }, intercepteur: { rb: 1.9, n: 2, fin: 0.5 }, aile: { rb: 2.3, n: 2, fin: 0.5 }, nef: { rb: 2.8, n: 4 }, anneau: { rev: true, st: [-1.2, 3.2] }, croissant: { rb: 1.4, n: 2, fin: 0.45 },
+  dague: { rb: 1.7, n: 2, fin: 0.5 }, delta: { rb: 1.8, n: 2, fin: 0.42 }, marteau: { rb: 1.7, n: 2, t: 0.45, pod: [1.9, 3.3] }, pelerin: { rb: 3.4, n: 2, t: 0.2 }, harpon: { rb: 1.2, n: 2, pod: [4.6, 5.6] }, braise: { rb: 2.2, n: 2, fin: 0.5 },
+  cathedrale: { rev: true }, scarabee: { rev: true, legs: 0.86, rb: 2.4, n: 4 }, filante: { rb: 1.5, n: 4 }, lanterne: { rev: true, legs: 0.7, rb: 1.6, n: 4 },
+  colibri: { rb: 1.9, n: 2, fin: 0.5 }, manta: { rb: 2.3, n: 2, fin: 0.4 }, fleche: { rb: 1.3, n: 2, fin: 0.5 }, goeland: { rb: 1.8, n: 2, fin: 0.5 }, comete: { rb: 3.1, n: 4 }, sillage: { rb: 1.5, n: 2, pod: [3.6, 4.6] },
+  perle: { rev: true, legs: 0.7, rb: 2.3, n: 2, st: [2.15, 3.05] }, zephyr: { rb: 1.7, n: 2, fin: 0.45 }, aurore: { rb: 1.3, n: 2, fin: 0.42 }, vega: { rb: 2.5, n: 4 },
+  drakkar: { rb: 2.8, n: 2 }, lance: { rb: 2, n: 2, fin: 0.7 }, hoplite: { rb: 2.7, n: 2, fin: 0.6 }, aspis: { rb: 0, n: 2, t: 0.3 }, corbeau: { rb: 1.7, n: 2, fin: 0.5 }, fenrir: { rb: 1.3, n: 2, by: [-2, 1], pod: [0, 3.2, 0.75] }, valkyrie: { rb: 1.7, n: 2, fin: 0.5 }, obsidienne: { rb: 2.6, n: 4 }, tartare: { rb: 2.5, n: 2, fin: 0.45 }, olympe: { rb: 2.2, n: 4 }, givre: { rb: 2, n: 4 }, ragnarok: { rb: 1.2, n: 2, pod: [0, 2.6, 0.6] }, styx: { rb: 2.2, n: 2, fin: 0.6 },
+  anubis: { rb: 1.5, n: 2, pod: [1.7, 3.6, 0.4] }, barque: { rb: 3, n: 2, by: [-6, 0.6], t: 0.16 }, horus: { rb: 1.7, n: 2, fin: 0.45 }, obelisque: { rb: 2.3, n: 4 }, apophis: { rb: 1, n: 2, fin: 0.6 }, osiris: { rb: 3, n: 4 }, benben: { rb: 0, n: 4 }, sekhmet: { rb: 1.9, n: 2, fin: 0.5 }, yggdrasil: { rb: 1.8, n: 4 }, mjolnir: { rb: 1.6, n: 2, t: 0.45 }, bifrost: { rb: 1.9, n: 2 }, hel: { rb: 2.2, n: 2, fin: 0.5 }, sleipnir: { rb: 1.5, n: 4 }, gungnir: { rb: 1.8, n: 2, gap: 1, fin: 0.5 }, jotunn: { rb: 4, n: 2 }, nidhogg: { rb: 1.4, n: 2, fin: 0.4 } };
 const home3DMemo = [null, null]; // (la matière ; ce qui brille)
-function home3D(g, cw, ch, xc, uP, th, slot, RR) {
-  const cf = SHIP_3D[shipKind] || { rb: 3, n: 2 }, key = shipKind + '|' + cw + 'x' + ch + '|' + xc.toFixed(1) + '|' + uP.toFixed(2);
+// Le corps est un solide rond : sa surface défile. Le reste (ailes, coques jumelles, nacelles) tourne autour de lui.
+// SHIP_3D : rb rayon du corps · rev tout est rond (legs : jusqu'à cette hauteur) · by rangées où il y a un corps · n 4 ailes en croix (y4 : sous cette hauteur) ·
+// fin dérive au dos (taille) · t épaisseur vue par la tranche · pod [début, axe] nacelles rondes · st rangées déjà rondes, dessinées telles quelles
+function home3D(g, cw, ch, xc, uP, th, slot, B, y0) {
+  const cf = SHIP_3D[shipKind] || { rb: 3, n: 2 }, key = shipKind + '|' + cw + 'x' + ch + '|' + xc.toFixed(1) + '|' + uP.toFixed(2) + '|' + y0;
   let M = home3DMemo[slot];
-  if (!M || M.key !== key) { // une fois par vaisseau et par taille : image d'origine, rayon du corps à chaque rangée, ailes à part
-    const src = g.getImageData(0, 0, cw, ch), d = src.data, R = RR;
-    const wing = side => { const cv2 = document.createElement('canvas'); cv2.width = cw; cv2.height = ch; const im = new ImageData(new Uint8ClampedArray(d), cw, ch), q = im.data;
-      for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) { const dx = (x + 0.5 - xc) * side; if (dx <= R[y] - 1.5) q[(y * cw + x) * 4 + 3] = 0; } /* (1,5 px de recouvrement avec le corps : pas de fente verticale à la jointure) */ cv2.getContext('2d').putImageData(im, 0, 0); return cv2; };
-    const body = document.createElement('canvas'); body.width = cw; body.height = ch;
-    const hasW = !cf.rev || cf.legs;
-    M = home3DMemo[slot] = { key, d, R, wr: hasW ? wing(1) : null, wl: hasW ? wing(-1) : null, body, out: new ImageData(cw, ch), th: -1 };
+  const Yu = y => (y - y0 + 0.5) / uP - 11, st = y => cf.st && Yu(y) > cf.st[0] && Yu(y) < cf.st[1];
+  if (!M || M.key !== key) { // une fois par vaisseau et par taille : image d'origine, ailes à part
+    const d = g.getImageData(0, 0, cw, ch).data, part = (side, a, b, top) => { const c2 = document.createElement('canvas'); c2.width = cw; c2.height = ch; const im = new ImageData(new Uint8ClampedArray(d), cw, ch), q = im.data;
+      for (let y = 0; y < ch; y++) { const Ry = Math.max(0, (side > 0 ? B.RR : B.RL)[y - y0] || 0), xe = Math.round(xc + side * (Ry + 2)), has = xe >= 0 && xe < cw && d[(y * cw + xe) * 4 + 3] > 100, lo = Math.max(Ry ? (has ? Ry - 1.5 : Ry + 0.7) : -0.5, a * uP), no = st(y) || Yu(y) < top; for (let x = 0; x < cw; x++) { const dx = (x + 0.5 - xc) * side; if (no || dx <= lo || dx > b * uP) q[(y * cw + x) * 4 + 3] = 0; } } /* (1,5 px sous le corps là où il y a vraiment une aile : pas de fente à la jointure) */ c2.getContext('2d').putImageData(im, 0, 0); return c2; };
+    const body = document.createElement('canvas'); body.width = cw; body.height = ch; const hasW = !cf.rev || cf.legs, p = cf.pod ? cf.pod[0] : 99;
+    M = home3DMemo[slot] = { key, d, wr: hasW && part(1, 0, p, -99), wl: hasW && part(-1, 0, p, -99), w4: hasW && cf.n === 4 && part(1, 0, 99, cf.y4 ?? -99), pr: cf.pod && part(1, p, 99, -99), pl: cf.pod && part(-1, p, 99, -99), body, out: new ImageData(cw, ch), th: NaN };
   }
-  if (M.th !== th) { // le corps : chaque rangée s'enroule sur son cylindre, qui a tourné de th (au dos : le devant en miroir)
-    const o = M.out.data, d = M.d, ek = 0.96; o.fill(0);
+  const c = Math.cos(th), sn = Math.sin(th);
+  if (M.th !== th) { // chaque rangée du corps s'enroule sur son cylindre, qui a tourné de th (au dos : le devant en miroir)
+    const o = M.out.data, d = M.d, ek = 1 - (cf.rev ? 0.36 : 0.24) * Math.abs(sn), side90 = Math.max(0, Math.min(1, (Math.abs(sn) - 0.86) / 0.12)), bx = Math.round(xc - B.xc); // side90 : de profil, le hublot n'est plus visible o.fill(0); // ek : de côté, on ne va pas chercher les couleurs du bord (ailerons, liserés), qui baveraient
     for (let y = 0; y < ch; y++) {
-      const Ry = M.R[y]; if (Ry < 0.5) continue;
-      for (let x = Math.max(0, Math.floor(xc - Ry)); x < Math.min(cw, Math.ceil(xc + Ry)); x++) {
-        const v = (x + 0.5 - xc) / Ry; if (v <= -1 || v >= 1) continue;
-        let a = Math.asin(v) - th; a = Math.atan2(Math.sin(a), Math.cos(a)); if (a > Math.PI / 2) a = Math.PI - a; else if (a < -Math.PI / 2) a = -Math.PI - a;
-        let xs = Math.min(cw - 1, Math.max(0, Math.floor(xc + Ry * ek * Math.sin(a)))), si = (y * cw + xs) * 4; const di = (y * cw + x) * 4;
-        while (d[si + 3] < 120 && Math.abs(xs + 0.5 - xc) > 1) { xs += xs + 0.5 < xc ? 1 : -1; si = (y * cw + xs) * 4; } // un trou : la couleur la plus proche, vers l'axe
-        o[di] = d[si]; o[di + 1] = d[si + 1]; o[di + 2] = d[si + 2]; o[di + 3] = d[di + 3]; // la silhouette du corps ne change pas : seule sa surface défile
+      if (st(y)) { for (let i = y * cw * 4; i < (y + 1) * cw * 4; i++) o[i] = d[i]; continue; }
+      const l0 = B.RL[y - y0] || 0, r0 = B.RR[y - y0] || 0; if (Math.max(l0, r0) < 0.5) continue;
+      const q = (1 + c) / 2, L = l0 * q + r0 * (1 - q), Q = r0 * q + l0 * (1 - q); // (corps pas symétrique : ses deux bords s'échangent au fil du demi-tour)
+      for (let x = Math.max(0, Math.floor(xc - L)); x < Math.min(cw, Math.ceil(xc + Q)); x++) {
+        const dx = x + 0.5 - xc, S = dx < 0 ? L : Q, cov = Math.min(1, S - Math.abs(dx) + 0.5); if (cov <= 0) continue;
+        let a = Math.asin(Math.max(-1, Math.min(1, dx / S))) - th; a = Math.atan2(Math.sin(a), Math.cos(a)); if (a > Math.PI / 2) a = Math.PI - a; else if (a < -Math.PI / 2) a = -Math.PI - a;
+        const v = Math.sin(a), e = v < 0 ? l0 : r0, xf = xc + Math.max(-e + 1.2, Math.min(e - 1.2, v * e * ek)) - 0.5, xa = Math.max(0, Math.min(cw - 2, Math.floor(xf))), m = xf - xa, i = (y * cw + xa) * 4, di = (y * cw + x) * 4;
+        const hide = side90 > 0 && B.em[((y - y0) * B.w + xa - bx) * 4 + 2] > 0 ? side90 : 0, ap = Math.min(1, (d[i + 3] * (1 - m) + d[i + 7] * m) / 250), sd = v < 0 ? -1 : 1; let i2 = 0;
+        if (hide) { let x2 = Math.round(xc + sd * e * 0.72); for (let q = 0; q < uP * 3 && B.em[((y - y0) * B.w + x2 - bx) * 4 + 2] > 0; q++) x2 += sd; i2 = (y * cw + x2) * 4; } // (la couleur de la coque juste à côté du hublot)
+        for (let k = 0; k < 3; k++) { const q2 = (d[i + k] * (1 - m) + d[i + 4 + k] * m) * ap; o[di + k] = hide ? q2 + (d[i2 + k] - q2) * hide : q2; }
+        o[di + 3] = 255 * cov;
       }
     }
     M.body.getContext('2d').putImageData(M.out, 0, 0); M.th = th;
   }
-  const parts = [{ z: 0, cv: M.body, s: 1 }], c = Math.cos(th), sn = Math.sin(th);
+  const parts = [{ z: 0, cv: M.body, s: 1, x: xc }], t = cf.t ?? 0.08, thick = v => (v < 0 ? -1 : 1) * Math.sqrt(v * v + t * t * (1 - v * v));
   if (M.wr) {
-    parts.push({ z: -sn, cv: M.wr, s: c }, { z: sn, cv: M.wl, s: c }); // les deux de côté
-    if (cf.n === 4) parts.push({ z: c, cv: M.wr, s: sn }, { z: -c, cv: M.wr, s: -sn }); // celle de face et celle de dos
+    parts.push({ z: -sn, cv: M.wr, s: thick(c), x: xc }, { z: sn, cv: M.wl, s: thick(c), x: xc }); // les deux de côté
+    if (M.w4) parts.push({ z: c, cv: M.w4, s: sn, x: xc }, { z: -c, cv: M.w4, s: -sn, x: xc }); // celle de face et celle de dos
+    if (cf.fin) parts.push({ z: -c, cv: M.wr, s: -sn * cf.fin, x: xc - sn * cf.rb * uP * 0.85, from: xc + cf.rb * uP * 0.85, a: c < 0 ? Math.max(0, Math.min(1, (Math.abs(sn) - 0.4) / 0.25)) : 1 }); // (vue de face, la dérive n'est plus qu'un trait : elle s'efface)
   }
+  if (M.pr) { const x0 = cf.pod[1] * uP, w = (c < 0 ? -1 : 1) * Math.max(Math.abs(c), cf.pod[2] ?? 1); parts.push({ z: -sn * 1.01, cv: M.pr, s: w, x: xc + x0 * c, from: xc + x0 }, { z: sn * 1.01, cv: M.pl, s: w, x: xc - x0 * c, from: xc - x0 }); } // une nacelle ronde garde sa largeur
   parts.sort((a, b) => a.z - b.z);
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cw, ch);
-  for (const p of parts) { if (Math.abs(p.s) < 0.01) continue; g.setTransform(p.s, 0, 0, 1, xc * (1 - p.s), 0); g.drawImage(p.cv, 0, 0); }
+  for (const p of parts) { if (Math.abs(p.s) < 0.01) continue; g.setTransform(p.s, 0, 0, 1, p.x - (p.from ?? xc) * p.s, 0); g.globalAlpha = p.a ?? 1; g.drawImage(p.cv, 0, 0); } g.globalAlpha = 1;
 }
 // l'astre du bas de l'accueil (globe qui tourne, pôle nord en haut), éclairé par lt {dx, dy, c, f} ; frac : tour de rotation (0 → 1) ;
 // pxu : pixels d'écran par unité (1 à l'accueil, scale dans le monde) ; sert aussi à la planète de départ de « Vers l'infini »
