@@ -11,7 +11,7 @@ const TYPE_COL = { terre: '#3d7bd9', lune: '#a5a5a5', mars: '#c1502e', mercure: 
 const STYLES = { roche: 'Rocheuse', gaz: 'Gazeuse', ocean: 'Océan', glace: 'Glace', dune: 'Dunes', rouille: 'Désert rouge', cite: 'Cité-monde', cendre: 'Volcanique', jungle: 'Jungle', cristal: 'Cristal', geante: 'Géante gazeuse' };
 
 const ED = { radOpen: -1, levels: [], cur: 0, sel: null, tab: 'astre', drag: null, solve: null, showHint: true, hintCache: null, top: 0,
-  mapBottom: 0, view: null, sheet: 'mid', sheetH: 0, ptrs: new Map(), pinch: null, open: new Set(['look', 'size']), hist: null, lastTap: null };
+  mapBottom: 0, view: null, sheet: 'mid', sheetH: 0, ptrs: new Map(), pinch: null, page: { body: 'look', cru: 'cruBase', niveau: 'lvBase' }, scr: {}, strip: {}, hist: null, lastTap: null };
 
 // ===== Styles et éléments =====
 (function injectStyle() {
@@ -39,32 +39,64 @@ const ED = { radOpen: -1, levels: [], cur: 0, sel: null, tab: 'astre', drag: nul
   .ed button:disabled{opacity:.35}
   .ed button.dan{color:#ff6b61;border-color:rgba(255,107,97,.45)}
   .ed select{flex:1;min-width:0}
-  .ed input[type=range]{flex:1;min-width:0;padding:0;accent-color:#fff;background:none;border:0;height:40px;-webkit-appearance:none;appearance:none;touch-action:none}
-  .ed input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:rgba(255,255,255,.22)}
+  .ed input[type=range]{flex:1;min-width:0;margin:0;padding:0;min-height:0;accent-color:#fff;background:none;border:0;height:40px;-webkit-appearance:none;appearance:none}
+  .ed input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(90deg,#44444a var(--a,0%),#fff var(--a,0%),#fff var(--b,0%),#44444a var(--b,0%))}
   .ed input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-11px;border-radius:14px;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.6)}
   .ed input[type=range]::-moz-range-thumb{width:28px;height:28px;border-radius:14px;background:#fff;border:0}
-  .ed input[type=text],.ed input[type=number]{flex:1;min-width:0}
+  .ed input[type=text],.ed input[type=number]{flex:1;min-width:0;font-size:16px} /* (16 px : sinon l'iPhone zoome) */
   .edTabs{display:flex;padding:0 6px}
   .edTabs button{flex:1;border:0;border-radius:10px;background:none;color:rgba(255,255,255,.5);min-height:42px;padding:0 4px;font-size:14px}
   .edTabs button.on{color:#000;background:#fff}
-  .edBody{flex:1;overflow-y:auto;padding:10px 12px 16px;display:flex;flex-direction:column;gap:8px;overscroll-behavior:contain}
+  .edBody{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:10px 12px 20px;display:flex;flex-direction:column;gap:8px;overscroll-behavior:contain}
+  .edBody>*{flex-shrink:0}
   .row{display:flex;gap:8px;align-items:center}
   .row.wrap{flex-wrap:wrap}.row.wrap>button{flex:1 1 auto}
   .row>label{width:86px;flex:none;color:rgba(255,255,255,.72);font-size:13px}
   .val{width:66px;flex:none;text-align:right;font-variant-numeric:tabular-nums;font-size:13px}
   .hint{color:rgba(255,255,255,.55);font-size:12.5px;line-height:1.4}
-  .edSec{border:1px solid rgba(255,255,255,.12);border-radius:12px;background:rgba(255,255,255,.03)}
-  .edSec>summary{list-style:none;display:flex;align-items:center;gap:8px;min-height:46px;padding:0 12px;font-weight:700;cursor:pointer}
-  .edSec>summary::-webkit-details-marker{display:none}
-  .edSec>summary::after{content:'›';margin-left:auto;font-size:20px;opacity:.5;transition:transform .2s}
-  .edSec[open]>summary::after{transform:rotate(90deg)}
-  .edSec>summary small{font-weight:400;color:rgba(255,255,255,.5);font-size:12px}
-  .edSec>.in{padding:2px 12px 12px;display:flex;flex-direction:column;gap:8px}
-  .selHead{display:flex;align-items:center;gap:10px;padding:2px 2px 4px}
+  .edSub{flex:none;display:flex;flex-direction:column;gap:6px;padding:8px 12px 0}
+  .edSub:empty{display:none}
+  .edSub.sep{padding-bottom:8px;border-bottom:1px solid rgba(255,255,255,.1)}
+  .strip{display:flex;gap:6px;overflow-x:auto;flex:none;margin:0 -12px;padding:0 12px;overscroll-behavior-x:contain;scrollbar-width:none;touch-action:pan-x}
+  .strip::-webkit-scrollbar{display:none}
+  .strip button{flex:1 0 58px;min-height:48px;padding:4px 5px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:10.5px;line-height:1.1;font-weight:600;color:rgba(255,255,255,.65);background:#17171b;border-color:rgba(255,255,255,.1);white-space:nowrap;transition:transform .12s,background .15s}
+  .strip button b{font-size:18px;line-height:1.1;font-weight:400}
+  .strip button.on{background:#fff;color:#000;border-color:#fff}
+  .strip button:active{transform:scale(.93)}
+  .edBody .strip{touch-action:pan-x pan-y}
+  .strip canvas,.selHead canvas,.bitem canvas{position:static;inset:auto;width:30px;height:30px;flex:none;touch-action:auto;pointer-events:none}
+  .strip.pick button{flex:0 0 66px;min-height:62px}
+  .edBody.in>*{animation:edIn .18s ease-out}
+  @keyframes edIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+  .step.new{animation:edNew 1s ease-out}
+  @keyframes edNew{0%,40%{border-color:#ffd60a;background:rgba(255,214,10,.16)}100%{background:none}}
+  .pgNote{display:flex;gap:8px;align-items:baseline;font-weight:700}
+  .pgNote small{font-weight:400;color:rgba(255,255,255,.5);font-size:12px}
+  .sl{display:flex;flex-direction:column}
+  .slT{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:rgba(255,255,255,.72)}
+  .slT b{color:#fff;font-variant-numeric:tabular-nums;transition:color .15s}
+  .sl.on .slT b{color:#ffd60a}
+  .slC{display:flex;align-items:center;gap:4px}
+  .slC button{width:42px;min-height:38px;padding:0;flex:none;font-size:20px;line-height:1;background:#17171b;border-color:rgba(255,255,255,.12);touch-action:manipulation;-webkit-touch-callout:none}
+  .slC button:active{background:#33333a}
+  .slG{flex:1;min-width:0;display:flex;touch-action:pan-y;cursor:grab;padding:0 6px}
+  .slG input{pointer-events:none}
+  .ed .sl.on input[type=range]::-webkit-slider-thumb{box-shadow:0 0 0 7px rgba(255,214,10,.28);background:#ffd60a}
+  .tog{cursor:pointer;min-height:44px}
+  .tog>span:first-child{width:104px;flex:none;color:rgba(255,255,255,.85);font-size:13.5px;font-weight:600}
+  .tog>.hint{flex:1}
+  .ed .tog input[type=checkbox]{-webkit-appearance:none;appearance:none;order:3;width:48px;height:28px;border-radius:14px;margin:0;padding:0;position:relative;background:#3a3a40;border:0;transition:background .18s}
+  .ed .tog input[type=checkbox]::after{content:'';position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:11px;background:#fff;transition:transform .18s}
+  .ed .tog input[type=checkbox]:checked{background:#30d158}
+  .ed .tog input[type=checkbox]:checked::after{transform:translateX(20px)}
+  .selHead{display:flex;align-items:center;gap:6px}
+  .selHead>div{flex:1;min-width:0}
+  .selHead>div b,.selHead>div span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .selHead>button{width:40px;min-height:40px;padding:0;flex:none;font-size:20px;line-height:1}
   .selHead .dot{width:30px;height:30px;border-radius:15px;flex:none;border:1px solid rgba(255,255,255,.3)}
-  .selHead b{font-size:17px}
+  .selHead b{font-size:16px}
   .selHead span{color:rgba(255,255,255,.5);font-size:12.5px}
-  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+  .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
   .tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:72px!important;padding:6px!important;font-size:13px}
   .tile b{font-size:24px;line-height:1}
   .blist{display:flex;flex-direction:column;gap:6px}
@@ -217,12 +249,14 @@ function openEditor(idx) {
   ED.levels = persoList('mine');
   if (!ED.levels.length) { chooseTemplate(); return; }
   ED.cur = Math.max(0, Math.min(idx ?? ED.cur, ED.levels.length - 1));
-  ED.sel = null; ED.tab = 'astre'; ED.view = null; ED.sheet = 'mid';
+  const back = ED.left && ED.left.id === ED.cur + '|' + ED.levels[ED.cur].name ? ED.left : null; // le même niveau que la dernière fois : on le retrouve comme on l'a laissé
+  ED.sel = null; if (!back) { ED.tab = 'astre'; ED.sheet = 'mid'; ED.scr = {}; } ED.view = null;
   testMode = false; playCtx = null; cancelJobs();
   screen = 'editor'; edClean();
   ED.levels.forEach(l => fixLevel(l, true));
   buildUI();
   selectLevel(ED.cur);
+  if (back) { if (back.sel && selValid(EL(), back.sel)) ED.sel = back.sel; if (back.view) { ED.view = back.view; setView(back.view.scale, back.view.ox, back.view.oy); } edSee(); edTextures(); renderPanel(); }
 }
 
 // la carte ne doit rien garder de ce qui tournait avant (niveau officiel, décor de l'accueil, « Vers l'infini », essai) : ni l'apparence
@@ -234,7 +268,7 @@ function edClean() {
   edDrop();
 }
 // oublie tout geste en cours (doigts posés, glissé, appui long, menu ouvert) : ils visaient peut-être un élément qui n'existe plus
-function edDrop() { ED.ptrs.clear(); ED.pinch = null; ED.drag = null; ED.lastTap = null; clearTimeout(ED.lp); document.querySelector('.pop')?.remove(); }
+function edDrop() { ED.ptrs.clear(); ED.pinch = null; ED.drag = null; ED.lastTap = null; clearTimeout(ED.lp); cancelAnimationFrame(edGlide.t); ED.sliding = ED.reRender = false; document.querySelector('.pop')?.remove(); }
 // un champ de texte encore ouvert valide sa saisie avant que le panneau change
 function edBlur() { const a = document.activeElement; if (a && a.closest && a.closest('#edPanel') && /INPUT|SELECT/.test(a.tagName)) a.blur(); }
 
@@ -278,7 +312,7 @@ function fixLevel(Lv, opening) {
 const edFull = (k, txt) => { if ((EL()[k] || []).length < ED_MAX[k]) return false; edToast(`${ED_MAX[k]} ${txt} au plus par niveau`); return true; };
 
 function closeEditor() {
-  edBlur(); stopSolve(); histCommit(); saveDraft(true); edClean(); clearTimeout(changed.t); clearTimeout(setView.t);
+  edBlur(); edKeep(); ED.left = { id: ED.cur + '|' + EL().name, sel: ED.sel, view: ED.view }; stopSolve(); histCommit(); saveDraft(true); edClean(); clearTimeout(changed.t); clearTimeout(setView.t);
   for (const id of ['edTop', 'edPanel', 'edCenter', 'edToast']) document.getElementById(id)?.remove();
   document.querySelector('.pop')?.remove();
   testMode = false;
@@ -367,7 +401,7 @@ function showStabTip() {
 function selectLevel(i, keepHist) {
   edBlur(); stopSolve(); histCommit(); edDrop();
   if (!keepHist) { ED.view = null; ED.rec = null; } // (le cadrage d'un autre niveau montrerait du vide)
-  ED.cur = i; ED.sel = null; ED.hintCache = null;
+  ED.cur = i; if (!keepHist) { ED.sel = null; ED.scr = {}; } ED.hintCache = null; // (retour d'un essai : on retrouve l'élément, l'onglet et la place dans la liste)
   L = EL(); lvl = i; invalidate(L);
   if (!keepHist || !ED.hist) histReset();
   editorLayout(); edSee(); edTextures(true);
@@ -403,7 +437,7 @@ function edSee() {
 
 // ===== Mise en page : carte entre la barre du haut et le panneau du bas (qu'on tire au doigt) =====
 // ED.view : cadrage choisi au doigt (déplacement, zoom) ; null = tout le niveau visible
-const sheetHeights = () => { const min = 66 + safeBot; return { min, mid: Math.max(min + 120, Math.round(H * 0.42)), max: Math.max(min + 200, Math.round(H - ED.top - 110)) }; };
+const sheetHeights = () => { const min = 66 + safeBot; return { min, mid: Math.max(min + 120, Math.round(H * 0.45)), max: Math.max(min + 200, Math.round(H - ED.top - 110)) }; };
 function editorLayout() {
   const top = document.getElementById('edTop');
   ED.top = top ? top.getBoundingClientRect().bottom : safeTop + 50;
@@ -445,7 +479,7 @@ function buildUI() {
     el('button', { class: 'ic', id: 'edRedo', title: 'Rétablir', onclick: () => histGo(1) }, '↷'),
     el('button', { class: 'pri', style: 'padding:0 14px', onclick: () => testLevel() }, '▶ Tester'));
   const head = el('div', { class: 'edHead' }, el('div', { class: 'edGrip' }, el('i')), el('div', { class: 'edTabs', id: 'edTabs' }));
-  const panel = el('div', { id: 'edPanel', class: 'ed' }, head, el('div', { class: 'edBody', id: 'edBody' }));
+  const panel = el('div', { id: 'edPanel', class: 'ed' }, head, el('div', { class: 'edSub', id: 'edSub' }), el('div', { class: 'edBody', id: 'edBody' }));
   sheetGestures(panel, head);
   const center = el('div', { id: 'edCenter', class: 'ed' },
     el('div', { class: 'edStab', id: 'edStab', onclick: showStabTip }),
@@ -488,20 +522,30 @@ function refreshTitle() {
 }
 
 // ===== Panneau =====
+// chaque écran du panneau (onglet, réglage d'un astre, d'un croiseur…) garde sa place : on y revient là où on l'avait laissé
+function edKeep() { const b = document.getElementById('edBody'); if (b && b.dataset.k && b.offsetHeight) ED.scr[b.dataset.k] = b.scrollTop; const s = document.querySelector('#edSub .strip'); if (s && s.dataset.k && s.offsetWidth) ED.strip[s.dataset.k] = s.scrollLeft; }
 function renderPanel() {
+  if (ED.sliding) { ED.reRender = true; return; } // (un curseur est sous le doigt : on ne le remplace pas, le panneau se redessine ensuite)
   const tabs = document.getElementById('edTabs'), body = document.getElementById('edBody');
   if (!tabs) return;
   if (!renderPanel.busy) { renderPanel.busy = true; try { edBlur(); } finally { renderPanel.busy = false; } } else return; // (la saisie en cours est validée d'abord ; elle redessine peut-être le panneau, une seule fois suffit)
-  const Lv = EL(); if (ED.sel && !selValid(Lv, ED.sel)) ED.sel = null; const sel = ED.sel;
+  edKeep();
+  const Lv = EL(), sub = document.getElementById('edSub'); if (ED.sel && !selValid(Lv, ED.sel)) ED.sel = null; const sel = ED.sel;
   tabs.innerHTML = '';
   const astreT = sel && sel.kind === 'body' && Lv.planets[sel.i] ? (Lv.planets[sel.i].star ? 'Étoile' : 'Astre') : sel && sel.kind === 'belt' ? 'Ceinture' : sel && sel.kind === 'cru' ? 'Croiseur' : 'Astres';
   [['astre', astreT], ['obj', 'Objectifs'], ['niveau', 'Niveau'], ['solveur', 'Vérifier']].forEach(([k, t]) =>
     tabs.append(el('button', { class: ED.tab === k && ED.sheet !== 'min' ? 'on' : '', onclick: () => { ED.tab = k; if (ED.sheet === 'min') ED.sheet = 'mid'; editorLayout(); renderPanel(); } }, t)));
   body.style.display = ED.sheet === 'min' ? 'none' : '';
-  const keep = body.dataset.k === ED.tab + '|' + JSON.stringify(sel) ? body.scrollTop : 0; // même contenu : on garde la place dans la liste
-  body.innerHTML = '';
-  ({ astre: panelBody, obj: panelSteps, niveau: panelLevel, solveur: panelSolver })[ED.tab](body);
-  body.dataset.k = ED.tab + '|' + JSON.stringify(sel); body.scrollTop = keep;
+  sub.style.display = ED.sheet === 'min' ? 'none' : ''; sub.innerHTML = body.innerHTML = ''; ED.pg = '';
+  ({ astre: panelBody, obj: panelSteps, niveau: panelLevel, solveur: panelSolver })[ED.tab](body, sub);
+  sub.classList.toggle('sep', !!sub.firstChild);
+  const k = [ED.tab, ED.tab === 'astre' && sel ? sel.kind : '', ED.pg].join('|'), who = k + JSON.stringify(sel);
+  body.classList.toggle('in', body.dataset.w !== who); body.dataset.w = who; body.dataset.k = k;
+  const st = sub.querySelector('.strip'), on = st && st.querySelector('.on');
+  if (st) { st.scrollLeft = ED.strip[st.dataset.k] || 0; if (on && (on.offsetLeft < st.scrollLeft + 12 || on.offsetLeft + on.offsetWidth > st.scrollLeft + st.clientWidth - 12)) st.scrollLeft = on.offsetLeft - st.clientWidth / 2 + on.offsetWidth / 2; }
+  if (ED.fresh) { delete ED.scr[k]; ED.fresh = false; }
+  if (ED.sheet !== 'min') body.scrollTop = ED.scr[k] || 0;
+  if (ED.newStep) { const n = body.querySelectorAll('.step')[Lv.steps.length - 1]; ED.newStep = false; if (n) { n.classList.add('new'); if (body.offsetHeight) body.scrollTop = n.offsetTop - body.offsetTop - 10; } }
 }
 // sélection depuis la carte (ou une liste) : le panneau s'ouvre sur ses réglages
 function selectThing(s) {
@@ -511,18 +555,84 @@ function selectThing(s) {
   editorLayout(); renderPanel();
 }
 
+// curseur fait pour le doigt : on le tire de n'importe où, d'autant qu'on glisse (il ne saute jamais sous le doigt) ; un geste vers le haut
+// ou le bas fait défiler le panneau sans rien changer ; − et + avancent d'un cran, et de plus en plus vite si on garde le doigt posé
 const slider = (label, min, max, step, value, fmtv, oninput) => {
-  const v = el('span', { class: 'val' }, fmtv(value));
-  const r = el('input', { type: 'range', min, max, step, value, oninput: e => { const x = +e.target.value; v.textContent = fmtv(x); oninput(x); } });
-  return el('div', { class: 'row' }, el('label', {}, label), r, v);
+  const v = el('b', {}, fmtv(value)), r = el('input', { type: 'range', min, max, step, value, oninput: () => { const x = +r.value; v.textContent = fmtv(x); fill(); oninput(x); } });
+  const pc = x => max > min ? Math.max(0, Math.min(1, (x - min) / (max - min))) : 0, pos = x => `calc(14px + (100% - 28px) * ${pc(x).toFixed(4)})`; // (le bouton fait 28 px)
+  const fill = () => { const z = min < 0 && max > 0 ? 0 : min, x = +r.value; r.style.setProperty('--a', pos(Math.min(z, x))); r.style.setProperty('--b', pos(Math.max(z, x))); };
+  const put = x => { const o = r.value; r.value = Math.max(min, Math.min(max, x)); if (r.value !== o) r.dispatchEvent(new Event('input')); };
+  const box = el('div', { class: 'sl' }), grip = el('div', { class: 'slG' }, r);
+  let d = null;
+  const hold = on => { ED.sliding = on; box.classList.toggle('on', on); if (!on && ED.reRender) { ED.reRender = false; renderPanel(); } };
+  const end = e => { if (!d || (e && e.pointerId !== d.id)) return; const on = d.on; d = null; if (on) hold(false); };
+  grip.addEventListener('pointerdown', e => { if (e.isPrimary) d = { id: e.pointerId, x: e.clientX, y: e.clientY, v: +r.value, on: false }; });
+  grip.addEventListener('pointermove', e => {
+    if (!d || e.pointerId !== d.id) return;
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (!d.on) { if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { d = null; return; } if (Math.abs(dx) < 5) return; d.on = true; d.x = e.clientX; try { grip.setPointerCapture(e.pointerId); } catch (err) {} hold(true); return; }
+    put(d.v + dx / Math.max(60, r.clientWidth - 28) * (max - min));
+  });
+  grip.addEventListener('touchmove', e => { if (d && d.on && e.cancelable) e.preventDefault(); }, { passive: false }); // (une fois le curseur tiré, le panneau ne défile plus)
+  for (const k of ['pointerup', 'pointercancel', 'lostpointercapture']) grip.addEventListener(k, end);
+  const btn = (t, s) => { let tm = 0, n = 0;
+    const stop = () => { clearTimeout(tm); tm = 0; if (n) hold(false); };
+    const b = el('button', { title: s < 0 ? 'Moins' : 'Plus', onclick: () => { if (n) { n = 0; return; } put(+r.value + s * step); } }, t);
+    const rep = () => { if (!b.isConnected || screen !== 'editor') { stop(); return; } if (!n) hold(true); n++; put(+r.value + s * step * (n > 45 ? 5 : n > 20 ? 2 : 1)); tm = setTimeout(rep, n < 8 ? 110 : 50); };
+    b.addEventListener('pointerdown', () => { n = 0; clearTimeout(tm); tm = setTimeout(rep, 380); });
+    for (const k of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(k, stop);
+    b.addEventListener('contextmenu', e => e.preventDefault());
+    return b; };
+  fill();
+  box.append(el('div', { class: 'slT' }, el('span', {}, label), v), el('div', { class: 'slC' }, btn('−', -1), grip, btn('＋', 1)));
+  return box;
 };
-const toggle = (label, on, hint, f) => el('div', { class: 'row' }, el('label', {}, label), el('input', { type: 'checkbox', checked: !!on, onchange: e => f(e.target.checked) }), hint ? el('span', { class: 'hint' }, hint) : null);
-// section repliable (on retient lesquelles sont ouvertes)
-const sec = (key, title, note, ...kids) => {
-  const d = el('details', { class: 'edSec', open: ED.open.has(key) }, el('summary', {}, title, note ? el('small', {}, note) : null), el('div', { class: 'in' }, ...kids));
-  d.addEventListener('toggle', () => { if (d.open) ED.open.add(key); else ED.open.delete(key); });
-  return d;
-};
+const toggle = (label, on, hint, f) => el('label', { class: 'row tog' }, el('span', {}, label), el('input', { type: 'checkbox', checked: !!on, onchange: e => f(e.target.checked) }), hint ? el('span', { class: 'hint' }, hint) : null);
+// réglages rangés par pages : une barre d'icônes, une seule page affichée à la fois (la même d'un astre à l'autre)
+const sec = (key, title, note, ...kids) => ({ key, title, note, kids });
+const PAGES = { look: ['🎨', 'Aspect'], skin: ['🖌️', 'Détails'], size: ['📏', 'Taille'], move: ['🔄', 'Mouvement'], zones: ['🔥', 'Zones'], ring: ['💍', 'Anneaux'], belts: ['⭕', 'Ceintures'], mat: ['☄️', 'Matière'],
+  cruBase: ['🛸', 'Réglages'], cruLook: ['🎨', 'Aspect'], cruLas: ['🔴', 'Laser'], cruHyp: ['⚡', 'Arrivée'], lvBase: ['🗺️', 'Général'], story: ['📖', 'Histoire'], sky2: ['🌌', 'Ciel'], ev: ['💥', 'Événements'], fuel: ['⛽', 'Gaz, chrono'] };
+function pagesOf(body, sub, group, secs) {
+  const cur = secs.find(s => s.key === ED.page[group]) || secs[0]; ED.pg = cur.key;
+  const strip = el('div', { class: 'strip' }, secs.map(s => el('button', { class: s === cur ? 'on' : '', title: s.title, onclick: () => { if (ED.page[group] === s.key) { body.scrollTo({ top: 0, behavior: 'smooth' }); return; } ED.page[group] = s.key; renderPanel(); } }, el('b', {}, PAGES[s.key][0]), PAGES[s.key][1])));
+  strip.dataset.k = group; sub.append(strip);
+  body.append(el('div', { class: 'pgNote' }, cur.title, cur.note ? el('small', {}, cur.note) : null), ...cur.kids.filter(Boolean));
+}
+// petit dessin d'un astre ou d'un croiseur, tel qu'il est vraiment (gardé en mémoire)
+const edThumbs = new Map();
+function thumb(key, paint) {
+  let c = edThumbs.get(key);
+  if (!c) { if (edThumbs.size > 120) edThumbs.clear(); c = el('canvas', { width: 72, height: 72 }); const s = paint(), k = 72 / Math.max(s.width, s.height); c.getContext('2d').drawImage(s, (72 - s.width * k) / 2, (72 - s.height * k) / 2, s.width * k, s.height * k); edThumbs.set(key, c); }
+  const n = el('canvas', { width: 72, height: 72 }); n.getContext('2d').drawImage(c, 0, 0); return n;
+}
+const bodyThumb = (p, seed) => { const { x, y, r, orbit, name, loose, core, coreR, crust, flow, g, dz, az, ez, spin, roll, axis, ring, ringForm, ringTilt, ringFlat, ...q } = p; return thumb(JSON.stringify(q) + seed, () => paintBody({ ...q, r: 60 }, 36, seed)); };
+const cruThumb = (c, k) => thumb('c' + [c.m, c.pal, c.sk, c.sd ?? k].join(), () => cruPreview(c, k).cv);
+// en-tête de l'élément choisi : retour à la liste, élément précédent ou suivant (astres puis croiseurs)
+// choix en images : une rangée qui se fait défiler du doigt
+function pickStrip(key, items, cur, f) {
+  const st = el('div', { class: 'strip pick' }, items.map(([v, pic, t]) => el('button', { class: v === cur ? 'on' : '', onclick: () => { ED.strip['p' + key] = st.scrollLeft; f(v); } }, pic, t)));
+  requestAnimationFrame(() => { const on = st.querySelector('.on'); st.scrollLeft = ED.strip['p' + key] ?? 0; if (on && (on.offsetLeft < st.scrollLeft + 12 || on.offsetLeft + on.offsetWidth > st.scrollLeft + st.clientWidth - 12)) st.scrollLeft = on.offsetLeft - st.clientWidth / 2 + on.offsetWidth / 2; });
+  return st;
+}
+function selNav(sub, pic, title, note, menu) {
+  const Lv = EL(), all = [...Lv.planets.map((p, i) => ({ kind: 'body', i })), ...(Lv.cru || []).map((c, i) => ({ kind: 'cru', i }))], at = all.findIndex(s => s.kind === ED.sel.kind && s.i === ED.sel.i);
+  const go = d => { const s = all[(at + d + all.length) % all.length]; selectThing(s); (s.kind === 'cru' ? focusCru : focusOn)(s.i, true); };
+  sub.append(el('div', { class: 'selHead' }, el('button', { title: 'Tous les astres', onclick: () => { if (ED.sel && ED.sel.kind === 'belt') selectThing({ kind: 'body', i: Lv.belts[ED.sel.i].p }); else { ED.sel = null; renderPanel(); } } }, '‹'), pic,
+    el('div', {}, el('b', {}, title), el('span', {}, note)),
+    at >= 0 && all.length > 1 ? [el('button', { title: 'Précédent', onclick: () => go(-1) }, '◂'), el('button', { title: 'Suivant', onclick: () => go(1) }, '▸')] : null,
+    menu ? el('button', { title: 'Plus', onclick: e => { const r = e.currentTarget.getBoundingClientRect(); menu(r.left + r.width / 2, r.bottom - 10); } }, '⋯') : null));
+}
+// la vue glisse jusqu'à un point (et s'approche s'il est trop petit pour être vu)
+function edGlide(x, y, sc = scale) {
+  cancelAnimationFrame(edGlide.t); const a = { sc: scale, x: (W / 2 - ox) / scale, y: ((ED.top + ED.mapBottom) / 2 - oy) / scale }, t0 = performance.now();
+  const go = () => { if (screen !== 'editor') return; const u = Math.min(1, (performance.now() - t0) / 280), e = 1 - (1 - u) ** 3, s = a.sc * (sc / a.sc) ** e, X = a.x + (x - a.x) * e, Y = a.y + (y - a.y) * e; setView(s, W / 2 - X * s, (ED.top + ED.mapBottom) / 2 - Y * s); if (u < 1) edGlide.t = requestAnimationFrame(go); };
+  go();
+}
+function edFocus(x, y, r, near) { // near : depuis une liste, on s'approche d'un élément minuscule
+  const base = Math.min(W / WORLD_W, (ED.mapBottom - ED.top - 8) / worldH(EL())), sc = near && r * scale < 9 ? Math.max(scale, Math.min(base * 8, 24 / r)) : scale, sx = ox + x * scale, sy = oy + y * scale;
+  if (sc === scale && sx > 20 && sx < W - 20 && sy > ED.top + 20 && sy < ED.mapBottom - 20) return;
+  edGlide(x, y, sc);
+}
 const bodyLabel = (Lv, i) => { const p = Lv.planets[i]; return `${p.name || TYPE_LABEL[p.type] || p.type} (${i + 1})`; };
 const bodyOptions = (Lv, cur, filter = () => true) => Lv.planets.map((p, i) => filter(p, i) ? el('option', { value: i, selected: i === cur }, bodyLabel(Lv, i)) : null);
 const bodyCol = p => p.star ? starRGBhex(p) : p.type === 'perso' ? (p.color || TYPE_COL.perso) : p.tint || TYPE_COL[p.type] || '#888';
@@ -530,10 +640,10 @@ const starRGBhex = p => { const t = p.temp ?? 0.5, c = t < 0.5 ? [255, Math.roun
 const trm = v => v ? `${(Math.abs(v) * 60 / (2 * Math.PI)).toFixed(1)} tr/min ${v > 0 ? '↻' : '↺'}` : 'aucune';
 
 // --- Astres ---
-function panelBody(body) {
+function panelBody(body, sub) {
   const Lv = EL(), s = ED.sel;
-  if (s && s.kind === 'belt' && Lv.belts && Lv.belts[s.i]) return panelBelt(body, s.i);
-  if (s && s.kind === 'cru' && Lv.cru && Lv.cru[s.i]) return panelCru(body, s.i);
+  if (s && s.kind === 'belt' && Lv.belts && Lv.belts[s.i]) return panelBelt(body, s.i, sub);
+  if (s && s.kind === 'cru' && Lv.cru && Lv.cru[s.i]) return panelCru(body, s.i, sub);
   if (s && s.kind === 'start') { body.append(el('div', { class: 'hint' }, 'La fusée de départ : fais-la glisser autour de sa planète, ou sur une autre planète fixe.')); }
   const sel = s && s.kind === 'body' && Lv.planets[s.i] ? s.i : -1;
   if (sel < 0) { // rien de choisi : ajouter, et la liste de tous les astres (même hors de l'écran)
@@ -543,23 +653,21 @@ function panelBody(body) {
       el('button', { class: 'tile', onclick: () => addBody('star') }, el('b', {}, '☀️'), 'Étoile'),
       el('button', { class: 'tile', disabled: (Lv.cru || []).length >= CRU_MAX, onclick: () => addCru() }, el('b', {}, '🛸'), 'Croiseur')));
     body.append(el('div', { class: 'hint' }, 'Toucher : choisir · Glisser : déplacer · Appui long : menu (ou « ajouter ici » dans le vide) · Deux doigts : zoom · Double appui : tout voir.'));
-    body.append(el('div', { class: 'blist' }, Lv.planets.map((p, i) => el('button', { class: 'bitem', onclick: () => { selectThing({ kind: 'body', i }); focusOn(i); } },
-      el('span', { class: 'dot', style: `background:${bodyCol(p)}` }), `${i + 1}. ${p.name || TYPE_LABEL[p.type]}`,
+    body.append(el('div', { class: 'blist' }, Lv.planets.map((p, i) => el('button', { class: 'bitem', onclick: () => { selectThing({ kind: 'body', i }); focusOn(i, true); } },
+      bodyThumb(p, texSeed(i)), `${i + 1}. ${p.name || TYPE_LABEL[p.type]}`,
       el('small', {}, [p.star ? 'étoile' : '', p.orbit ? `en orbite de ${p.orbit.p + 1}` : '', i === Lv.start.p ? 'départ' : ''].filter(Boolean).join(' · '))))));
-    if ((Lv.cru || []).length) body.append(el('div', { class: 'blist' }, Lv.cru.map((c, i) => el('button', { class: 'bitem', onclick: () => { selectThing({ kind: 'cru', i }); focusCru(i); } },
-      el('span', { class: 'dot', style: `background:rgb(${CRU_PAL[c.pal][1]})` }), `🛸 ${CRU_LABEL[c.m]}`, el('small', {}, cruNote(c))))));
+    if ((Lv.cru || []).length) body.append(el('div', { class: 'blist' }, Lv.cru.map((c, i) => el('button', { class: 'bitem', onclick: () => { selectThing({ kind: 'cru', i }); focusCru(i, true); } },
+      cruThumb(c, i), `${c.nom || CRU_LABEL[c.m]}`, el('small', {}, cruNote(c))))));
     return;
   }
   const p = Lv.planets[sel], belts = (Lv.belts || []).map((b, k) => [b, k]).filter(([b]) => b.p === sel);
-  body.append(el('div', { class: 'selHead' }, el('span', { class: 'dot', style: `background:${bodyCol(p)}` }),
-    el('div', {}, el('b', {}, `${p.name || TYPE_LABEL[p.type]}`), el('br'), el('span', {}, `n° ${sel + 1}${p.orbit ? ` · en orbite de ${bodyLabel(Lv, p.orbit.p)}` : ''}${sel === Lv.start.p ? ' · départ' : ''}`)),
-    el('button', { style: 'margin-left:auto;min-height:40px;padding:0 12px', onclick: e => { const r = e.target.getBoundingClientRect(); bodyMenu(sel, r.left + r.width / 2, r.bottom - 10); } }, '⋯')));
+  selNav(sub, bodyThumb(p, texSeed(sel)), p.name || TYPE_LABEL[p.type], `n° ${sel + 1}${p.orbit ? ` · en orbite de ${bodyLabel(Lv, p.orbit.p)}` : ''}${sel === Lv.start.p ? ' · départ' : ''}`, (x, y) => bodyMenu(sel, x, y));
+  const S = [];
 
   // apparence
   const look = [];
-  look.push(el('div', { class: 'row' }, el('label', {}, 'Type'),
-    el('select', { onchange: e => { const t = e.target.value; if (t === 'soleil' && startOk(Lv, sel) && Lv.planets.filter((q, i) => startOk(Lv, i)).length < 2) { renderPanel(); alertBox('Il faut garder au moins une planète fixe pour le départ.'); return; } p.type = t; if (t === 'soleil') p.star = true; else delete p.star; changed(true); renderPanel(); } },
-      BODY_TYPES.map(t => el('option', { value: t, selected: t === p.type }, TYPE_LABEL[t])))));
+  const setType = t => { if (t === p.type) return; if (t === 'soleil' && startOk(Lv, sel) && Lv.planets.filter((q, i) => startOk(Lv, i)).length < 2) { alertBox('Il faut garder au moins une planète fixe pour le départ.'); return; } p.type = t; if (t === 'soleil') p.star = true; else delete p.star; changed(true); renderPanel(); };
+  look.push(pickStrip('type', BODY_TYPES.map(t => [t, bodyThumb({ type: t, star: t === 'soleil' || undefined }, 7), TYPE_LABEL[t] === 'Personnalisée' ? 'Perso' : TYPE_LABEL[t]]), p.type, setType));
   look.push(el('div', { class: 'row' }, el('label', {}, 'Nom'), el('input', { type: 'text', value: p.name || '', placeholder: bodyName({ type: p.type }), onchange: e => { if (e.target.value.trim()) p.name = e.target.value.trim().slice(0, 30); else delete p.name; edited(); renderPanel(); } })));
   if (p.star) {
     look.push(slider('Couleur', 0, 1, 0.05, p.temp ?? 0.5, v => starName({ temp: v }), v => { p.temp = +v.toFixed(2); changed(true); }));
@@ -576,12 +684,12 @@ function panelBody(body) {
     if (p.tint) look.push(slider('Nuance', 0.1, 1, 0.05, p.shade ?? 0.6, v => `${Math.round(v * 100)} %`, v => { p.shade = +v.toFixed(2); changed(true); }));
   }
   if (!p.star) look.push(slider('Axe', -90, 90, 1, p.axis || 0, v => `${v}°`, v => { p.axis = v; if (!v) delete p.axis; changed(false); }));
-  body.append(sec('look', 'Apparence', p.star ? starName(p) : TYPE_LABEL[p.type], ...look));
-  if (!p.star) body.append(panelSkin(p)); // aspect des mondes de l'histoire : habillage et palette, atmosphère, marques
+  S.push(sec('look', 'Apparence', p.star ? starName(p) : TYPE_LABEL[p.type], ...look));
+  if (!p.star) S.push(panelSkin(p)); // aspect des mondes de l'histoire : habillage et palette, atmosphère, marques
 
   // taille et gravité
   const gv = el('div', { class: 'hint' }, gText(p));
-  body.append(sec('size', 'Taille et gravité', `${p.r} m · × ${(p.g || 1).toFixed(2)}`,
+  S.push(sec('size', 'Taille et gravité', `${p.r} m · × ${(p.g || 1).toFixed(2)}`,
     slider('Taille', 8, 400, 1, p.r, v => `${v} m`, v => { p.r = v; if (p.orbit) placeMoon(Lv, sel); placeTree(Lv, sel); changed(true); }),
     slider('Gravité', 0.2, p.star ? 15 : 5, 0.05, p.g || 1, v => `× ${v.toFixed(2)}`, v => { p.g = +v.toFixed(2); if (p.g === 1) delete p.g; gv.textContent = gText(p); changed(false); }),
     gv, el('div', { class: 'hint' }, 'Astuce : la poignée ↔ sur la carte change aussi la taille.')));
@@ -613,11 +721,11 @@ function panelBody(body) {
     mv.push(slider('Sur son axe', -0.4, 0.4, 0.01, p.roll || 0, trm, v => { if (v) p.roll = +v.toFixed(2); else delete p.roll; changed(false); }));
     mv.push(slider('En roue', -0.4, 0.4, 0.01, p.spin || 0, trm, v => { if (v) p.spin = +v.toFixed(2); else delete p.spin; changed(false); }));
   }
-  body.append(sec('move', 'Mouvement', p.orbit ? `orbite ${Math.round(p.orbit.d)} m` : 'fixe', ...mv));
+  S.push(sec('move', 'Mouvement', p.orbit ? `orbite ${Math.round(p.orbit.d)} m` : 'fixe', ...mv));
 
   if (p.star) { // zones de l'étoile (en rayons d'étoile)
     const zr = v => v ? `${v.toFixed(1)} × rayon` : 'aucune';
-    body.append(sec('zones', 'Zones de l’étoile', [p.dz && 'décompose', p.az && 'aspire'].filter(Boolean).join(' · ') || 'aucune',
+    S.push(sec('zones', 'Zones de l’étoile', [p.dz && 'décompose', p.az && 'aspire'].filter(Boolean).join(' · ') || 'aucune',
       slider('Décompose', 0, 8, 0.1, +p.dz || 0, zr, v => { if (v >= 1.05) p.dz = +v.toFixed(1); else delete p.dz; if (p.az && p.dz && p.az > p.dz) p.az = p.dz; changed(false); }),
       slider('Aspire', 0, 8, 0.1, +p.az || 0, zr, v => { if (v >= 1.05) p.az = +Math.min(v, p.dz || v).toFixed(1); else delete p.az; changed(false); }),
       slider('Décor', 0, 12, 0.1, +p.ez || 0, zr, v => { if (v >= 1.05) p.ez = +v.toFixed(1); else delete p.ez; changed(false); }),
@@ -635,10 +743,10 @@ function panelBody(body) {
     rg.push(slider('Inclinaison', -90, 90, 1, p.ringTilt ?? Math.round(ringForm({ ringForm: p.ringForm }).tilt * 180 / Math.PI), v => `${v}°`, v => { p.ringTilt = v; changed(false); }));
     rg.push(slider('Aplatissement', 0.05, 1, 0.01, p.ringFlat ?? ringForm({ ringForm: p.ringForm }).flat, v => `${Math.round(v * 100)} %`, v => { p.ringFlat = +v.toFixed(2); changed(false); }));
   }
-  body.append(sec('ring', 'Anneaux', hasRings(p) ? 'oui' : 'non', ...rg));
+  S.push(sec('ring', 'Anneaux', hasRings(p) ? 'oui' : 'non', ...rg));
 
   // ceintures d'astéroïdes (plusieurs possibles, autour de n'importe quel astre, même en orbite)
-  body.append(sec('belts', 'Ceintures d’astéroïdes', belts.length ? `${belts.length}` : 'aucune',
+  S.push(sec('belts', 'Ceintures d’astéroïdes', belts.length ? `${belts.length}` : 'aucune',
     ...belts.map(([b, k], n) => el('button', { class: 'bitem', onclick: () => selectThing({ kind: 'belt', i: k }) }, el('span', { class: 'dot', style: 'background:#9a8b78' }), `Ceinture ${n + 1}`, el('small', {}, `${Math.round(b.r)} m · ${Math.round(b.w)} m d’épaisseur ›`))),
     el('button', { onclick: () => addBelt(sel) }, '+ Ajouter une ceinture'),
     el('div', { class: 'hint' }, 'Infranchissables : le vaisseau s’y écrase. Elles suivent leur astre, même en orbite.')));
@@ -646,7 +754,7 @@ function panelBody(body) {
   // matière : ce qui se passe aux impacts
   if (!p.star) {
     const rocky = p.core ? p.core === 'roc' : (p.type === 'lune' || (!!p.orbit && !(Lv.planets[p.orbit.p] || {}).star));
-    body.append(sec('mat', 'Matière et impacts', p.loose ? 'détachable' : 'fixe',
+    S.push(sec('mat', 'Matière et impacts', p.loose ? 'détachable' : 'fixe',
       toggle('Détachable', p.loose, 'les chocs le poussent et l’arrachent en éclats', on => { if (on) p.loose = true; else delete p.loose; changed(false); renderPanel(); }),
       el('div', { class: 'row' }, el('label', {}, 'Structure'),
         el('select', { onchange: e => { if (e.target.value) p.core = e.target.value; else delete p.core; changed(false); renderPanel(); } },
@@ -655,6 +763,7 @@ function panelBody(body) {
       !rocky ? slider('Croûte', 0.03, 0.6, 0.01, p.crust ?? 0.1, v => `${Math.round(v * 100)} %`, v => { p.crust = +v.toFixed(2); changed(false); }) : null,
       slider('Magma', 0.3, 3, 0.1, p.flow ?? 1, v => `fluidité × ${v.toFixed(1)}`, v => { if (Math.abs(v - 1) < 0.05) delete p.flow; else p.flow = +v.toFixed(1); changed(false); })));
   }
+  pagesOf(body, sub, 'body', S);
   body.append(el('div', { class: 'row', style: 'margin-top:4px' },
     el('button', { style: 'flex:1', onclick: () => dupBody(sel) }, '⧉ Dupliquer'),
     el('button', { class: 'dan', style: 'flex:1', onclick: () => removeBody(sel) }, 'Supprimer')));
@@ -680,15 +789,13 @@ function panelSkin(p) {
     el('button', { class: 'dan', onclick: () => { mk.splice(k, 1); if (!mk.length) delete p.mk; changed(true); renderPanel(); } }, '×'))));
   kids.push(el('button', { disabled: mk.length >= 6, onclick: () => { (p.mk = mk).push(['cratere']); changed(true); renderPanel(); } }, '＋ Marque (cratères, nuages, lumières…)'));
   kids.push(el('div', { class: 'hint' }, 'Les mondes de l’histoire : un habillage (dunes, cité-monde, cristal…) peint avec 4 couleurs, une atmosphère et jusqu’à 6 marques.'));
-  return sec('skin', 'Aspect détaillé', p.skin ? (SKIN_TXT[p.skin] || p.skin) : 'selon le type', ...kids);
+  return sec('skin', 'Habillage et détails', p.skin ? (SKIN_TXT[p.skin] || p.skin) : 'selon le type', ...kids);
 }
 const gText = p => `Gravité de surface : ${surfaceGravity(p).toFixed(0)} m/s²${p.star ? ' · une étoile brûle au contact' : ''}`;
 
-function panelBelt(body, k) {
+function panelBelt(body, k, sub) {
   const Lv = EL(), b = Lv.belts[k], host = Lv.planets[b.p];
-  body.append(el('div', { class: 'selHead' }, el('span', { class: 'dot', style: 'background:#9a8b78' }),
-    el('div', {}, el('b', {}, 'Ceinture d’astéroïdes'), el('br'), el('span', {}, `autour de ${bodyLabel(Lv, b.p)}`)),
-    el('button', { style: 'margin-left:auto;min-height:40px;padding:0 12px', onclick: () => selectThing({ kind: 'body', i: b.p }) }, '‹ Astre')));
+  selNav(sub, el('span', { class: 'dot', style: 'background:#9a8b78' }), 'Ceinture d’astéroïdes', `autour de ${bodyLabel(Lv, b.p)}`);
   body.append(el('div', { class: 'row' }, el('label', {}, 'Autour de'),
     el('select', { onchange: e => { b.p = +e.target.value; b.r = Math.max(b.r, Lv.planets[b.p].r + 30); changed(false); renderPanel(); } }, bodyOptions(Lv, b.p))));
   body.append(slider('Rayon', Math.round(host.r + 30), 1600, 1, Math.round(b.r), v => `${v} m`, v => { b.r = v; changed(false); }));
@@ -714,7 +821,7 @@ function addCru(at) {
   const Lv = EL(); if ((Lv.cru || []).length >= CRU_MAX) { edToast(`${CRU_MAX} croiseurs au plus par niveau`); return; }
   const [cx, cy] = at || [(W / 2 - ox) / scale, ((ED.top + ED.mapBottom) / 2 - oy) / scale], m = Math.floor(Math.random() * CRU_MODELS.length), [px, py] = at || freeSpot(Lv, cx, cy, 110);
   (Lv.cru = Lv.cru || []).push({ x: Math.round(px), y: Math.round(py), a: 0, len: 260, m, pal: Math.floor(Math.random() * CRU_PAL.length), sk: Math.floor(Math.random() * CRU_SKIN.length), sp: 8, t0: 0, out: 0, back: 0, las: false, lc: 0, lt: 3, li: 6 });
-  changed(false); selectThing({ kind: 'cru', i: Lv.cru.length - 1 }); edToast('Croiseur ajouté', 1200);
+  changed(false); ED.fresh = true; selectThing({ kind: 'cru', i: Lv.cru.length - 1 }); edToast('Croiseur ajouté', 1200);
 }
 function dupCru(k) { const Lv = EL(); if (Lv.cru.length >= CRU_MAX) { edToast(`${CRU_MAX} croiseurs au plus par niveau`); return; } const c = Lv.cru[k], [x, y] = freeSpot(Lv, c.x, c.y + 120, c.len * 0.4); Lv.cru.push({ ...c, sd: c.sd ?? k, x: Math.round(x), y: Math.round(y) }); changed(false); selectThing({ kind: 'cru', i: Lv.cru.length - 1 }); }
 function removeCru(k) {
@@ -724,27 +831,28 @@ function removeCru(k) {
   if (!Lv.cru.length) { delete Lv.cru; Lv.steps = Lv.steps.filter(s => !byC(s)); }
   changed(false); renderPanel(); const g = n0 - Lv.steps.length; edToast(g ? 'Croiseur supprimé, avec son objectif · ↶ pour annuler' : 'Croiseur supprimé · ↶ pour annuler', 1800);
 }
-function focusCru(i) { const c = EL().cru[i], sx = ox + c.x * scale, sy = oy + c.y * scale; if (sx > 20 && sx < W - 20 && sy > ED.top + 20 && sy < ED.mapBottom - 20) return; setView(scale, W / 2 - c.x * scale, (ED.top + ED.mapBottom) / 2 - c.y * scale); }
+function focusCru(i, near) { const c = EL().cru[i]; edFocus(c.x, c.y, c.len / 2, near); }
 function cruMenu(k, x, y) {
   const Lv = EL(), c = Lv.cru[k]; ED.sel = { kind: 'cru', i: k }; renderPanel();
-  popMenu(x, y, CRU_LABEL[c.m], [['⚙️', 'Régler', () => selectThing({ kind: 'cru', i: k })], ['🔴', c.las ? 'Couper le laser' : 'Armer le laser', () => { c.las = !c.las; changed(false); renderPanel(); }], ['☠️', 'Objectif : le détruire', () => { if (edFull('steps', 'objectifs')) return; Lv.steps.push({ type: 'cru', c: k }); changed(false); ED.sel = null; ED.tab = 'obj'; if (ED.sheet === 'min') ED.sheet = 'mid'; editorLayout(); renderPanel(); edToast('Objectif ajouté', 1200); }], '-', ['⧉', 'Dupliquer', () => dupCru(k)], ['🗑', 'Supprimer', () => removeCru(k), 'dan']]);
+  popMenu(x, y, CRU_LABEL[c.m], [['⚙️', 'Régler', () => selectThing({ kind: 'cru', i: k })], ['🔴', c.las ? 'Couper le laser' : 'Armer le laser', () => { c.las = !c.las; changed(false); renderPanel(); }], ['☠️', 'Objectif : le détruire', () => { if (edFull('steps', 'objectifs')) return; Lv.steps.push({ type: 'cru', c: k }); ED.newStep = true; changed(false); ED.sel = null; ED.tab = 'obj'; if (ED.sheet === 'min') ED.sheet = 'mid'; editorLayout(); renderPanel(); edToast('Objectif ajouté', 1200); }], '-', ['⧉', 'Dupliquer', () => dupCru(k)], ['🗑', 'Supprimer', () => removeCru(k), 'dan']]);
 }
-function panelCru(body, k) {
+function panelCru(body, k, sub) {
   const Lv = EL(), c = Lv.cru[k], cur = key => key === 'sk' && c.sk === undefined ? CRU_MODELS[c.m].sk ?? (cruFromDef(c, k).seed >>> 7) % 6 : c[key], // (habillage pas encore choisi : celui qu'il a vraiment)
     pick = (label, names, key) => el('div', { class: 'row' }, el('label', {}, label), el('select', { onchange: e => { c[key] = +e.target.value; changed(false); renderPanel(); } }, names.map((t, i) => el('option', { value: i, selected: i === cur(key) }, t))));
   const sl = (label, lo, hi, st, key, f, re) => slider(label, lo, hi, st, c[key] || 0, f, v => { c[key] = v; changed(false); if (re) { clearTimeout(panelCru.t); panelCru.t = setTimeout(() => { if (ED.sel && ED.sel.kind === 'cru') renderPanel(); }, 500); } });
-  body.append(el('div', { class: 'selHead' }, el('span', { class: 'dot', style: `background:rgb(${CRU_PAL[c.pal][1]})` }), el('div', {}, el('b', {}, CRU_LABEL[c.m]), el('br'), el('span', {}, `${c.nom ? c.nom + ' · ' : ''}croiseur ${k + 1} · ${cruNote(c)}`)),
-    el('button', { style: 'margin-left:auto;min-height:40px;padding:0 12px', onclick: () => { ED.sel = null; renderPanel(); } }, '‹ Tout')));
-  body.append(el('div', { class: 'row' }, el('label', {}, 'Nom'), el('input', { type: 'text', value: c.nom || '', maxLength: 30, placeholder: 'ex. : le Veilleur', style: 'flex:1;min-width:0', onchange: e => { const v = e.target.value.trim().slice(0, 30); if (v) c.nom = v; else delete c.nom; changed(false); renderPanel(); } })));
-  body.append(sl('Orientation', -180, 180, 1, 'a', v => `${v}°`), sl('Vitesse', 0, 40, 1, 'sp', v => v ? `${v} m/s` : 'immobile'), sl('Taille', 120, 470, 5, 'len', v => `${v} m`));
-  body.append(toggle('Sans gravité', !!c.ng, 'ni lui ni ses morceaux ne sont attirés par les astres, les étoiles et les trous noirs', on => { if (on) c.ng = true; else delete c.ng; changed(false); }));
-  body.append(sec('cruLook', 'Apparence', CRU_LABEL[c.m], pick('Modèle', CRU_LABEL, 'm'), pick('Couleurs', CRU_PAL_LABEL, 'pal'), pick('Habillage', CRU_SKIN, 'sk')));
-  body.append(sec('cruLas', 'Tir laser', c.las ? `toutes les ${c.li} s` : 'non',
+  selNav(sub, cruThumb(c, k), c.nom || CRU_LABEL[c.m], `croiseur ${k + 1} · ${cruNote(c)}`, (x, y) => cruMenu(k, x, y));
+  const S = [];
+  S.push(sec('cruBase', 'Croiseur', CRU_LABEL[c.m], el('div', { class: 'row' }, el('label', {}, 'Nom'), el('input', { type: 'text', value: c.nom || '', maxLength: 30, placeholder: 'ex. : le Veilleur', style: 'flex:1;min-width:0', onchange: e => { const v = e.target.value.trim().slice(0, 30); if (v) c.nom = v; else delete c.nom; changed(false); renderPanel(); } })),
+    sl('Orientation', -180, 180, 1, 'a', v => `${v}°`), sl('Vitesse', 0, 40, 1, 'sp', v => v ? `${v} m/s` : 'immobile'), sl('Taille', 120, 470, 5, 'len', v => `${v} m`),
+    toggle('Sans gravité', !!c.ng, 'ni lui ni ses morceaux ne sont attirés par les astres, les étoiles et les trous noirs', on => { if (on) c.ng = true; else delete c.ng; changed(false); }),
+    el('div', { class: 'hint' }, 'Sur la carte : glisse-le pour le déplacer, poignée ⟳ pour l’orienter. Le solveur ne voit pas les croiseurs : essaie le niveau toi-même.')));
+  S.push(sec('cruLook', 'Apparence', CRU_LABEL[c.m], pickStrip('cru', CRU_LABEL.map((t, m) => [m, cruThumb({ m, pal: 0, sk: 0 }, 0), t]), c.m, m => { c.m = m; changed(false); renderPanel(); }), pick('Couleurs', CRU_PAL_LABEL, 'pal'), pick('Habillage', CRU_SKIN, 'sk')));
+  S.push(sec('cruLas', 'Tir laser', c.las ? `toutes les ${c.li} s` : 'non',
     toggle('Laser', c.las, 'droit devant ; il tue, et coupe les astres', on => { c.las = on; changed(false); renderPanel(); }),
     ...(c.las ? [toggle('Visée', c.aim ?? !!c.warn, 'ligne en pointillé juste avant chaque tir', on => { c.aim = on; changed(false); renderPanel(); }), pick('Couleur', ['Rouge', 'Vert', 'Orange', 'Bleu'], 'lc'), sl('Premier tir', 0, 30, 0.5, 'lt', v => `${v} s`), sl('Cadence', 1, 30, 0.5, 'li', v => `${Math.max(1, v)} s`)] : [])));
   const nS = Lv.steps.length, objOpts = (cur, first) => [el('option', { value: 0, selected: !cur }, first), ...Array.from({ length: Math.max(0, nS - 1) }, (_, n) => el('option', { value: n + 1, selected: cur === n + 1 }, `Après l’objectif ${n + 1}`))];
   const when = (label, key, first) => el('div', { class: 'row' }, el('label', {}, label), el('select', { onchange: e => { const v = +e.target.value; if (v) c[key] = v; else delete c[key]; if (key === 'te' && v) c.out = 0; changed(false); renderPanel(); } }, objOpts(c[key] || 0, first)));
-  body.append(sec('cruHyp', 'Vitesse lumière', c.ts > 0 || c.t0 > 0 || c.out > 0 || c.te > 0 ? 'oui' : 'non',
+  S.push(sec('cruHyp', 'Vitesse lumière', c.ts > 0 || c.t0 > 0 || c.out > 0 || c.te > 0 ? 'oui' : 'non',
     ...(nS > 1 ? [when('Arrive', 'ts', 'Selon le temps')] : []),
     sl(c.ts > 0 ? 'Délai' : 'Arrivée', 0, 60, 0.5, 't0', c.ts > 0 ? (v => v ? `${v} s après` : 'aussitôt') : (v => v ? `à ${v} s` : 'déjà là'), true),
     ...(nS > 1 ? [when('Repart', 'te', 'Selon le temps')] : []),
@@ -752,7 +860,7 @@ function panelCru(body, k) {
     ...(c.out > 0 || c.te > 0 ? [sl('Revient', 0, 60, 0.5, 'back', v => v ? `${v} s plus tard` : 'jamais')] : []),
     ...(c.ts > 0 || c.t0 > 0 ? [toggle('Préavis d’arrivée', !!c.warn, 'son emplacement d’arrivée clignote 3,5 s avant', on => { if (c.aim === undefined) c.aim = !!c.warn; if (on) c.warn = true; else delete c.warn; changed(false); renderPanel(); })] : []),
     el('div', { class: 'hint' }, c.ts > 0 ? 'Il arrive quand l’objectif choisi est atteint (et le délai écoulé). Il revient toujours à sa place de départ, dans l’état où il était.' : 'Temps comptés à partir du décollage. Il revient toujours à sa place de départ, dans l’état où il était.')));
-  body.append(el('div', { class: 'hint' }, 'Sur la carte : glisse-le pour le déplacer, poignée ⟳ pour l’orienter. Le solveur ne voit pas les croiseurs : essaie le niveau toi-même.'));
+  pagesOf(body, sub, 'cru', S);
   body.append(el('div', { class: 'row', style: 'margin-top:4px' }, el('button', { style: 'flex:1', onclick: () => dupCru(k) }, '⧉ Dupliquer'), el('button', { class: 'dan', style: 'flex:1', onclick: () => removeCru(k) }, 'Supprimer')));
 }
 // dessin sur la carte (images gardées en mémoire)
@@ -804,7 +912,7 @@ function addBody(kind, at) {
     return addMoon(par, at);
   }
   Lv.planets.push(p);
-  changed(true); selectThing({ kind: 'body', i: Lv.planets.length - 1 });
+  changed(true); ED.fresh = true; selectThing({ kind: 'body', i: Lv.planets.length - 1 });
   edToast(`${p.star ? 'Étoile' : 'Planète'} ajoutée`, 1200);
 }
 // place libre la plus proche d'un point : un nouvel élément ne se pose jamais exactement sur un autre
@@ -825,7 +933,7 @@ function addMoon(par, at) {
   if (!at) [a0, d] = freeOrbit(Lv, par, mr, d);
   const p = { type: 'lune', r: mr, x: 0, y: 0, orbit: { p: par, d: Math.round(d), a0: +a0.toFixed(4), dir: 1 } };
   Lv.planets.push(p); placeMoon(Lv, Lv.planets.length - 1);
-  changed(true); selectThing({ kind: 'body', i: Lv.planets.length - 1 });
+  changed(true); ED.fresh = true; selectThing({ kind: 'body', i: Lv.planets.length - 1 });
   edToast('Lune ajoutée', 1200);
 }
 function dupBody(i) {
@@ -841,15 +949,13 @@ function dupBody(i) {
 function zoneAt(at) {
   if (edFull('steps', 'objectifs')) return;
   const Lv = EL(), [x, y] = at || [(W / 2 - ox) / scale, ((ED.top + ED.mapBottom) / 2 - oy) / scale];
-  Lv.steps.push({ type: 'zone', x: Math.round(x), y: Math.round(y), r: 80 });
+  Lv.steps.push({ type: 'zone', x: Math.round(x), y: Math.round(y), r: 80 }); ED.newStep = true;
   changed(false); selectThing({ kind: 'zone', i: Lv.steps.length - 1 });
 }
 // recentre la vue sur un astre (s'il est hors de l'écran)
-function focusOn(i) {
+function focusOn(i, near) {
   const B0 = snapshot(EL(), 0), b = B0[i]; if (!b) return;
-  const sx = ox + b.x * scale, sy = oy + b.y * scale;
-  if (sx > 20 && sx < W - 20 && sy > ED.top + 20 && sy < ED.mapBottom - 20) return;
-  setView(scale, W / 2 - b.x * scale, (ED.top + ED.mapBottom) / 2 - b.y * scale);
+  edFocus(b.x, b.y, b.r, near);
 }
 
 // i est-il en orbite (directement ou non) autour de j ?
@@ -900,7 +1006,7 @@ function fixStart(Lv) { if (!startOk(Lv, Lv.start.p)) Lv.start.p = Lv.planets.fi
 function bodyMenu(i, x, y) {
   const Lv = EL(), p = Lv.planets[i];
   ED.sel = { kind: 'body', i }; renderPanel();
-  const goal = (type, extra = {}) => { if (edFull('steps', 'objectifs')) return; Lv.steps.push({ type, p: i, ...extra }); changed(false); ED.tab = 'obj'; if (ED.sheet === 'min') ED.sheet = 'mid'; editorLayout(); renderPanel(); edToast('Objectif ajouté', 1200); };
+  const goal = (type, extra = {}) => { if (edFull('steps', 'objectifs')) return; Lv.steps.push({ type, p: i, ...extra }); ED.newStep = true; changed(false); ED.tab = 'obj'; if (ED.sheet === 'min') ED.sheet = 'mid'; editorLayout(); renderPanel(); edToast('Objectif ajouté', 1200); };
   popMenu(x, y, `${p.name || TYPE_LABEL[p.type]} (${i + 1})`, [
     ['⚙️', 'Régler', () => selectThing({ kind: 'body', i })],
     ['🌙', 'Ajouter une lune', () => addMoon(i)],
@@ -944,9 +1050,23 @@ function zoneMenu(k, x, y) {
 
 // --- Objectifs ---
 const STEP_TXT = { zone: 'Rester 5 s dans la zone', land: 'Se poser sur', orbit: 'Tour de', hit: 'Percuter', feed: 'Nourrir', cru: 'Détruire', kill: 'Détruire', hold: 'Rester en vol', speed: 'Atteindre', graze: 'Frôler' };
-function panelSteps(body) {
+function panelSteps(body, sub) {
   const Lv = EL();
-  body.append(el('div', { class: 'hint' }, 'À réussir dans l’ordre. Astuce : appui long sur un astre → « Objectif ».'));
+  const first = Lv.planets.findIndex((p, i) => !p.star && i !== Lv.start.p), star = Lv.planets.findIndex(p => p.star);
+  const add = st => { if (edFull('steps', 'objectifs')) return; Lv.steps.push(st); ED.newStep = true; changed(false); renderPanel(); };
+  const strip = el('div', { class: 'strip' },
+    el('button', { onclick: () => zoneAt() }, el('b', {}, '🎯'), 'Zone'),
+    el('button', { onclick: () => add({ type: 'land', p: first >= 0 ? first : Lv.start.p }) }, el('b', {}, '🛬'), 'Se poser'),
+    el('button', { onclick: () => add({ type: 'orbit', p: first >= 0 ? first : 0, n: 1 }) }, el('b', {}, '🔄'), 'Tour'),
+    el('button', { disabled: first < 0, onclick: () => add({ type: 'hit', p: first }) }, el('b', {}, '💥'), 'Percuter'),
+    el('button', { disabled: star < 0, onclick: () => add({ type: 'feed', p: star }) }, el('b', {}, '🍽️'), 'Nourrir'),
+    el('button', { disabled: !(Lv.cru || []).length, onclick: () => add({ type: 'cru', n: 1 }) }, el('b', {}, '🛸'), 'Croiseur'),
+    el('button', { disabled: first < 0, onclick: () => add({ type: 'kill', p: first }) }, el('b', {}, '☠️'), 'Détruire'),
+    el('button', { onclick: () => add({ type: 'graze', p: first >= 0 ? first : 0, d: 40 }) }, el('b', {}, '💫'), 'Frôler'),
+    el('button', { onclick: () => add({ type: 'speed', v: 100 }) }, el('b', {}, '💨'), 'Vitesse'),
+    el('button', { onclick: () => add({ type: 'hold', t: 20 }) }, el('b', {}, '⏱'), 'En vol'));
+  strip.dataset.k = 'obj'; sub.append(strip);
+  body.append(el('div', { class: 'hint' }, Lv.steps.length ? 'À réussir dans l’ordre.' : 'Touche une icône ci-dessus pour ajouter un objectif (ou appui long sur un astre de la carte).'));
   Lv.steps.forEach((s, k) => {
     const on = ED.sel && ED.sel.kind === 'zone' && ED.sel.i === k;
     const row = el('div', { class: 'step' + (on ? ' on' : '') }, el('b', {}, `${k + 1}`));
@@ -972,19 +1092,6 @@ function panelSteps(body) {
     body.append(stepTimeline(Lv, k + 1)); // ce qui se passe pendant cet objectif, puis une fois réussi : messages radio, croiseurs
   });
   if (!Lv.steps.length) body.append(el('div', { class: 'ko' }, 'Aucun objectif : ajoutes-en au moins un.'));
-  const first = Lv.planets.findIndex((p, i) => !p.star && i !== Lv.start.p), star = Lv.planets.findIndex(p => p.star);
-  const add = (st, sel) => { if (edFull('steps', 'objectifs')) return; Lv.steps.push(st); changed(false); if (sel) selectThing(sel); else renderPanel(); };
-  body.append(el('div', { class: 'grid', style: 'margin-top:4px' },
-    el('button', { class: 'tile', onclick: () => zoneAt() }, el('b', {}, '🎯'), 'Zone'),
-    el('button', { class: 'tile', onclick: () => add({ type: 'land', p: first >= 0 ? first : Lv.start.p }) }, el('b', {}, '🛬'), 'Se poser'),
-    el('button', { class: 'tile', onclick: () => add({ type: 'orbit', p: first >= 0 ? first : 0, n: 1 }) }, el('b', {}, '🔄'), 'Tour'),
-    el('button', { class: 'tile', disabled: first < 0, onclick: () => add({ type: 'hit', p: first }) }, el('b', {}, '💥'), 'Percuter'),
-    el('button', { class: 'tile', disabled: star < 0, onclick: () => add({ type: 'feed', p: star }) }, el('b', {}, '🍽️'), 'Nourrir'),
-    el('button', { class: 'tile', disabled: !(Lv.cru || []).length, onclick: () => add({ type: 'cru', n: 1 }) }, el('b', {}, '🛸'), 'Croiseur'),
-    el('button', { class: 'tile', disabled: first < 0, onclick: () => add({ type: 'kill', p: first }) }, el('b', {}, '☠️'), 'Détruire'),
-    el('button', { class: 'tile', onclick: () => add({ type: 'graze', p: first >= 0 ? first : 0, d: 40 }) }, el('b', {}, '💫'), 'Frôler'),
-    el('button', { class: 'tile', onclick: () => add({ type: 'speed', v: 100 }) }, el('b', {}, '💨'), 'Vitesse'),
-    el('button', { class: 'tile', onclick: () => add({ type: 'hold', t: 20 }) }, el('b', {}, '⏱'), 'En vol')));
   if (!(Lv.cru || []).length) body.append(el('div', { class: 'hint' }, 'Pour l’objectif « Croiseur », pose d’abord un croiseur (onglet Astres).'));
   if (Lv.steps.length) body.append(el('div', { class: 'hint' }, '📻 Sous chaque objectif, dans l’ordre : les messages radio « pendant » (dès qu’il commence), puis ceux « une fois réussi » (après le dernier : à la victoire) et les croiseurs qui arrivent ou repartent. Un message vide n’est pas diffusé.'));
 }
@@ -1026,37 +1133,35 @@ function stepTimeline(Lv, n) {
   return box;
 }
 function focusZone(k) {
-  const s = EL().steps[k], sx = ox + s.x * scale, sy = oy + s.y * scale;
-  if (sx > 20 && sx < W - 20 && sy > ED.top + 20 && sy < ED.mapBottom - 20) return;
-  setView(scale, W / 2 - s.x * scale, (ED.top + ED.mapBottom) / 2 - s.y * scale);
+  const s = EL().steps[k]; edFocus(s.x, s.y, s.r, false);
 }
 
 // --- Niveau ---
-function panelLevel(body) {
-  const Lv = EL(), dm = defaultMargins(ED.cur, ED.levels.length), mg = Lv.margins || dm;
-  body.append(el('div', { class: 'row' }, el('label', {}, 'Nom'), el('input', { type: 'text', value: Lv.name || '', maxLength: 40, onchange: e => { Lv.name = e.target.value.trim() || 'Sans nom'; edited(); } })));
-  body.append(el('div', { class: 'row' }, el('label', {}, 'Ciel'),
+function panelLevel(body, sub) {
+  const Lv = EL(), dm = defaultMargins(ED.cur, ED.levels.length), mg = Lv.margins || dm, S = [], G = [];
+  G.push(el('div', { class: 'row' }, el('label', {}, 'Nom'), el('input', { type: 'text', value: Lv.name || '', maxLength: 40, onchange: e => { Lv.name = e.target.value.trim() || 'Sans nom'; edited(); } })));
+  G.push(el('div', { class: 'row' }, el('label', {}, 'Ciel'),
     el('select', { onchange: e => { if (e.target.value) Lv.sky = e.target.value; else delete Lv.sky; edited(); } },
       [['', 'Espace noir'], ['hasard', 'Au hasard'], ...Object.entries(SKY).map(([k, t]) => [k, t.name])].map(([k, t]) => el('option', { value: k, selected: k === (Lv.sky || '') }, t)))));
-  body.append(el('div', { class: 'row' }, el('label', {}, 'Départ'),
+  G.push(el('div', { class: 'row' }, el('label', {}, 'Départ'),
     el('select', { onchange: e => { Lv.start.p = +e.target.value; changed(false); } }, bodyOptions(Lv, Lv.start.p, (q, i) => startOk(Lv, i)))));
-  body.append(el('div', { class: 'hint' }, 'Glisse la fusée sur la carte pour choisir l’endroit exact du départ.'));
+  G.push(el('div', { class: 'hint' }, 'Glisse la fusée sur la carte pour choisir l’endroit exact du départ.'));
   // taille de la carte : l'espace ajouté (ou retiré) est au-dessus, tout le niveau se décale d'autant
-  body.append(el('div', { class: 'row' }, el('label', {}, 'Carte'),
+  G.push(el('div', { class: 'row' }, el('label', {}, 'Carte'),
     el('select', { onchange: e => { const h = +e.target.value, dy = h - worldH(Lv);
       if (h > WORLD_H) Lv.h = h; else delete Lv.h;
       Lv.planets.forEach(p => { p.y += dy; }); Lv.steps.forEach(s => { if (s.type === 'zone') s.y += dy; }); (Lv.cru || []).forEach(c => { c.y += dy; });
       changed(false); fitView(); renderPanel(); } },
       MAP_H.map((h, k) => el('option', { value: h, selected: h === worldH(Lv) }, k ? `Grand voyage × ${k + 1} (${h} m de haut)` : `Normale (${h} m de haut)`)))));
   // histoire : carte d'ouverture (comme les niveaux 61 à 100) ; les messages radio sont sous les objectifs
-  body.append(sec('story', 'Histoire', Lv.intro ? 'carte d’ouverture' : 'aucune',
+  S.push(sec('story', 'Histoire', Lv.intro ? 'carte d’ouverture' : 'aucune',
     el('div', { class: 'row' }, el('label', {}, 'Secteur'), el('input', { type: 'text', value: Lv.sector || '', maxLength: 30, placeholder: 'ex. Acte V · La Ruche', onchange: e => { const v = e.target.value.trim().slice(0, 30); if (v) Lv.sector = v; else delete Lv.sector; edited(); } })),
     el('textarea', { maxlength: INTRO_LEN, placeholder: 'Texte d’ouverture (affiché à l’entrée du niveau, avant le décollage)', style: 'width:100%;min-height:84px;font:16px system-ui,-apple-system,sans-serif;color:#fff;background:#1c1c20;border:1px solid rgba(255,255,255,.25);padding:8px;border-radius:10px;box-sizing:border-box',
       onchange: e => { const v = e.target.value.slice(0, INTRO_LEN); if (v.trim()) Lv.intro = v; else delete Lv.intro; edited(); } }, Lv.intro || ''),
     el('div', { class: 'hint' }, 'Le secteur et le nom du niveau s’affichent au-dessus du texte. Messages radio et message de victoire : onglet Objectifs.')));
   // ciel qui change en cours de niveau (comme l'aube du niveau 80)
   const s2 = Lv.sky2 || null;
-  body.append(sec('sky2', 'Changement de ciel', s2 ? `${SKY[s2[1]] ? SKY[s2[1]].name : '?'} · objectif ${s2[0]}` : 'non',
+  S.push(sec('sky2', 'Changement de ciel', s2 ? `${SKY[s2[1]] ? SKY[s2[1]].name : '?'} · objectif ${s2[0]}` : 'non',
     el('div', { class: 'row' }, el('label', {}, 'Nouveau ciel'),
       el('select', { onchange: e => { const v = e.target.value; if (v) Lv.sky2 = [s2 ? s2[0] : 1, v, s2 ? s2[2] : 0]; else delete Lv.sky2; edited(); renderPanel(); } },
         [['', 'Aucun'], ...Object.entries(SKY).map(([k, t]) => [k, t.name])].map(([k, t]) => el('option', { value: k, selected: k === (s2 ? s2[1] : '') }, t)))),
@@ -1064,13 +1169,13 @@ function panelLevel(body) {
       el('select', { onchange: e => { s2[0] = +e.target.value; edited(); } }, Array.from({ length: Lv.steps.length + 1 }, (_, q) => el('option', { value: q, selected: q === s2[0] }, q ? `Objectif ${q} réussi` : 'Au décollage')))) : null,
     s2 ? slider('Fondu', 0, 20, 0.5, s2[2] || 0, v => v ? `${v} s` : 'net', v => { s2[2] = v; edited(); }) : null));
   // vitesse de rotation des ceintures (niveaux 61 à 80 : plus vives)
-  if ((Lv.belts || []).length) body.append(slider('Ceintures', 0.2, 6, 0.1, Lv.bk || 1, v => `vitesse × ${v.toFixed(1)}`, v => { if (Math.abs(v - 1) < 0.05) delete Lv.bk; else Lv.bk = +v.toFixed(1); changed(false); }));
-  body.append(panelEvents(Lv));
-  body.append(toggle('Règles classiques', Lv.classic === true, 'comme les niveaux 1 à 40 : sans jauge Gamma, astres en orbite sans collision', on => { if (on) Lv.classic = true; else delete Lv.classic; edited(); }));
+  if ((Lv.belts || []).length) G.push(slider('Ceintures', 0.2, 6, 0.1, Lv.bk || 1, v => `vitesse × ${v.toFixed(1)}`, v => { if (Math.abs(v - 1) < 0.05) delete Lv.bk; else Lv.bk = +v.toFixed(1); changed(false); }));
+  S.push(panelEvents(Lv));
+  G.push(toggle('Règles classiques', Lv.classic === true, 'comme les niveaux 1 à 40 : sans jauge Gamma, astres en orbite sans collision', on => { if (on) Lv.classic = true; else delete Lv.classic; edited(); }));
   const loose = allLoose(Lv);
-  body.append(el('div', { class: 'row' },
+  G.push(el('div', { class: 'row' },
     el('button', { style: 'flex:1', onclick: () => { Lv.planets.forEach(p => { if (p.star) return; if (loose) delete p.loose; else p.loose = true; }); changed(false); renderPanel(); } }, loose ? 'Tout rendre fixe' : 'Tout rendre détachable')));
-  body.append(sec('fuel', 'Gaz et chrono', `${Lv.fuel ?? '—'} · ${Lv.time ?? '—'} s`,
+  S.push(sec('fuel', 'Gaz et chrono', `${Lv.fuel ?? '—'} · ${Lv.time ?? '—'} s`,
     slider('Marge gaz', 2, 4, 0.05, mg.fuel, v => `× ${v.toFixed(2)}`, v => { Lv.margins = { ...(Lv.margins || dm), fuel: +v.toFixed(2) }; changed(false); }),
     slider('Marge chrono', 1.05, 2, 0.05, mg.time, v => `× ${v.toFixed(2)}`, v => { Lv.margins = { ...(Lv.margins || dm), time: +v.toFixed(2) }; changed(false); }),
     el('div', { class: 'hint' }, 'Calculés par « Vérifier » : gaz = gaz minimum × marge ; chrono = meilleur temps avec la moitié du gaz × marge.'),
@@ -1079,9 +1184,10 @@ function panelLevel(body) {
     el('div', { class: 'row' }, el('label', {}, 'Chrono (s)'),
       el('input', { type: 'number', inputMode: 'numeric', min: 1, max: 2000, step: 1, value: Lv.time ?? '', placeholder: '—', onchange: e => setMan('time', e.target.value, 1, 2000) })),
     el('div', { class: 'hint' }, 'Pour un niveau que le solveur ne sait pas résoudre : ces valeurs s’appliquent telles quelles (partage possible, sans solution).')));
-  body.append(el('div', { class: 'row', style: 'margin-top:4px' },
+  G.push(el('div', { class: 'row', style: 'margin-top:4px' },
     el('button', { style: 'flex:1', onclick: rerollLevel }, '🎲 Tirer au hasard'),
     el('button', { style: 'flex:1', onclick: levelMenu }, 'Plus…')));
+  pagesOf(body, sub, 'niveau', [sec('lvBase', 'Le niveau', '', ...G), ...S]);
 }
 const allLoose = Lv => Lv.planets.some(p => !p.star) && Lv.planets.every(p => p.star || p.loose);
 // événements (comme les niveaux 64, 74, 79) : à un objectif réussi (et quelques secondes plus tard), un astre décroche et fonce
@@ -1180,7 +1286,7 @@ function startSolve(seeds) {
 function stopSolve() { if (ED.solve) ED.solve.cancel = true; ED.solve = null; }
 
 function testLevel(record) {
-  edBlur(); const Lv = EL();
+  edBlur(); edKeep(); const Lv = EL();
   if (!Lv.steps.length) { ED.tab = 'obj'; if (ED.sheet === 'min') ED.sheet = 'mid'; editorLayout(); renderPanel(); edToast('Ajoute au moins un objectif avant d’essayer', 2200); return; }
   stopSolve(); histCommit(); saveDraft(true); edDrop(); clearTimeout(setView.t); document.querySelector('.pop')?.remove(); document.getElementById('edToast')?.remove();
   for (const id of ['edTop', 'edPanel', 'edCenter']) document.getElementById(id).style.display = 'none';
@@ -1666,7 +1772,7 @@ function handlesOf(Lv, Bs) {
 
 function editorPointerDown(e) {
   if (e.clientY < ED.top || e.clientY > ED.mapBottom) return;
-  document.getElementById('edToast')?.remove(); edBlur();
+  document.getElementById('edToast')?.remove(); edBlur(); cancelAnimationFrame(edGlide.t);
   if (e.isPrimary) { ED.ptrs.clear(); ED.pinch = null; } // premier doigt : aucun autre n'est posé (un doigt « fantôme » resté en mémoire ferait zoomer au lieu de glisser)
   try { cv.setPointerCapture(e.pointerId); } catch (err) {}
   ED.ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -1681,7 +1787,7 @@ function editorPointerDown(e) {
   let hit = null;
   for (const [k, hx, hy] of handlesOf(Lv, Bs)) if (hyp(wx - hx, wy - hy) < 26 / scale) { hit = { kind: 'handle', h: k }; break; }
   if (!hit && hyp(wx - st.x, wy - st.y) < 30 / scale) hit = { kind: 'start' };
-  if (!hit) for (let i = Lv.planets.length - 1; i >= 0; i--) { const b = Bs[i]; if (b && hyp(wx - b.x, wy - b.y) < b.r + tol) { hit = { kind: 'body', i }; break; } }
+  if (!hit) { let best = tol; for (let i = Lv.planets.length - 1; i >= 0; i--) { const b = Bs[i]; if (!b) continue; const q = hyp(wx - b.x, wy - b.y) - b.r; if (q < best) { best = Math.max(0, q); hit = { kind: 'body', i }; } } } // le plus proche du doigt
   if (!hit) { const k = cruAt(Lv, wx, wy, 10 / scale); if (k >= 0) hit = { kind: 'cru', i: k }; }
   if (!hit) Lv.steps.forEach((s, i) => { if (!hit && s.type === 'zone' && hyp(wx - s.x, wy - s.y) < s.r + tol) hit = { kind: 'zone', i }; });
   if (!hit && Bs.belts) Bs.belts.forEach((b, k) => { if (!hit && beltDist(b, wx, wy) < b.w / 2 + tol) hit = { kind: 'belt', i: k }; });
@@ -1733,13 +1839,14 @@ function editorPointerMove(e) {
       changed(false); }
     return;
   }
+  const grab = o => { if (d.ox === undefined) { d.ox = o.x - (d.sx - ox) / scale; d.oy = o.y - (d.sy - oy) / scale; } return [Math.max(-LIMIT, Math.min(WORLD_W + LIMIT, wx + d.ox)), Math.max(-LIMIT, Math.min(worldH(Lv) + LIMIT, wy + d.oy))]; }; // (tenu là où le doigt l'a pris : il ne saute pas)
   if (d.kind === 'body') {
-    const p = Lv.planets[d.i];
+    const p = Lv.planets[d.i], [mx, my] = grab(p);
     if (ED.sel === null || ED.sel.kind !== 'body' || ED.sel.i !== d.i) ED.sel = { kind: 'body', i: d.i }; // l'astre qu'on déplace devient le choisi
-    if (p.orbit) { const q = Lv.planets[p.orbit.p]; p.orbit.a0 = +Math.atan2(cy - q.y, cx - q.x).toFixed(4); p.orbit.d = Math.round(hyp(cx - q.x, cy - q.y)); placeMoon(Lv, d.i); placeTree(Lv, d.i); }
-    else { p.x = Math.round(cx); p.y = Math.round(cy); placeTree(Lv, d.i); }
+    if (p.orbit) { const q = Lv.planets[p.orbit.p]; p.orbit.a0 = +Math.atan2(my - q.y, mx - q.x).toFixed(4); p.orbit.d = Math.round(hyp(mx - q.x, my - q.y)); placeMoon(Lv, d.i); placeTree(Lv, d.i); }
+    else { p.x = Math.round(mx); p.y = Math.round(my); placeTree(Lv, d.i); }
   } else if (d.kind === 'cru') { const c = Lv.cru[d.i]; if (d.ox === undefined) { const q = [(d.sx - ox) / scale, (d.sy - oy) / scale]; d.ox = c.x - q[0]; d.oy = c.y - q[1]; } if (!ED.sel || ED.sel.kind !== 'cru' || ED.sel.i !== d.i) ED.sel = { kind: 'cru', i: d.i }; c.x = Math.round(cx + d.ox); c.y = Math.round(cy + d.oy); }
-  else if (d.kind === 'zone') { const s = Lv.steps[d.i]; s.x = Math.round(cx); s.y = Math.round(cy); }
+  else if (d.kind === 'zone') { const s = Lv.steps[d.i], [mx, my] = grab(s); s.x = Math.round(mx); s.y = Math.round(my); }
   else if (d.kind === 'start') {
     // la fusée se pose sur la planète fixe la plus proche, à l'endroit du doigt
     let best = -1, bd = 1e9;
@@ -1761,7 +1868,7 @@ function editorPointerUp(e) {
   ED.lastTap = { t: now, x: e.clientX, y: e.clientY, kind: d.kind };
   if (d.kind === 'none' && lt && lt.kind === 'none' && now - lt.t < 320 && hyp(e.clientX - lt.x, e.clientY - lt.y) < 30) { ED.lastTap = null; fitView(); return; } // double appui dans le vide : tout voir
   if (d.kind === 'body' || d.kind === 'zone' || d.kind === 'belt' || d.kind === 'cru') selectThing({ kind: d.kind, i: d.i });
-  else if (d.kind === 'start') selectThing({ kind: 'start' });
+  else if (d.kind === 'start') selectThing(ED.sel && ED.sel.kind === 'start' ? { kind: 'body', i: EL().start.p } : { kind: 'start' }); // (touchée une deuxième fois : la planète qui la porte)
   else if (d.kind === 'none') { if (ED.sel) { ED.sel = null; renderPanel(); } }
 }
 
