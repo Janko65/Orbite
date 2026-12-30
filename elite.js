@@ -717,12 +717,13 @@ function elBounce(s) {
     elRock(c, b); if (!on) { s.g4 = 0; s.bo = wt; elZ(s, 'sA'); } if (!on || !s.sh || performance.now() - s.sh.t > 500) elSpark(s, hx - nx * op, hy - ny * op, nx, ny, 70, on ? null : [hx - nx * EL_SHD, hy - ny * EL_SHD]); return; }
 }
 // un choc vraiment très doux contre une planète ou une lune : la coque se fend et le croiseur repart en arrière. La zone touchée
-// est perdue (voir elCrush) ; il ne meurt que si le choc atteint sa zone vitale. Au-delà de EL_BUMP, il se brise tout de suite
-const EL_BUMP = 24; // vitesse d'approche, au point de contact (m/s)
+// est perdue (voir elCrush) ; un choc lent ne tue jamais, même sur la zone vitale (la plus proche des autres est alors perdue). Au-delà de EL_BUMP, il se brise tout de suite
+const EL_BUMP = EL_VAX / 3 + 2; // vitesse d'approche (m/s) : un tiers de la plus grande vitesse, soit toute la vitesse de manœuvre
+const elBumpV = (c, b, nx, ny) => { const x = c.dvx - (b.vx || 0), y = c.dvy - (b.vy || 0); return hyp(x * nx + y * ny, (x * ny - y * nx) * 0.5); }; // (sa rotation ne compte pas, et frôler compte moitié moins)
 function elBump(c, b) { // 0 : il casse ; 1 : il encaisse ; 2 : il se dégage
   const s = c.el, on = s.bu !== undefined && wt - s.bu < 1; let m = 1e9, hx = 0, hy = 0, zo = 0; for (const [lx, ly] of c.pts) { const [x, y] = cruWorld(c, lx, ly), d = hyp(x - b.x, y - b.y); if (d < m) { m = d; hx = x; hy = y; zo = elZoneAt(c.m, lx / c.len + 0.5, ly / c.wd * 2); } }
   const nx = (hx - b.x) / (m || 1), ny = (hy - b.y) / (m || 1), rx = hx - c.x, ry = hy - c.y, ux = c.dvx - c.w * ry - (b.vx || 0), uy = c.dvy + c.w * rx - (b.vy || 0), vn = ux * nx + uy * ny, vt = Math.abs(uy * nx - ux * ny), gap = m - b.r - c.len / c.gw;
-  if (!on && (vn < -0.3 || gap < -8) && (!zo || hyp(vn, vt * 0.5) >= EL_BUMP || c.cells.length < 60 || gap < -40)) return 0;
+  if (!on && (vn < -0.3 || gap < -8) && (elBumpV(c, b, nx, ny) >= EL_BUMP || c.cells.length < 60 || gap < -40)) return 0;
   c.x -= nx * gap; c.y -= ny * gap; if (vn >= 0) return 2;
   const I = c.len * c.len / 12, rn = rx * ny - ry * nx, j = Math.max(-1.35 * vn, 9 - vn) / (1 + rn * rn / I); c.dvx += nx * j; c.dvy += ny * j; c.w = Math.max(-0.35, Math.min(0.35, c.w + rn * j / I)); if (on || vn > -0.3) return 2;
   s.bu = wt; const ix = b.x + nx * b.r, iy = b.y + ny * b.r, cs = Math.max(0.6, c.len / c.gw * scale * 0.5), own = L._dyn && L._dyn.own && L._dyn.own[b.i]; elCrush(c, zo, hx, hy, own && own !== s && !own.c.dead ? own : null); cruCkHit(c, new Map(c.cells.map(q => [q[0] * 1000 + q[1], q[2]])), cruSrc(c).F, hx, hy, 20, nx, ny);
@@ -975,8 +976,19 @@ function elBurn(c, S) { // rongé par une étoile : les zones exposées d'abord,
   if (v < 0.9) { const [vx, vy] = cruV(c); elMort(c.el, 'étoile'); cruStarPieces(c, cruComps(c.cells, 8), F, c.id, S, vx, vy, c.w || 0, 1, 1); } else elHull2(c, z0 === c.el.z);
 }
 function elCrush(c, z, hx, hy, by) { // choc léger contre un astre : la tôle s'écrase au point de contact, la zone est perdue
-  const F = cruSrc(c).F, R = c.len * 0.085, out = []; c.cells = c.cells.filter(p => { if (!elCellZ(c, p[0], p[1])) return true; const [x, y] = cruWorld(c, (p[0] + 0.5) * F.cs - F.ox, (p[1] + 0.5) * F.csy - F.oy); if (hyp(x - hx, y - hy) >= R) return true; out.push([p]); return false; });
+  const F = cruSrc(c).F, R = c.len * 0.085, out = []; if (!z) { let m = 1e9; for (const p of c.cells) { const k = elCellZ(c, p[0], p[1]); if (!k) continue; const [x, y] = cruWorld(c, (p[0] + 0.5) * F.cs - F.ox, (p[1] + 0.5) * F.csy - F.oy), d = hyp(x - hx, y - hy); if (d < m) { m = d; z = k; } } } c.cells = c.cells.filter(p => { if (!elCellZ(c, p[0], p[1])) return true; const [x, y] = cruWorld(c, (p[0] + 0.5) * F.cs - F.ox, (p[1] + 0.5) * F.csy - F.oy); if (hyp(x - hx, y - hy) >= R) return true; out.push([p]); return false; });
   elTear(c, out, F); elTear(c, elLoose(c), F); elLose(c.el, z, by); elZoneChk(c, by); elHull2(c);
+}
+function elArcs(now) { // de temps en temps, un petit arc électrique court sur la coque arrachée d'un croiseur blessé : son pilote est toujours en vie
+  for (const s of elA.ships) { const c = s.c; if (!s.z || c.dead || c.suck || !c.in || !elOn(c.x, c.y, c.len)) continue;
+    const u = now / 1300 + s.k * 0.37, n = Math.floor(u), H = q => cruHash(s.k + 50, n, q); if (H(1) > 0.6) continue; const t = (u - n - H(2) * 0.7) * 1300, T = 130 + 130 * H(3); if (t < 0 || t > T) continue;
+    if (!s.ze || s.ze.k !== c.cells.length >> 5) { const F = cruSrc(c).F, on = new Set(c.cells.map(q => q[0] * 1000 + q[1])), was = new Set(s.c0.map(q => q[0] * 1000 + q[1])), l = []; // le bord des parties arrachées
+      for (const [i, j] of c.cells) { const k = i * 1000 + j; if ([k - 1000, k + 1000, k - 1, k + 1].some(q => was.has(q) && !on.has(q))) l.push([(i + 0.5) * F.cs - F.ox, (j + 0.5) * F.csy - F.oy]); } s.ze = { k: c.cells.length >> 5, l }; }
+    const l = s.ze.l; if (l.length < 3) continue; const A = l[Math.floor(H(4) * l.length)], D = c.len * (0.07 + 0.08 * H(5)); let Z = null, m = 1e9; for (const q of l) { const e = Math.abs(hyp(q[0] - A[0], q[1] - A[1]) - D); if (e < m) { m = e; Z = q; } }
+    const f = Math.floor(t / 45), J = q => cruHash(s.k * 7 + f, n, q) - 0.5, dx = Z[0] - A[0], dy = Z[1] - A[1], P = [A]; for (let i = 1; i < 6; i++) P.push([A[0] + dx * i / 6 - dy * J(i) * 0.7, A[1] + dy * i / 6 + dx * J(i) * 0.7]); P.push(Z);
+    const a = (1 - t / T * 0.6) * (0.5 + 0.7 * Math.abs(J(9))), px = 1 / scale; ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.translate(c.x, c.y); ctx.rotate(c.a); ctx.lineCap = ctx.lineJoin = 'round'; ctx.beginPath(); P.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+    const b = P[3]; ctx.moveTo(b[0], b[1]); ctx.lineTo(b[0] + dy * J(11) * 0.9 + dx * 0.12, b[1] - dx * J(11) * 0.9 + dy * 0.12); // (une petite fourche)
+    for (const [w, col, k] of [[4, '70,140,255', 0.25], [1.7, '130,195,255', 0.55], [0.75, '240,248,255', 1]]) { ctx.globalAlpha = a * k; ctx.strokeStyle = `rgb(${col})`; ctx.lineWidth = w * px; ctx.stroke(); } ctx.restore(); }
 }
 function elZoneSil(c) { // la silhouette des commandes : en blanc, et en rouge sombre les zones perdues
   const s = c.el; if (!s || !s.z) return elSilhouette(c); if (s.zs && s.zs.z === s.z && s.zs.k === c.cells.length >> 6) return s.zs.cv; const o = document.createElement('canvas'); o.width = c.gw * 2; o.height = c.gh * 2; const g = o.getContext('2d');
@@ -1086,6 +1098,7 @@ function elDrawWorld() { // le bord de l'arène, les visées (le viseur lui-mêm
     if (s.gk > 0.02) { const e = s.gk * s.gk * (3 - 2 * s.gk), o = elGammaO(s); infFlameDraw(o, s.ga, c.len * (0.45 + 0.3 * (s.gv ? s.gv.p : 1)) * e * (0.88 + 0.2 * Math.random()), c.len * 0.11 * (0.4 + 0.6 * e), [[1, '47,125,255', 0.55], [0.72, '90,200,255', 0.75], [0.42, '230,247,255', 0.95]]); } } }
   for (const s of A.ships) { const c = s.c; if (c.dead || !c.in) continue; if (s.ch !== null) { elBall(s, now); continue; } if (!s.aim || !s.path) continue; /* (visible tant que le radar est actif) */ const hot = s.hit !== null; // les visées : le laser en pointillé, à sa couleur, plus vif quand il a trouvé quelque chose
     ctx.save(); ctx.globalAlpha = hot ? 0.95 : 0.5; ctx.strokeStyle = `rgb(${c.las})`; ctx.lineWidth = (hot ? 2.4 : 1.5) * px; ctx.setLineDash([10 * px, 7 * px]); ctx.beginPath(); lasTrace(s.path); ctx.stroke(); ctx.restore(); }
+  elArcs(now);
   elShieldDraw(now);
 }
 function elShieldDraw(now) { // seulement quand un tir est arrêté : autour de l'impact, le champ de force épouse la coque, puis s'éteint
