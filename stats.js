@@ -25,7 +25,7 @@ const EL_ZT = { 'Tir esquivé': 'es', 'Frôlement': 'fA', 'Étoile frôlée': 'f
 const EL_ZA = { laser: 'kL', boule: 'kB', ' au bouclier': 'kS', ' par un débris': 'kD' }, EL_ZM = { laser: 'laser', boule: 'boule', ' au bouclier': 'bouclier', ' par un débris': 'débris', choc: 'collision', 'trou noir': 'trou noir', 'étoile': 'étoile', astre: 'planète' };
 function elZKill(by, s, how) { elZ(by, 'k'); elZ(by, EL_ZA[how]); elZ(by, s.hu ? 'kH' : 'n' + s.lv); elZ(by, 'm' + s.c.m); }
 function elZHit(l, k = 'hL', o = null) { // un tir (laser ou boule) touche : un croiseur (o), ou le bouclier de l'un d'eux
-  const s = l.el; if (!s) return; if (!l.zh) { l.zh = 1; elZ(s, k); if (k === 'hL') { s.zq = (s.zq || 0) + 1; elZ(s, '^sq', s.zq); } }
+  const s = l.el; if (!s) return; if (!l.zh && !l.orb) { l.zh = 1; elZ(s, k); if (k === 'hL') { s.zq = (s.zq || 0) + 1; elZ(s, '^sq', s.zq); } }
   if (o) { l.zn = (l.zn || 0) + 1; elZ(s, k === 'hL' ? '^oL' : '^oB', l.zn); if (k === 'hL') elZ(s, '^far', hyp(o.x - l.x0, o.y - l.y0)); }
 }
 function elZDead(s) { if (!EL_ZM[s.mort]) return; elZ(s, '=mo', EL_ZM[s.mort]); if (s.by) elZ(s, '=by', s.by.c.m + 1); }
@@ -175,10 +175,28 @@ function stWin(K, { pic, nom, G, p, TR, CAT, S, stats, tab = 0 }) { // pic : l'i
       el('div', { style: 'flex:1;min-width:0' }, el('div', { style: 'font-size:20px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, nom), el('div', { style: `font-size:13px;font-weight:800;letter-spacing:.5px;background:${gr};-webkit-background-clip:text;background-clip:text;color:transparent;margin:1px 0 7px` }, G[gi][1]), bar(nx ? (p - G[gi][0]) / (nx[0] - G[gi][0]) : 1),
         el('div', { style: `font-size:11px;color:${dim};margin-top:4px` }, nx ? `${nx[1]} dans ${fm(nx[0] - p)} pts` : `${fm(p)} pts au total`)));
     const body = el('div', { style: 'display:flex;flex-direction:column;gap:12px' }), tabs = el('div', { style: 'position:sticky;top:-18px;z-index:2;display:flex;gap:6px;margin:0 -18px;padding:10px 18px;background:#0b0d14' });
-    const go = k => { tab = k; [...tabs.children].forEach((b, i) => { b.style.background = i === k ? gr : 'rgba(255,255,255,.07)'; b.style.color = i === k ? '#000' : '#fff'; }); const y = tabs.offsetTop - 18; body.replaceChildren(...(k ? stTroph(K, TR, CAT, S) : stats())); if (box.scrollTop > y) box.scrollTop = y; };
+    body.style.position = 'relative'; const panes = [], pane = k => panes[k] || (panes[k] = el('div', { style: 'display:flex;flex-direction:column;gap:12px;width:100%' }, ...(k ? stTroph(K, TR, CAT, S) : stats()))), top0 = () => head.offsetHeight + 30; // (hauteur où les onglets se collent en haut)
+    const paint = k => [...tabs.children].forEach((b, i) => { b.style.background = i === k ? gr : 'rgba(255,255,255,.07)'; b.style.color = i === k ? '#000' : '#fff'; });
+    const rest = q => { q.style.cssText = 'display:flex;flex-direction:column;gap:12px;width:100%'; }, set = k => { const y = top0(), up = box.scrollTop > y; tab = k; paint(k); rest(pane(k)); body.style.overflow = ''; body.replaceChildren(pane(k)); if (up) box.scrollTop = y; };
+    // d'un onglet à l'autre : l'autre page arrive de son côté, à la hauteur visible ; elle suit le doigt, ou glisse seule après un appui
+    let sw = null; const GAP = 24, side = k => k > tab ? 1 : -1, put = x => { pane(tab).style.transform = `translateX(${x}px)`; if (sw && sw.o !== null) pane(sw.o).style.transform = `translateX(${x + side(sw.o) * (body.clientWidth + GAP)}px)`; };
+    const beg = k => { const q = pane(k); sw = { o: k }; rest(q); q.style.position = 'absolute'; q.style.left = '0'; q.style.top = `${Math.max(0, box.scrollTop - top0())}px`; body.style.overflow = 'hidden'; body.append(q); body.style.margin = '0 -18px'; body.style.padding = '0 18px'; q.style.left = '18px'; q.style.width = 'calc(100% - 36px)'; };
+    const fin = ok => { const w = sw, k = w.o, ms = 240; w.busy = true; for (const q of [pane(tab), pane(k)]) q.style.transition = `transform ${ms}ms cubic-bezier(.22,.8,.3,1)`; if (ok) paint(k); put(ok ? -side(k) * (body.clientWidth + GAP) : 0); setTimeout(() => { sw = null; body.style.margin = body.style.padding = ''; set(ok ? k : tab); }, ms + 10); };
+    const go = k => { if (k === tab || sw) return; beg(k); put(0); body.offsetWidth; fin(true); };
+    { let id = null, x0 = 0, y0 = 0, dx = 0, t0 = 0; box.addEventListener('touchstart', e => { id = e.touches.length === 1 && !sw ? e.touches[0].identifier : null; if (id === null) return; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; t0 = e.timeStamp; }, { passive: true });
+      box.addEventListener('touchmove', e => { if (id === null) return; const t = e.touches[0], u = t.clientX - x0, v = t.clientY - y0; if (!sw) { if (Math.abs(v) > 10 && Math.abs(v) >= Math.abs(u)) { id = null; return; } if (Math.abs(u) < 10 || Math.abs(u) < Math.abs(v) * 1.2) return; beg(1 - tab); x0 = t.clientX; t0 = e.timeStamp; }
+        e.preventDefault(); dx = t.clientX - x0; put(dx * side(sw.o) < 0 ? dx : dx * 0.25); }, { passive: false });
+      const end = e => { if (id === null) return; id = null; if (!sw || sw.busy) return; const d = -dx * side(sw.o); fin(e.type === 'touchend' && (d > body.clientWidth * 0.3 || (d > 24 && d / Math.max(1, e.timeStamp - t0) > 0.35))); }; box.addEventListener('touchend', end); box.addEventListener('touchcancel', end); }
     for (const [i, x] of ['Statistiques', `Trophées ${stGot(TR, S)}/${TR.length}`].entries()) tabs.append(el('button', { style: 'flex:1;min-height:42px;font-size:14px;font-weight:800;border:0;border-radius:13px', onclick: () => go(i) }, x));
-    box.append(head, tabs, body, el('button', { style: 'min-height:46px', onclick: close }, 'Fermer')); go(tab);
+    box.append(head, tabs, body, el('button', { style: 'min-height:46px', onclick: close }, 'Fermer')); set(tab);
   });
+}
+// accueil, pages « Élite » et « Vers l'infini » : un glissé vertical fait venir les stats ; le panneau suit le doigt (d'en bas s'il monte, d'en haut s'il descend)
+function stPull(sg) { // sg : -1, le doigt monte ; 1, il descend
+  (homePage === 2 ? elStats : infStats)(); const m = [...document.querySelectorAll('.modal')].pop(), box = m && m.querySelector('.box'); if (!box) return null;
+  const far = innerHeight, need = innerHeight * 0.42; let k = 0, y1 = 0, t1 = 0, v = 0; const put = () => { box.style.transform = `translateY(${-sg * far * (1 - k)}px)`; m.style.background = `rgba(0,0,0,${0.75 * k})`; }; m.style.pointerEvents = 'none'; put();
+  return { move(dy, t) { if (t1 && t > t1) v = v * 0.4 + (dy - y1) * sg / (t - t1) * 0.6; y1 = dy; t1 = t; k = Math.max(0, Math.min(1, dy * sg / need)); put(); },
+    end(cancel) { const ok = !cancel && (v > 0.35 || (k > 0.3 && v > -0.2)); box.style.transition = `transform .28s cubic-bezier(.2,.85,.3,1)`; m.style.transition = 'background .28s'; k = ok ? 1 : 0; put(); setTimeout(() => { if (!ok) { m.remove(); return; } box.style.transition = m.style.transition = box.style.transform = m.style.background = m.style.pointerEvents = ''; homeBg = false; }, 290); } };
 }
 function elStats(tab = 0) {
   const S = elS, T = S.t, mc = modeColors(), K = stKit(mc.lv.rgb, mc.inf.rgb), { A, Z, gr, dim, fm, card, ttl, line, big, bars, bar } = K, t = k => T[k] || 0;

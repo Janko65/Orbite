@@ -157,7 +157,7 @@ function netSend() {
   A.ships.forEach((s, k) => { if (s.sh && s.sh !== s.shN) { s.shN = s.sh; add('sh', [k, Math.round(s.sh.lx), Math.round(s.sh.ly), s.sh.up ? 1 : 0]); }
     if (!s.c.dead && s.c.cells !== H.c[k] && (n % 24 === 0 || (n % 12 === 0 && near(s.c.x, s.c.y, 200)))) { H.c[k] = s.c.cells; add('c', [k, ...netRuns(s.c.cells, s.base)]); } });
   for (const l of infLasers) if (l.el && l.P) add('l', [l.el.k, netR(l.t0, 3), l.P.flat().map(v => Math.round(v))]);
-  for (const q of infSaws) add('q', [q.k, netR(q.t0, 3), netR(q.x), netR(q.y), netR(q.hx, 3), netR(q.hy, 3), Math.round(q.v), netR(q.r), q.end ? netR(q.end, 2) : 0]);
+  for (const q of infSaws) add('q', [q.k, netR(q.t0, 3), netR(q.x), netR(q.y), netR(q.hx, 3), netR(q.hy, 3), Math.round(q.v), netR(q.r), q.end ? netR(q.end, 2) : 0, q.orb || 0]);
   // astres : nouveaux morceaux, trajectoires (seulement quand elles s'écartent de ce que l'invité prolonge), rotations, état, profils
   if (L.planets.length > H.np) { m.pl = L.planets.slice(H.np); H.np = L.planets.length; }
   const slow = n % 90 === 0, mid = n % 9 === 0, here = L.planets.map((_, i) => { const b = B[i]; return !!b && !b.gone && near(b.x, b.y, b.r * 2 + 350); });
@@ -226,7 +226,7 @@ function netApply(m) {
   if ((m.x || []).length) { infCru = infCru.filter(c => !c.dead); cruFree(); }
   { const L1 = m.l || []; for (const l of infLasers) if (!L1.some(q => l.el.k === q[0] && Math.abs(l.t0 - q[1]) < 0.01)) l.off = true; infLasers = infLasers.filter(l => !l.off);
     for (const [k, t0, f] of L1) { let l = infLasers.find(q => q.el.k === k); const s = A.ships[k], P = []; for (let i = 0; i < f.length; i += 2) P.push([f[i], f[i + 1]]); if (!l) infLasers.push(l = { el: s, t0, rgb: s.c.las, cid: s.c.id, key: s.c.id + ':' + t0 }); l.P = P; [l.x0, l.y0] = P[0]; [l.x1, l.y1] = P[P.length - 1]; } }
-  { const Q = m.q || []; infSaws = Q.map(([k, t0, x, y, hx, hy, v, r, end]) => { const o = infSaws.find(q => q.k === k && Math.abs(q.t0 - t0) < 0.01), d = v * (wt - m.T), s = A.ships[k], n = { k, el: s, cid: s.c.id, rgb: s.c.las, gp: o && o.gp, t0, hx, hy, v, r, end, x: x + hx * d, y: y + hy * d }; if (o && !end) { n.x = o.x + (n.x - o.x) * 0.35; n.y = o.y + (n.y - o.y) * 0.35; } return n; }); }
+  { const Q = m.q || []; infSaws = Q.map(([k, t0, x, y, hx, hy, v, r, end, orb]) => { const o = infSaws.find(q => q.k === k && Math.abs(q.t0 - t0) < 0.01), d = v * (wt - m.T), s = A.ships[k], n = { k, el: s, cid: s.c.id, rgb: s.c.las, gp: o && o.gp, orb, t0, hx, hy, v, r, end, x: x + hx * d, y: y + hy * d }; if (o && !end) { n.x = o.x + (n.x - o.x) * 0.35; n.y = o.y + (n.y - o.y) * 0.35; } return n; }); }
   // épaves
   for (const [k, a, b, c, e, l] of m.ct || []) cruCutPut(A.ships[k].c.id, { a, b, c, e, k: l });
   for (const [id, k, r, x, cs, csy, ox, oy, X, Y, vx, vy, ang, w, mt] of m.w || []) { const s = A.ships[k], g = netCells([r, x], s.base), pix = g.map(([i, j, c]) => [(i + 0.5) * cs - ox, (j + 0.5) * csy - oy, c]), o = G.w.get(id) || {}, st = Math.max(1, Math.round(pix.length / 50)), nw = !G.w.has(id);
@@ -257,8 +257,8 @@ function netTick() { // un pas de jeu chez l'invité : tout glisse sur sa lancé
     c.x += c.dvx * DT; c.y += c.dvy * DT; c.a += c.w * DT; if (s.ex || s.ey || s.ea) { const k = s.me ? 0.08 : 0.14; c.x += s.ex * k; c.y += s.ey * k; c.a += s.ea * k; s.ex *= 1 - k; s.ey *= 1 - k; s.ea *= 1 - k; }
     if (s.aim) { s.aimT += DT; elRay(s); } else s.on = null; }
   infLasers = infLasers.filter(l => wt - l.t0 < 0.8); for (const l of infLasers) { const c = l.el.c; if (!c.dead) l.P[0] = elNose(c); }
-  for (const q of infSaws) if (!q.end) { q.x += q.hx * q.v * DT; q.y += q.hy * q.v * DT; for (const w of wrecks) if (w.cru && !w.dead && w.g && hyp(w.x - q.x, w.y - q.y) < w.rc + q.r) { const ca = Math.cos(w.ang), sa = Math.sin(w.ang); sawMark(q, w, (q.x - w.x) * ca + (q.y - w.y) * sa, -(q.x - w.x) * sa + (q.y - w.y) * ca); } } // (l'entaille se dessine chez lui aussi, sans attendre l'hôte)
-  cruMeltTick(); elOrbTick(); elGasTick(); { const s = A.me; if (!s.c.dead) { A.g4d += Math.max(-DT * 3, Math.min(DT * 1.6, s.g4 - A.g4d)); ship.x = s.c.x; ship.y = s.c.y; elZTick(); } }
+  for (const q of infSaws) if (!q.end) { q.x += q.hx * q.v * DT; q.y += q.hy * q.v * DT; for (const w of wrecks) if (w.cru && !w.dead && w.g && !(q.orb && w.cru === q.cid) && hyp(w.x - q.x, w.y - q.y) < w.rc + q.r) { const ca = Math.cos(w.ang), sa = Math.sin(w.ang); sawMark(q, w, (q.x - w.x) * ca + (q.y - w.y) * sa, -(q.x - w.x) * sa + (q.y - w.y) * ca); } } // (l'entaille se dessine chez lui aussi, sans attendre l'hôte)
+  cruMeltTick(); elGasTick(); { const s = A.me; if (!s.c.dead) { A.g4d += Math.max(-DT * 3, Math.min(DT * 1.6, s.g4 - A.g4d)); ship.x = s.c.x; ship.y = s.c.y; elZTick(); } }
   if (!A.end && A.me.c.dead) { const n = A.ships.filter(s => !s.c.dead).length; if (n > 1) elEnd(false, n); } // (moins de deux debout : l'hôte dit qui l'emporte)
   netInput(); elCull();
 }

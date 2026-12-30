@@ -398,7 +398,7 @@ function elTick() {
   for (const s of live) elBounce(s); elShips(live);
   infCruTick();
   for (const s of A.ships) if (s.c.dead && s.deadT === undefined) elDied(s);
-  elOrbTick(); elGasTick(); for (const s of live) if (!s.c.dead) elGas(s);
+  elGasTick(); for (const s of live) if (!s.c.dead) elGas(s);
   if (!A.me.c.dead) { ship.x = A.me.c.x; ship.y = A.me.c.y; elGraze(A.me); elZTick(); }
   for (const s of live) if (!s.me && !s.c.dead) elGraze(s);
   if (A.sd && elAr.n !== 2) for (const s of A.ships) if (!s.sd || wt - s.sd.t > 2.5) s.sd = { x: s.c.x + elRnd(-320, 320), y: s.c.y + elRnd(-320, 320), t: wt }; // duel au sommet : la position approximative de chacun (sauf dans une arène de duel : là, chacun cherche l'autre)
@@ -628,9 +628,10 @@ function sawNew(c, s) { // s : le joueur ou l'adversaire (accueil : personne)
 }
 function sawEnd(q, hit) { if (q.end) return; q.end = wt; const n = hit ? 60 : 34; flashes.push({ x: q.x, y: q.y, r: hit ? 90 : 60, t0: performance.now(), rgb: q.rgb, dur: 420 }); for (let k = 0; k < n; k++) { const a = Math.random() * Math.PI * 2, v = elRnd(15, 130), f = elRnd(0.3, 1.1); particles.push({ x: q.x, y: q.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: f, max: f, rgb: Math.random() < 0.4 ? '255,255,255' : q.rgb, sz: elRnd(0.8, 1.8) }); } }
 function sawMove(q) { // un pas ; vrai si elle continue
+  if (q.orb && !q.P) return elOrbMove(q);
   q.px = q.x; q.py = q.y; q.v = Math.min(Math.max(SAW_V, q.v - 40 * DT), q.v + SAW_A * DT); let ds = q.v * DT; q.d += ds;
   if (q.P) { while (ds > 0 && q.i < q.P.length) { const [x, y] = q.P[q.i], X = x + q.H.x - q.ox, Y = y + q.H.y - q.oy, d = hyp(X - q.x, Y - q.y); if (d > ds) { q.hx = (X - q.x) / d; q.hy = (Y - q.y) / d; q.x += q.hx * ds; q.y += q.hy * ds; break; } q.x = X; q.y = Y; ds -= d; q.i++; } // dans la lentille : le même chemin que le laser
-    const e = hyp(q.x - q.H.x, q.y - q.H.y) / (q.H.r * INF_LENS); q.r = SAW_R * Math.max(0.12, Math.min(1, e)); if (q.i >= q.P.length) return false; }
+    const e = hyp(q.x - q.H.x, q.y - q.H.y) / (q.H.r * INF_LENS); q.r = (q.r0 || SAW_R) * Math.max(0.12, Math.min(1, e)); if (q.i >= q.P.length) return false; }
   else { q.x += q.hx * ds; q.y += q.hy * ds; }
   return true;
 }
@@ -638,7 +639,7 @@ function sawTick() {
   for (const q of infSaws) { if (q.end) continue; if (!sawMove(q)) { sawEnd(q); continue; } q.n++;
     if (q.d >= LAS_R) { sawEnd(q); continue; }
     for (const b of B) { if (!b || b.gone || !(b.star || L.planets[b.i].inv)) continue; const d = hyp(b.x - q.x, b.y - q.y); if (b.bh) { if (!q.P && d < b.r * INF_LENS) { const T = lasPath(q.x, q.y, q.hx, q.hy, 0, true); q.P = T.P; q.i = 1; q.H = b; q.ox = b.x; q.oy = b.y; } if (q.P && q.H.i === b.i) q.H = b; } else if (d < b.r + q.r * 0.3) { sawEnd(q, true); break; } } if (q.end) continue;
-    if (sawShips(q)) continue; for (const w of wrecks.slice()) sawWreck(q, w);
+    if (sawShips(q)) continue; for (const w of wrecks.slice()) if (!q.orb || w.cru !== q.cid) sawWreck(q, w); // (pas l'épave qui la porte)
     if (q.n % 2) sawBelts(q); if (q.n % 3 === 0) sawBodies(q); }
   if (wrecks.some(w => w.dead)) wrecks = wrecks.filter(w => !w.dead); infSaws = infSaws.filter(q => !q.end || wt - q.end < 0.4);
 }
@@ -655,7 +656,7 @@ function sawShips(q) { // vrai si un bouclier l'arrête
     if (!cruInside(c, q.x, q.y, q.r * 0.8)) continue;
     if (s && q.el) { elZHit(q, 'hB', c); elKill(q.el, c, c.cells.length, '', 'boule'); } const S = cruSrc(c); c.dead = true; if (!c.gas) cruGas(c, S.cells.map(p => { const [x, y] = cruWorld(c, (p.i + 0.5) * S.F.cs - S.F.ox, (p.j + 0.5) * S.F.csy - S.F.oy); return { x, y }; }));
     const o = cruPiece(S.cells, S.F, c.id, 1); o.vx = S.vx; o.vy = S.vy; o.w = c.w || 0; o.lv = 1; o.lum = c.lum; if (c.cv && c.cv.width) sawAdopt(o, c.cv, 0, 0, c.gw, 0, c.lumP); wrecks.push(o); flashes.push({ x: q.x, y: q.y, r: 50, t0: performance.now(), rgb: '255,255,255', dur: 220 }); sawWreck(q, o); } // la coque, encore d'un bloc : la boule la découpe peu à peu
-  if (q.el) for (const o of elA.ships) { if (o === q.el || o.c.dead) continue; const d = hyp(o.c.x - q.x, o.c.y - q.y), m = q.near.get(o); if (d < 260) q.near.set(o, 1); else if (d > 330 && m === 1) { q.near.set(o, 2); elPts(100, 'Tir esquivé', o); } }
+  if (q.el && !q.orb) for (const o of elA.ships) { if (o === q.el || o.c.dead) continue; const d = hyp(o.c.x - q.x, o.c.y - q.y), m = q.near.get(o); if (d < 260) q.near.set(o, 1); else if (d > 330 && m === 1) { q.near.set(o, 2); elPts(100, 'Tir esquivé', o); } }
   return false;
 }
 // l'entaille se voit tout de suite, au plus près de la boule : on l'efface dans l'image déjà prête du morceau (et dans ses copies éclairées), bord
@@ -691,14 +692,14 @@ function sawWreck(q, w) { // la boule ronge la carcasse sur sa largeur ; ce qui 
   if (cv0) freeCv(cv0);
 }
 function sawBodies(q) { // planètes et lunes : creusées sur sa largeur à mesure qu'elle entre, puis ouvertes en deux quand elle atteint le milieu
-  let ch = false; const n00 = L.planets.length; for (const b of B) { const i = b.i; if (b.gone || b.star || b.bh || (i === 0 && infMode) || i >= n00 || !movable(i)) continue; const X = q.x - b.x, Y = q.y - b.y, d = hyp(X, Y); if (d > b.r + q.r) continue; const D = dynBody(i); if (!D.h[i]) continue;
+  let ch = false; const n00 = L.planets.length; for (const b of B) { const i = b.i; if (b.gone || b.star || b.bh || (i === 0 && infMode) || i >= n00 || !movable(i)) continue; const X = q.x - b.x, Y = q.y - b.y, d = hyp(X, Y); if (d > b.r + q.r) continue; let hx = q.hx, hy = q.hy; if (q.orb) { const u = q.hx * q.v - (b.vx || 0), v = q.hy * q.v - (b.vy || 0), l = hyp(u, v); if (l > 0.5) { hx = u / l; hy = v / l; } else if (d > 1) { hx = -X / d; hy = -Y / d; } } /* (lente : c'est souvent l'astre qui vient à elle) */ const D = dynBody(i); if (!D.h[i]) continue;
     if (q.el && !q.cut.has(i) && i < q.nB && !(q.hs = q.hs || new Set()).has(i)) { q.hs.add(i); elCut(q, i); }
-    if (!q.cut.has(i) && (-X * q.hx - Y * q.hy <= 0 || d < q.r * 0.7)) { q.cut.add(i); if (q.el) (D.own = D.own || {})[i] = q.el; const n0 = L.planets.length; cruLaserCut(i, q.x, q.y, q.hx, q.hy, q.r); for (let n = n0; n < L.planets.length; n++) q.cut.add(n); ch = false; if (L.planets.length > n0) return; continue; }
+    if (!q.cut.has(i) && (-X * hx - Y * hy <= 0 || d < q.r * 0.7)) { q.cut.add(i); if (q.el) (D.own = D.own || {})[i] = q.el; const n0 = L.planets.length; cruLaserCut(i, q.x, q.y, hx, hy, q.r); for (let n = n0; n < L.planets.length; n++) q.cut.add(n); ch = false; if (L.planets.length > n0) return; continue; }
     if (d < q.r) continue; const h = D.h[i], rc = D.rc[i] || 1, a0 = Math.atan2(Y, X), w = Math.asin(Math.min(1, q.r / d)), cut = [], dk = Math.PI * 2 / PROF_N; for (let k = Math.ceil((a0 - w) / dk); k <= (a0 + w) / dk; k++) { const e = k * dk - a0, o = d * Math.sin(e), v = Math.max(rc, d * Math.cos(e) - Math.sqrt(Math.max(0, q.r * q.r - o * o))), m = ((k % PROF_N) + PROF_N) % PROF_N; if (v < h[m] - 0.8) { cut.push([m, v, h[m]]); h[m] = v; } }
     if (cut.length) { debris(i, cut, (b.vx || 0) - q.hx * 30, (b.vy || 0) - q.hy * 30, 40); D.rmax[i] = Math.max(...h); massOf(i); ch = true; } }
   if (ch) { invalidate(L); B = snapshot(L, wt); }
 }
-function sawDraw(now) { for (const q of infSaws) { if (!eliteMode && !homeBg) continue; const e = q.end ? 1 - (wt - q.end) / 0.4 : 1; if (e > 0) elBallAt(q.x, q.y, q.r * (q.end ? 0.4 + 0.6 * e : 0.96 + 0.04 * Math.sin(now / 38)), q.rgb, 1, now, 1, e); } }
+function sawDraw(now) { for (const q of infSaws) { if (!eliteMode && !homeBg) continue; const e = q.end ? 1 - (wt - q.end) / 0.4 : 1; const k = q.orb ? Math.max(0.15, Math.min(1, (q.r - 4) / 24)) : 1; if (e > 0) elBallAt(q.x, q.y, q.r * (q.end ? 0.4 + 0.6 * e : 0.96 + 0.04 * Math.sin(now / 38)), q.rgb, k, now, q.orb ? (q.orb > 1 ? k : 0) : 1, e); } }
 function elBounce(s) {
   const c = s.c, on = s.bo !== undefined && wt - s.bo < 2; if (c.dead || !c.in || c.suck || c.out || !(on || s.g4 >= 1)) return;
   for (const b of B) { if (!b || b.gone || b.star || b.bh || hyp(b.x - c.x, b.y - c.y) > b.r + EL_SHD + c.len * 0.6) continue;
@@ -837,7 +838,7 @@ function elCalm(s, live) { // peut-il se permettre de ne plus rien commander pen
 }
 function elSawTo(c, far) { // une boule (celle d'un autre) va-t-elle passer sur le croiseur c ? [direction de fuite, distance] ou null
   for (const q of infSaws) { if (q.cid === c.id || q.end) continue; const dx = c.x - q.x, dy = c.y - q.y, vx = q.hx * q.v - c.dvx, vy = q.hy * q.v - c.dvy, vv = vx * vx + vy * vy || 1, t = (dx * vx + dy * vy) / vv, d = hyp(dx, dy); if (t < 0 || d > far || q.d + d > LAS_R + 200 || !elView(c, { x: q.x, y: q.y, len: q.r })) continue;
-    if (hyp(dx - vx * t, dy - vy * t) > c.len * 0.6 + q.r + 30) continue; const p = dx * -q.hy + dy * q.hx, k = p >= 0 ? 1 : -1; return [-q.hy * k, q.hx * k, d, q]; } return null;
+    if (hyp(dx - vx * t, dy - vy * t) > c.len * 0.6 + q.r + 30) continue; const l = Math.sqrt(vv), hx = q.orb ? vx / l : q.hx, hy = q.orb ? vy / l : q.hy, p = dx * -hy + dy * hx, k = p >= 0 ? 1 : -1; return [-hy * k, hx * k, d, q]; } return null;
 }
 function elBrain(s, live) {
   // une fois la charge lancée, il ne peut plus corriger : il attend que son cap, au moment du tir, tombe là où sera la cible (plus ou moins bien selon son niveau)
@@ -869,6 +870,7 @@ function elBrain(s, live) {
   // la route : parmi 24 directions, la plus dégagée qui va à peu près où il veut (obstacles : astres, trous noirs, autres coques, bord ; les ceintures sont sans danger)
   const sp = s.f / EL_VMAX, far = 520 + Math.abs(s.f) * 4, O = [], xl = elWide(c); let nx = 0, ny = 0;
   for (const b of B) if (!b.gone && Math.abs(b.x - c.x) < far + 500 && Math.abs(b.y - c.y) < far + 500) O.push([b.x + (b.vx || 0) * 2, b.y + (b.vy || 0) * 2, (b.bh ? b.r * INF_LENS : b.star ? b.r * 1.2 : b.r) + 150 + xl]);
+  if (Q.evade < 9) for (const q of infSaws) if (q.orb && !q.end && elView(c, { x: q.x, y: q.y, len: q.r })) O.push([q.x + q.hx * q.v * 2, q.y + q.hy * q.v * 2, q.r + 170 + xl]); // les boules restées au bout d'une épave, ou à la dérive : à contourner
   for (const o of live) if (o !== s && !o.c.dead && !(ram && o === foe)) O.push([o.c.x + o.c.dvx, o.c.y + o.c.dvy, 260 + xl]);
   for (const [x, y, R] of O) { const dx = c.x + c.dvx * 1.2 - x, dy = c.y + c.dvy * 1.2 - y, d = hyp(dx, dy) || 1, k = (R + 70 - d) / 70; if (k > 0) { av = Math.max(av, k); nx += dx / d * Math.min(2, k); ny += dy / d * Math.min(2, k); } } // trop près : il s'écarte
   const clr = a => { const hx = Math.cos(a), hy = Math.sin(a); let t = far; for (const [x, y, R] of O) { const dx = x - c.x, dy = y - c.y, al = dx * hx + dy * hy; if (al <= 0) continue; const o = Math.abs(dx * hy - dy * hx); if (o < R) t = Math.min(t, Math.max(0, al - Math.sqrt(R * R - o * o))); }
@@ -969,26 +971,23 @@ function elBall(s, now) { // charge du tir : une boule de lumière, à la couleu
   ctx.restore();
 }
 // il est détruit pendant la charge : la boule cesse de grossir et reste au bout de l'épave, qu'elle suit même si elle se casse encore. S'il n'en
-// reste rien à cet endroit, elle s'en va, seule, sur son élan. Ce n'est plus un tir : elle ne coupe rien, et s'éteint contre un astre
+// reste rien à cet endroit, elle s'en va, seule, sur son élan. C'est une boule comme les autres (infSaws, q.orb) : elle ouvre tout ce qu'elle
+// touche, sur sa largeur, et ce qui arrête une boule lancée l'arrête aussi ; seuls sa taille, sa course et l'épave qui la porte changent
 function elOrbNew(s) {
-  const c = s.c, k = Math.min(1, (wt - s.ch) / EL_CHARGE), r = 4 + 24 * k * k * (3 - 2 * k), d = c.len / 2 + r * 0.7; s.ch = null; if (!elA) return;
+  const c = s.c, k = Math.min(1, (wt - s.ch) / EL_CHARGE), r = 4 + 24 * k * k * (3 - 2 * k), d = c.len / 2 + r * 0.7; s.ch = null; if (!elA || netGuest()) return; // (en ligne, l'hôte s'en occupe)
   const cs = c.len / c.gw, csy = c.wd / c.gh; let m = 1e9; for (const [i, j] of c.cells || []) m = Math.min(m, hyp((i + 0.5 - c.gw) * cs, (j + 0.5 - c.gh / 2) * csy)); // (où finit la coque devant : certains croiseurs ont le nez creux)
-  (elA.orbs || (elA.orbs = [])).push({ c, k, r, md: s.md, x: c.x + Math.cos(c.a) * d, y: c.y + Math.sin(c.a) * d, vx: c.dvx, vy: c.dvy, gx: c.gw, gy: c.gh / 2, cs, csy, m: (m < 1e9 ? m : 0) + c.len * 0.1, w: null, had: false, n: 0, end: 0 });
+  const q = sawNew(c, s); Object.assign(q, { orb: s.md ? 2 : 1, r, r0: r, x: c.x + Math.cos(c.a) * d, y: c.y + Math.sin(c.a) * d, vx: c.dvx, vy: c.dvy, v: hyp(c.dvx, c.dvy), gx: c.gw, gy: c.gh / 2, cs, csy, m: (m < 1e9 ? m : 0) + c.len * 0.1, w: null, had: false }); q.px = q.x; q.py = q.y;
 }
 const elOrbAt = (q, w) => { const lx = q.gx * w.cs + q.r * 0.7 - w.ox, ly = q.gy * w.csy - w.oy, a = Math.cos(w.ang), b = Math.sin(w.ang); return [w.x + lx * a - ly * b, w.y + lx * b + ly * a]; };
 function elOrbFind(q) { // le morceau qui porte le nez
-  let best = null, bd = q.m; for (const w of wrecks) { if (w.dead || w.cru !== q.c.id || !w.g) continue; let d = 1e9; for (const [i, j] of w.g) { const u = (i + 0.5 - q.gx) * q.cs, v = (j + 0.5 - q.gy) * q.csy, e = u * u + v * v; if (e < d) d = e; } d = Math.sqrt(d); if (d >= bd) continue; if (q.had) { const [x, y] = elOrbAt(q, w); if (hyp(x - q.x, y - q.y) > 40) continue; } bd = d; best = w; }
+  let best = null, bd = q.m; for (const w of wrecks) { if (w.dead || w.cru !== q.cid || !w.g) continue; let d = 1e9; for (const [i, j] of w.g) { const u = (i + 0.5 - q.gx) * q.cs, v = (j + 0.5 - q.gy) * q.csy, e = u * u + v * v; if (e < d) d = e; } d = Math.sqrt(d); if (d >= bd) continue; if (q.had) { const [x, y] = elOrbAt(q, w); if (hyp(x - q.x, y - q.y) > 40) continue; } bd = d; best = w; }
   return best;
 }
-function elOrbTick() {
-  const A = elA; if (!A || !A.orbs) return;
-  for (const q of A.orbs) { if (q.end) continue; q.n++; if (q.w && (q.w.dead || (q.n % 30 === 0 && !wrecks.includes(q.w)))) q.w = null; if (!q.w && (q.n < 40 || q.n % 6 === 0 || q.on)) q.w = elOrbFind(q);
-    if (q.w) { const [x, y] = elOrbAt(q, q.w); if (q.on) { q.vx = (x - q.x) / DT; q.vy = (y - q.y) / DT; const v = hyp(q.vx, q.vy); if (v > 120) { q.vx *= 120 / v; q.vy *= 120 / v; } } q.x = x; q.y = y; q.had = true; } else { q.x += q.vx * DT; q.y += q.vy * DT; } q.on = !!q.w;
-    let out = elEdge(q.x, q.y) < -200; for (const b of B) if (b && !b.gone && (b.star || !q.w) && hyp(b.x - q.x, b.y - q.y) < (b.bh ? b.r * INF_LENS : b.r + q.r * 0.3)) { out = true; break; } if (!out) continue; q.end = wt;
-    if (elOn(q.x, q.y, 100)) for (let n = 0; n < 20; n++) { const a = Math.random() * Math.PI * 2, v = elRnd(10, 90), f = elRnd(0.3, 0.9); particles.push({ x: q.x, y: q.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: f, max: f, rgb: Math.random() < 0.4 ? '255,255,255' : q.c.las, sz: elRnd(0.8, 1.6), loc: 1 }); } }
-  if (A.orbs.some(q => q.end && wt - q.end > 0.4)) A.orbs = A.orbs.filter(q => !q.end || wt - q.end <= 0.4);
+function elOrbMove(q) { // un pas ; vrai si elle continue
+  q.px = q.x; q.py = q.y; if (q.w && (q.w.dead || (q.n % 30 === 0 && !wrecks.includes(q.w)))) q.w = null; if (!q.w && (q.n < 40 || q.n % 6 === 0 || q.on)) q.w = elOrbFind(q);
+  if (q.w) { const [x, y] = elOrbAt(q, q.w); if (q.on) { q.vx = (x - q.x) / DT; q.vy = (y - q.y) / DT; const v = hyp(q.vx, q.vy); if (v > 120) { q.vx *= 120 / v; q.vy *= 120 / v; } } q.x = x; q.y = y; q.had = true; } else { q.x += q.vx * DT; q.y += q.vy * DT; q.d += q.v * DT; } q.on = !!q.w;
+  q.v = hyp(q.vx, q.vy); if (q.v > 1) { q.hx = q.vx / q.v; q.hy = q.vy / q.v; } return elEdge(q.x, q.y) > -200;
 }
-function elOrbDraw(now) { for (const q of elA.orbs || []) { const e = q.end ? Math.max(0, 1 - (wt - q.end) / 0.4) : 1; if (e > 0) elBallAt(q.x, q.y, q.r * (0.5 + 0.5 * e) * (0.94 + 0.06 * Math.sin(now / 38)), q.c.las, q.k, now, q.md ? q.k : 0, e); } }
 function elBallAt(x, y, r, col, k, now, zap = 0, al = 1) { // zap : de légers éclairs courent autour (tir en boule)
   if (!elOn(x, y, 120)) return; ctx.save(); ctx.globalAlpha = al; ctx.globalCompositeOperation = 'lighter'; const h = ctx.createRadialGradient(x, y, r * 0.4, x, y, r * 3.2); h.addColorStop(0, `rgba(${col},${0.35 + 0.3 * k})`); h.addColorStop(0.45, `rgba(${col},${0.12 + 0.1 * k})`); h.addColorStop(1, `rgba(${col},0)`); ctx.fillStyle = h; ctx.beginPath(); ctx.arc(x, y, r * 3.2, 0, Math.PI * 2); ctx.fill();
   const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.45, 'rgba(255,255,255,.95)'); g.addColorStop(0.75, `rgba(${col},.85)`); g.addColorStop(1, `rgba(${col},0)`); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
@@ -999,7 +998,7 @@ function elBallAt(x, y, r, col, k, now, zap = 0, al = 1) { // zap : de légers �
 }
 function elFrame() { elCam(); elTex(); }
 function elDrawWorld() { // le bord de l'arène, les visées (le viseur lui-même ne se voit pas)
-  const A = elA; if (!A) return; const now = performance.now(), px = 1 / scale; elOrbDraw(now);
+  const A = elA; if (!A) return; const now = performance.now(), px = 1 / scale;
   { ctx.save(); const mc = modeColors(), g = ctx.createLinearGradient(0, 0, EL_W, EL_H), R = elRo(), box = e => { ctx.beginPath(); if (EL_RO) ctx.arc(EL_W / 2, EL_H / 2, R + e, 0, Math.PI * 2); else ctx.rect(-e, -e, EL_W + 2 * e, EL_H + 2 * e); ctx.stroke(); }; g.addColorStop(0, mc.lv.col); g.addColorStop(1, mc.inf.col); ctx.strokeStyle = g; ctx.lineWidth = 2 * px; ctx.globalAlpha = 0.75; ctx.setLineDash([12 * px, 9 * px]); ctx.lineDashOffset = -now / 60 * px; box(0); ctx.setLineDash([]); ctx.globalAlpha = 0.08; ctx.lineWidth = 80; box(40); ctx.restore(); }
   for (const s of A.ships) { const c = s.c; if (c.dead || !c.in || c.out || s.fk < 0.01 || !elOn(c.x, c.y, 300)) continue; // la flamme d'Infinite, à chaque réacteur
     const e = s.fk * s.fk * (3 - 2 * s.fk), n = c.eng.length || 1, wd = Math.min(c.len * 0.06, c.wd * 0.75 / n) * (0.35 + 0.65 * e);
