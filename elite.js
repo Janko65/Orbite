@@ -197,7 +197,7 @@ function elCard(hl, mc) { // la carte : le mélange des couleurs des deux autres
   const li = q => q.split(',').map(v => Math.round(+v + (255 - v) * 0.3)).join(','), tx = ctx.createLinearGradient(c.x + 40, 0, c.x + c.w - 40, 0); tx.addColorStop(0, `rgb(${li(A)})`); tx.addColorStop(0.5, `rgb(${A.split(',').map((v, k) => Math.round((+v + +Z.split(',')[k]) / 2 + 60)).join(',')})`); tx.addColorStop(1, `rgb(${li(Z)})`); // (textes : le même mélange, éclairci)
   ctx.save(); ctx.beginPath(); ctx.roundRect(c.x, c.y, c.w, c.h, 18); ctx.fillStyle = 'rgba(6,9,16,0.72)'; ctx.fill(); ctx.fillStyle = gr(0.2); ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = gr(0.6); ctx.stroke();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; const x = c.x + c.w / 2;
-  ctx.font = `800 17px ${FONT}`; ctx.fillStyle = tx; ctx.fillText('REJOINDRE UNE ARÈNE', x, c.y + 24, c.w - 16);
+  ctx.font = `800 17px ${FONT}`; ctx.fillStyle = tx; ctx.fillText('REJOINDRE UNE ARÈNE', x, c.y + 22, c.w - 16); if (typeof homeRecap === 'function') homeRecap(c, 2, mc);
   for (const [b, t] of [[hl.cruPick, 'Choisir son croiseur'], [hl.elStat, 'Voir les stats']]) { ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, b.h / 2); ctx.strokeStyle = gr(0.85); ctx.stroke(); ctx.fillStyle = tx; ctx.font = `700 13px ${FONT}`; ctx.fillText(t, b.x + b.w / 2, b.y + b.h / 2 + 1, b.w - 10); } ctx.restore();
 }
 // visites : de temps en temps, un croiseur sort de la vitesse lumière quelque part sur la page, tire, et repart. Il joue dans la scène de
@@ -325,8 +325,13 @@ const EL_AR = [
   { nom: 'Forge de Thor', txt: 'Aucun abri, et les armes se rechargent trois fois plus vite', n: 6, rl: 1 / 3, dim: () => [4000, 4000, 2000], sp: n => elCirc(n, 1600, elNez),
     gen: s => { const M = elMk(), a0 = Math.atan2(s[0][1] - M.C, s[0][0] - M.C) + Math.PI / 6; M.st(M.C, M.C, 85, 3); for (let i = 0; i < 6; i++) { const a = a0 + i * Math.PI / 3; M.pl(M.C + Math.cos(a) * 950, M.C + Math.sin(a) * 950, elRnd(38, 55)); } return M; } }
 ];
+// l'arène d'entraînement : hors de la liste (ni tirée au sort, ni en ligne, ni dans les stats). Des croiseurs immobiles et inoffensifs, un peu de tout comme astres ; un croiseur détruit est remplacé
+const EL_TRN = { nom: 'Entraînement', txt: 'Des croiseurs immobiles et inoffensifs. Rien n’est compté dans les stats', n: 9, dim: () => [5600, 5600, 2800], sp: () => [[2800, 5050, -Math.PI / 2], [2800, 4300, 0], ...Array.from({ length: 7 }, (_, i) => { const a = Math.PI / 2 + (i + 1) * Math.PI / 4, r = i % 2 ? 1300 : 2000; return [2800 + Math.cos(a) * r, 2800 + Math.sin(a) * r, Math.random() * Math.PI * 2]; })],
+  gen: s => { const M = elMk(), C = 2800, l = [1, 3, 5, 6], at = k => { const a = Math.PI / 2 + (l.splice(elInt(l.length), 1)[0] + 0.5) * Math.PI / 4; return [C + Math.cos(a) * 1700, C + Math.sin(a) * 1700, k]; }, Q = [at(230), at(230), at(420)]; // un trou noir au centre, deux étoiles, une géante et sa ceinture ; le reste au hasard
+    const G = elGen(s, { bh: 0, st: 0, sys: 9, iso: 16, keep: [[C, C, 520], ...Q] }), n = G.planets.length; M.bh(C, C, 110); M.st(Q[0][0], Q[0][1], 95, 2.4); M.st(Q[1][0], Q[1][1], 70, 2.4); const k = M.pl(Q[2][0], Q[2][1], 190, {}, false); M.belts.push({ p: n + k, r: 330, w: 70, vc: 0.7, rs: 1.5 }); return { planets: G.planets.concat(M.planets), belts: G.belts.concat(M.belts) }; } };
+let elTrn = false; // la prochaine bataille est un entraînement
 let elAr = EL_AR[0], elArL = -1; // l'arène en cours ; la dernière tirée au hasard
-const elArSet = (k, n) => { elAr = EL_AR[k] || EL_AR[0]; [EL_W, EL_H, EL_RO] = elAr.dim(n); return elAr; };
+const elArSet = (k, n) => { elAr = k === 'tr' ? EL_TRN : EL_AR[k] || EL_AR[0]; [EL_W, EL_H, EL_RO] = elAr.dim(n); return elAr; };
 const elArRnd = (hum = 1) => { let k; do k = elInt(EL_AR.length); while (k === elArL || (EL_AR[k].n && EL_AR[k].n < hum)); /* (assez de places pour tous les joueurs) */ return (elArL = k); };
 const elRo = () => { if (!elAr.min || !elA) return EL_RO; const k = Math.max(0, Math.min(1, (wt - elA.go - 10) / elAr.t)); return EL_RO + (elAr.min - EL_RO) * k; }; // rayon, en ce moment
 const elEdge = (x, y) => EL_RO ? elRo() - hyp(x - EL_W / 2, y - EL_H / 2) : Math.min(x, EL_W - x, y, EL_H - y); // distance au bord (négative : dehors)
@@ -367,11 +372,18 @@ function elTex(ms = 5) {
   todo.sort((a, b) => a[0] - b[0] || a[1] - b[1]); const t1 = elClock(); for (const [, , i] of todo) { elPaint(i); if (elClock() - t1 > (miss ? Math.max(ms, 14) : ms)) break; }
 }
 const elClock = () => Date.now();
+const elZn = c => { const n = c.el.zn = [0, 0, 0, 0, 0]; for (const [i, j] of c.cells) n[elCellZ(c, i, j)]++; }; // ses cases au départ, par zone
+function elTrnTick() { // entraînement : cinq secondes après sa destruction, un croiseur laisse la place à un autre
+  const A = elA, m = A.me.c; for (let k = 1; k < A.ships.length; k++) { const s = A.ships[k]; if (!s.c.dead || wt - s.deadT < 5 || A.end) continue; let [x, y] = s.sp0;
+    const free = () => hyp(x - m.x, y - m.y) > 420 && B.every(b => b.gone || hyp(b.x - x, b.y - y) > (b.bh ? b.r * EL_BH : b.r * (b.star ? 1.6 : 1)) + 170) && A.ships.every(o => o === s || o.c.dead || hyp(o.c.x - x, o.c.y - y) > 380) && wrecks.every(w => hyp(w.x - x, w.y - y) > 150); let t = 0; while (!free() && t++ < 30) { const a = Math.random() * 6.283, r = Math.sqrt(Math.random()) * (EL_RO - 350); x = EL_W / 2 + Math.cos(a) * r; y = EL_H / 2 + Math.sin(a) * r; } if (t > 30) { s.deadT = wt - 4; continue; }
+    const pk = elAny(), c = cruNew(elDef(pk, x, y, Math.random() * Math.PI * 2), wt + 0.1); cruNoG.add(c.id); c.lasT = c.tOut = Infinity; c.dvx = c.dvy = c.w = 0; elCoef(c);
+    c.el = { ...s, c, pk, z: 0, zb: null, zs: null, ze: null, c0: c.cells, sp0: [x, y], deadT: undefined, mort: undefined, mortT: undefined, by: undefined, bu: undefined, bo: undefined, gr: null, rk: null, dl: null, sh: null, pts: 0, g4: 0, gm: 1, fk: 0, go: 0, gk: 0, f: 0 }; elZn(c); infCru.push(c); A.ships[k] = c.el; }
+}
 function elStart(G0 = null) { // G0 : en ligne, l'arène envoyée par l'hôte (voir enligne.js)
   elZQuit();
   const host = netHost(), HP = host ? net.P.filter(p => p.ok).slice(0, EL_FOES[1]) : [], nbh = 1 + HP.length; // joueurs (HP : les invités de l'hôte)
   homeBg = false; touches.clear(); keys.clear(); elV.clear(); cancelJobs();
-  const ark = G0 ? G0.ar : elSet.a < 0 || (EL_AR[elSet.a].n && EL_AR[elSet.a].n < nbh) ? elArRnd(nbh) : elSet.a, nb = G0 ? G0.s.length - 1 : EL_AR[ark].n ? EL_AR[ark].n - 1 : Math.max(nbh, elSet.n > 1 ? elSet.n : 1 + EL_FOES[0] + elInt(EL_FOES[1] - EL_FOES[0] + 1)) - 1, ar = elArSet(ark, nb + 1), spots = G0 ? G0.s.map(q => [q.x, q.y]) : ar.sp ? ar.sp(nb + 1) : []; elA = null; for (let need = 2300; spots.length < nb + 1; need *= 0.997) { const x = elRnd(500, EL_W - 500), y = elRnd(500, EL_W - 500); if (spots.every(q => hyp(q[0] - x, q[1] - y) > need)) spots.push([x, y]); } // places de départ : loin les unes des autres
+  const tr = elTrn && !G0 && !net, ark = tr ? 'tr' : G0 ? G0.ar : elSet.a < 0 || (EL_AR[elSet.a].n && EL_AR[elSet.a].n < nbh) ? elArRnd(nbh) : elSet.a, nb = G0 ? G0.s.length - 1 : tr ? EL_TRN.n - 1 : EL_AR[ark].n ? EL_AR[ark].n - 1 : Math.max(nbh, elSet.n > 1 ? elSet.n : 1 + EL_FOES[0] + elInt(EL_FOES[1] - EL_FOES[0] + 1)) - 1, ar = elArSet(ark, nb + 1), spots = G0 ? G0.s.map(q => [q.x, q.y]) : ar.sp ? ar.sp(nb + 1) : []; elA = null; for (let need = 2300; spots.length < nb + 1; need *= 0.997) { const x = elRnd(500, EL_W - 500), y = elRnd(500, EL_W - 500); if (spots.every(q => hyp(q[0] - x, q[1] - y) > need)) spots.push([x, y]); } // places de départ : loin les unes des autres
   const G = G0 || ar.gen(spots), Lx = { name: 'Élite', h: EL_H, w: EL_W, planets: G.planets, belts: G.belts, start: { p: 0, a: -Math.PI / 2 }, steps: [], fuel: 1, time: 1e6, sky: 'hasard' };
   if (HP.length) for (let i = spots.length - 1; i > 0; i--) { const j = elInt(i + 1); [spots[i], spots[j]] = [spots[j], spots[i]]; } // (à plusieurs : les places de départ sont tirées au sort)
   elDpr(true); view.z = 1; scale = baseScale; loadLevel(lvl, Lx); setLastMode('elite');
@@ -381,11 +393,11 @@ function elStart(G0 = null) { // G0 : en ligne, l'arène envoyée par l'hôte (v
   invalidate(L); B = snapshot(L, 0);
   // l'intelligence des adversaires : autant de « simple » que de « complexe » (1 à 3 de chaque selon le nombre), les autres entre les deux ; l'ordre est tiré au hasard. (Difficulté « Très simple » ou « Très complexe » : tous du même niveau)
   const nbot = nb + 1 - nbh, ex = Math.round(nbot * 2 / 7), m0 = elInt(2), lv = Array.from({ length: nbot }, (_, i) => elSet.d !== 1 ? (elSet.d ? 3 : 0) : i < ex ? 0 : i < 2 * ex ? 3 : 1 + (i + m0) % 2); for (let i = lv.length - 1; i > 0; i--) { const j = elInt(i + 1); [lv[i], lv[j]] = [lv[j], lv[i]]; }
-  elA = { ar: ark, rot: 0, go: 5.6, me: null, ships: [], score: 0, pops: [], fin: 0, end: null, sd: false, cam: null, t0: performance.now(), rec: false, dmg: 0, kills: 0, g4d: 0, gas: [], rings: [], on: !!G0 || HP.length > 0, df: G0 || HP.length ? undefined : elSet.d, al: !!elPick.al }; // (on, df, al : pour les statistiques, voir stats.js)
+  elA = { tr, ar: ark, rot: 0, go: 5.6, me: null, ships: [], score: 0, pops: [], fin: 0, end: null, sd: false, cam: null, t0: performance.now(), rec: false, dmg: 0, kills: 0, g4d: 0, gas: [], rings: [], on: !!G0 || HP.length > 0, df: G0 || HP.length ? undefined : elSet.d, al: !!elPick.al }; // (on, df, al : pour les statistiques, voir stats.js)
   spots.forEach(([x, y, a0], k) => { const q = G0 && G0.s[k], me = G0 ? k === G0.k : !k, np = !G0 && k ? HP[k - 1] : null, fr = !me && (G0 ? !!q.h : !!np), pk = q ? q.p : me ? elMine() : fr ? np.pick : elAny(); // fr : un autre joueur (np : sa liaison, chez l'hôte)
     const c = cruNew(elDef(pk, x, y, q ? q.a : a0 ?? Math.random() * Math.PI * 2), q ? q.t : me ? 0.7 : fr ? 0.85 + k * 0.1 : 1.2 + k * 0.32);
     cruNoG.add(c.id); c.lasT = c.tOut = Infinity; c.dvx = c.dvy = c.w = 0; elCoef(c); c.el = { c, k, rot: elRot, pk, me, hu: me || fr, net: fr, np: fr ? np : null, nom: fr ? String(q ? q.h : np.nom).slice(0, 14) : '', lv: me || fr ? -1 : q ? q.lv : lv[k - nbh], f: 0, gz: 0, br: 0, fk: 0, ta: c.a, pts: 0, g4: 0, gm: 1, gmOn: false, gmU: false, gv: null, gk: 0, go: 0, ga: 0, bk: false, rv: 0, gmT: elA.go, gmE: -9, sh: null, aim: false, aimT: 0, on: null, hit: null, ch: null, md: false, cd: 0, rl: [0, 0], z: 0, zn: null, c0: c.cells, tgt: null, nt: 0, side: Math.random() < 0.5 ? -1 : 1, wp: null, sd: null };
-    { const n = c.el.zn = [0, 0, 0, 0, 0]; for (const [i, j] of c.cells) n[elCellZ(c, i, j)]++; } infCru.push(c); elA.ships.push(c.el); }); elA.me = elA.ships[G0 ? G0.k : 0];
+    c.el.sp0 = [x, y]; elZn(c); infCru.push(c); elA.ships.push(c.el); }); elA.me = elA.ships[G0 ? G0.k : 0];
   if (net) netBattle(G0, P0, G.belts); else if (netBye) elA.note = { txt: netBye, t: performance.now() }; netBye = '';
   elCam(); elTex(2000);
 }
@@ -397,17 +409,17 @@ function elTick() {
   if (net) netSparks(false);
   if (L._dyn) stepDyn(DT); wt += DT; B = snapshot(L, wt);
   const live = A.ships.filter(s => !s.c.dead);
-  if (wt >= A.go) { if (!A.sd && live.length === 2) { A.sd = true; A.sdT = wt; }
-    for (const s of live) { if (!s.hu) elBrain(s, live); elSight(s, live); if (s.me) elPilot(s); else if (s.net) elPilot(s, netJets(s)); else if (elLock(s)) { s.gv = null; s.rv = 0; elGamma(s); elFly(s, 0, 0, null); } else { elBotGamma(s, live); if (s.z) { if (s.gv && elOff(s, s.gv.x, s.gv.y)) s.gv = null; if (s.z & 1) s.rv = 0; } elGamma(s); if (s.gmOn) { s.rv = 0; elFly(s, 0, 0, null); } else elFly(s, s.z & 2 ? 0 : s.gz, s.z & 1 ? 0 : s.br, elTurnTo(s, s.ta), EL_BOTS[s.lv].turn); } } }
+  if (wt >= A.go) { if (!A.sd && !A.tr && live.length === 2) { A.sd = true; A.sdT = wt; }
+    for (const s of live) { if (A.tr && !s.me) { const k = Math.exp(-0.7 * DT); s.c.dvx *= k; s.c.dvy *= k; s.c.w *= k; continue; } /* (entraînement : inerte ; poussé, il s'arrête peu à peu) */ if (!s.hu) elBrain(s, live); elSight(s, live); if (s.me) elPilot(s); else if (s.net) elPilot(s, netJets(s)); else if (elLock(s)) { s.gv = null; s.rv = 0; elGamma(s); elFly(s, 0, 0, null); } else { elBotGamma(s, live); if (s.z) { if (s.gv && elOff(s, s.gv.x, s.gv.y)) s.gv = null; if (s.z & 1) s.rv = 0; } elGamma(s); if (s.gmOn) { s.rv = 0; elFly(s, 0, 0, null); } else elFly(s, s.z & 2 ? 0 : s.gz, s.z & 1 ? 0 : s.br, elTurnTo(s, s.ta), EL_BOTS[s.lv].turn); } } }
   for (const s of live) elBounce(s); elShips(live);
   infCruTick();
   for (const s of A.ships) if (s.c.dead && s.deadT === undefined) elDied(s);
-  elGasTick(); for (const s of live) if (!s.c.dead) elGas(s);
+  elGasTick(); for (const s of live) if (!s.c.dead && (!A.tr || s.me)) elGas(s); if (A.tr) elTrnTick();
   if (!A.me.c.dead) { ship.x = A.me.c.x; ship.y = A.me.c.y; elGraze(A.me); elZTick(); }
-  for (const s of live) if (!s.me && !s.c.dead) elGraze(s);
-  if (!A.fin && wt >= A.go) { const l = A.ships.filter(s => !s.c.dead); if (l.length > 1 && l.every(s => (s.z & 1 || (s.z & 12) === 12) && (s.g4 < 1 || s.z & 2))) { if (A.dz === undefined) A.dz = wt; else if (wt - A.dz > EL_DZ) elWin([...l].sort((p, q) => elScore(q) - elScore(p) || (q.nk || 0) - (p.nk || 0))[0]); } else A.dz = undefined; } // plus personne ne peut viser (ni foncer, bouclier levé) : au bout d'un moment, le meilleur score l'emporte
+  for (const s of live) if (!s.me && !s.c.dead && !A.tr) elGraze(s);
+  if (!A.fin && !A.tr && wt >= A.go) { const l = A.ships.filter(s => !s.c.dead); if (l.length > 1 && l.every(s => (s.z & 1 || (s.z & 12) === 12) && (s.g4 < 1 || s.z & 2))) { if (A.dz === undefined) A.dz = wt; else if (wt - A.dz > EL_DZ) elWin([...l].sort((p, q) => elScore(q) - elScore(p) || (q.nk || 0) - (p.nk || 0))[0]); } else A.dz = undefined; } // plus personne ne peut viser (ni foncer, bouclier levé) : au bout d'un moment, le meilleur score l'emporte
   if (A.sd && elAr.n !== 2) for (const s of A.ships) if (!s.sd || wt - s.sd.t > 2.5) s.sd = { x: s.c.x + elRnd(-320, 320), y: s.c.y + elRnd(-320, 320), t: wt }; // duel au sommet : la position approximative de chacun (sauf dans une arène de duel : là, chacun cherche l'autre)
-  if (!A.fin) { const l = A.ships.filter(s => !s.c.dead); if (l.length > 1) { if (A.me.c.dead && !A.end) elEnd(false, l.length); }
+  if (A.tr) { if (A.me.c.dead && !A.end) elEnd(false, 1); } else if (!A.fin) { const l = A.ships.filter(s => !s.c.dead); if (l.length > 1) { if (A.me.c.dead && !A.end) elEnd(false, l.length); }
     else { if (A.tie === undefined) A.tie = wt; if (!l.length || wt - A.tie >= EL_TIE) elWin(l[0] || elTie()); } } // la bataille est finie, avec ou sans le joueur : le classement final s'affiche 3 s plus tard (elEndA)
   if (net) { netSparks(true); if (netHost()) netSend(); }
   elCull();
@@ -827,7 +839,7 @@ function elEndA(now) { // son opacité
 }
 function elEnd(won, foes) {
   if (!won && shipRandom) shipReroll = true; // vaisseau « Aléatoire » : un autre après chaque mort, comme dans les autres modes
-  const A = elA; if (won && !netGuest()) elPts(1000, 'Arène remportée'); A.end = { won, t: performance.now(), rank: foes + 1 }; touches.clear(); keys.clear();
+  const A = elA; if (won && !netGuest()) elPts(1000, 'Arène remportée'); A.end = { won, t: performance.now(), rank: foes + 1 }; touches.clear(); keys.clear(); if (A.tr) return; // (entraînement : rien n'est gardé)
   const q = { r: foes + 1, s: Math.round(A.score), m: A.me.c.m, pal: A.me.c.pal, sk: A.me.c.sk }; elLast = [q, ...elLast].slice(0, 5); elJ('orbite-elite-parties', elLast);
   if (A.score > elBest) { elTop = q; elJ('orbite-elite-meilleure', q); elBest = A.score; A.rec = true; elSaveBest(); }
   elZEnd(won, foes + 1);
@@ -1142,7 +1154,7 @@ function elHud() {
   const hud = A.end ? Math.max(0, 1 - (now - A.end.t) / 600) : Math.min(1, Math.max(0, (wt - 1.4) / 0.5));
   // score, et adversaires restants
   ctx.globalAlpha = A.end ? 1 : hud; txt(infFmt(A.score), W / 2, hy, `800 26px ${FONT}`); const foes = A.ships.filter(o => !o.me && !o.c.dead).length;
-  if (!A.end) txt(`${foes} adversaire${foes > 1 ? 's' : ''}`, W / 2, hy + 22, `600 12px ${FONT}`, 'rgba(255,255,255,.65)');
+  if (!A.end) txt(A.tr ? 'Entraînement' : `${foes} adversaire${foes > 1 ? 's' : ''}`, W / 2, hy + 22, `600 12px ${FONT}`, 'rgba(255,255,255,.65)');
   A.pops = A.pops.filter(p => now - p.t < 1900); A.pops.forEach((p, i) => { const e = (now - p.t) / 1900; ctx.globalAlpha = Math.min(1, (1 - e) * 3); txt(`+${infFmt(p.n)}  ${p.txt}`, W / 2, hy + 46 + i * 18, `700 13px ${FONT}`, '#ffd60a'); });
   netHud(txt, now, hy); elSayDraw(txt, now, hy);
   if (hud > 0) {
@@ -1192,6 +1204,8 @@ function elHud() {
     if (o.net && o.nom) { ctx.save(); ctx.globalAlpha = (A.end ? 0.85 : hud * 0.85) * nr; ctx.font = `700 11px ${FONT}`; const m = ctx.measureText(o.nom).width / 2 + 5; txt(o.nom, Math.max(m, Math.min(W - m, cx + dx * f)), cy + dy * f + 16, `700 11px ${FONT}`, `rgb(${o.c.las})`); ctx.restore(); } } // en ligne : le pseudo de l'autre joueur sous sa flèche
   if (!A.end && wt < A.go + 1.2) { ctx.globalAlpha = Math.min(1, Math.max(0, (wt - 1.4) / 0.5), (A.go + 1.2 - wt) * 2); txt(elAr.nom, W / 2, hy + 150, `800 22px ${FONT}`); ctx.font = `600 12.5px ${FONT}`; const Z = [], w = W - 70; for (const q of elAr.txt.split(' ')) { const l = Z.length ? Z[Z.length - 1] + ' ' + q : q; if (Z.length && ctx.measureText(l).width <= w) Z[Z.length - 1] = l; else Z.push(q); } Z.forEach((l, i) => txt(l, W / 2, hy + 173 + i * 17, `600 12.5px ${FONT}`, 'rgba(255,255,255,.75)')); } // le nom de l'arène
   if (!A.end) { const T = [[A.go - 2.4, '3'], [A.go - 1.6, '2'], [A.go - 0.8, '1'], [A.go, 'Engagement']]; for (let i = 0; i < 4; i++) { const e = (wt - T[i][0]) / (i < 3 ? 0.8 : 1.3); if (e < 0 || e >= 1) continue; ctx.globalAlpha = Math.min(1, (1 - e) * 2.2); const z = 1.35 - 0.35 * Math.min(1, e * 5); ctx.save(); ctx.translate(W / 2, hy + 86); ctx.scale(z, z); txt(T[i][1], 0, 0, `800 ${i < 3 ? 84 : 44}px ${FONT}`); ctx.restore(); } }
+  else if (A.tr) { const a = elEndA(now); if (a > 0) { const [b1, b2] = endBtns(), ty = b1.y - 84, g = ctx.createLinearGradient(0, ty - 90, 0, H); ctx.globalAlpha = a; g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.3, 'rgba(0,0,0,0.62)'); g.addColorStop(1, 'rgba(0,0,0,0.88)'); ctx.fillStyle = g; ctx.fillRect(0, ty - 90, W, H); A.pty = ty;
+      txt('Croiseur détruit', W / 2, ty, `800 24px ${FONT}`); txt('Entraînement : rien n’est compté dans les stats', W / 2, ty + 30, `600 13px ${FONT}`, 'rgba(255,255,255,.7)'); button(b1, 'Rejouer', true, elMix(b1, [255, 255, 255], mc.lv.rgb.split(',').map(Number), mc.inf.rgb.split(',').map(Number), 1)); button(b2, 'Accueil', false); } }
   else { const a = elEndA(now); if (a > 0) { ctx.globalAlpha = a; const [b1, b2] = endBtns(), rh = 25, ly = b1.y - 22 - rh * elLast.length, rows = elOrder(), won = A.end.won, fh = Math.max(14, Math.min(21, (ly - 40 - safeTop - (won ? 130 : 152)) / rows.length)), fy = ly - 34 - fh * rows.length, ty = fy - (won ? 78 : 100), top = ty - 90, g = ctx.createLinearGradient(0, top, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.25, 'rgba(0,0,0,0.62)'); g.addColorStop(1, 'rgba(0,0,0,0.88)'); ctx.fillStyle = g; ctx.fillRect(0, top, W, H);
       A.pty = ty; txt(A.end.won ? 'Arène remportée !' : 'Croiseur détruit', W / 2, ty, `800 24px ${FONT}`); txt(`${infFmt(A.score)} pts`, W / 2, ty + 32, `800 22px ${FONT}`, '#ffd60a'); if (!won) txt(A.rec ? 'Nouveau score max !' : `Score max ${infFmt(elBest)}`, W / 2, ty + 57, `600 13px ${FONT}`, A.rec ? '#30d158' : 'rgba(255,255,255,.7)');
       { if (A.finT) ctx.globalAlpha = a * Math.min(1, (now - A.finT) / EL_FADE); txt(A.finS ? 'Classement' : 'Classement provisoire · bataille en cours', W / 2, fy - 13, `700 11.5px ${FONT}`, 'rgba(255,255,255,.5)'); const w = Math.min(290, W - 50), x0 = W / 2 - w / 2; // tous les croiseurs, du dernier debout au premier abattu

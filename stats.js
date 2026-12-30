@@ -33,7 +33,7 @@ function elZTick() { // à chaque pas : la route parcourue, la vitesse, Gamma
   const A = elA, s = A && A.me; if (!s || A.end || s.c.dead || wt < A.go) return; const v = hyp(s.c.dvx, s.c.dvy); elZ(s, 'd', v * DT); elZ(s, '^v', v); if (s.gmU) elZ(s, 'gm', DT); if (s.z === 15) elZ(s, 'zd', DT);
 }
 function elZQuit() { // il part (ou recommence) en pleine bataille : un abandon, la série s'arrête là
-  const A = elA; if (!A || A.end || A.zq || wt < A.go) return; A.zq = true; elS.q++; elS.s = 0; elSSave();
+  const A = elA; if (!A || A.tr || A.end || A.zq || wt < A.go) return; A.zq = true; elS.q++; elS.s = 0; elSSave();
 }
 function elZEnd(won, rank) {
   const A = elA, me = A.me, c = me.c, z = A.z || {}, S = elS, N = A.ships.length, dur = Math.max(0, (c.dead && me.deadT !== undefined ? me.deadT : wt) - A.go), sc = Math.round(A.score), m = c.m;
@@ -356,4 +356,27 @@ function infStats(tab = 0) {
     if (S.df[0]) o.push(card(ttl('Défis'), line('Défis gagnés', `${S.df[1]} sur ${S.df[0]} · ${elPct(S.df[1], S.df[0])}`)));
     if (S.d0) o.push(el('div', { style: `font-size:11.5px;text-align:center;color:${dim}` }, `Compté depuis le ${new Date(S.d0).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}`)); return o; };
   stWin(K, { pic: shipPic(fleet.length ? fleet[0][0] : shipKind, 100, 66), nom: elNom || 'Pilote inconnu', G: INF_GRD, p: S.pts, TR: INF_TR, CAT: INF_CAT, S, stats, tab });
+}
+
+// ===== accueil : le rappel des stats, entre le titre de la carte et ses boutons =====
+// Un anneau (l'avancée vers le grade suivant) autour du vaisseau favori, trois chiffres, le grade et les dernières parties en
+// petites barres. Tout se remplit pendant que la page arrive sous le doigt
+const homePics = {}; // vaisseau favori de chaque mode (image gardée)
+function homeRecap(c, pg, mc) {
+  const E = pg === 2, S = E ? elS : iS, G = E ? EL_GRD : INF_GRD, TR = E ? EL_TR : INF_TR, f0 = Math.max(0, 1 - Math.abs(homeP - pg)), f = f0 * f0 * (3 - 2 * f0), A = E ? mc.lv.rgb : mc.inf.rgb, Z = E ? mc.inf.rgb : mc.inf.rgb.split(',').map(v => Math.round(+v + (255 - v) * 0.45)).join(','), GO = '#ffd60a';
+  const gi = G.filter(g => S.pts >= g[0]).length - 1, nx = G[gi + 1], k = nx ? (S.pts - G[gi][0]) / (nx[0] - G[gi][0]) : 1, R = 27, x = c.x + 14 + R, y = c.y + 74, gr = (a, b, u) => { const g = ctx.createLinearGradient(a, 0, b, 0); g.addColorStop(0, `rgba(${A},${u})`); g.addColorStop(1, `rgba(${Z},${u})`); return g; };
+  let fav = E ? elMine().m : shipKind, m = 0; for (const q in S.sh) if (S.sh[q][0] > m && (E ? CRU_MODELS[q] : SHIPS.some(s => s.id === q))) { m = S.sh[q][0]; fav = q; }
+  const key = [fav, E ? elPick.pal + '|' + elPick.sk : '', dpr].join('|'); let P = homePics[pg]; if (!P || P.key !== key) { P = homePics[pg] = E ? elShipPic(+fav, 40, 26) : shipPic(fav, 34, 38); P.key = key; }
+  ctx.save(); ctx.textBaseline = 'middle'; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.arc(x, y, R - 2, 0, 7); ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fill(); ctx.lineWidth = 3.5; ctx.strokeStyle = 'rgba(255,255,255,0.13)'; ctx.beginPath(); ctx.arc(x, y, R, 0, 7); ctx.stroke();
+  if (k * f > 0.004) { const a = -Math.PI / 2 + Math.PI * 2 * Math.min(1, k) * f; ctx.strokeStyle = gr(x - R, x + R, 1); ctx.beginPath(); ctx.arc(x, y, R, -Math.PI / 2, a); ctx.stroke(); ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x + Math.cos(a) * R, y + Math.sin(a) * R, 2.4, 0, 7); ctx.fill(); }
+  { const w = P.width / dpr, h = P.height / dpr; ctx.drawImage(P, x - w / 2, y - h / 2, w, h); }
+  const L = x + R + 12, w = c.x + c.w - 12 - L, got = stGot(TR, S), fm = v => infFmt(Math.round(v)), top = E ? 0 : Math.max(infBest.m || 0, S.bm), km = top < 10000 ? [fm(top * f), ' m'] : [elDec(top * f / 1000), ' km'];
+  const N = E ? [[fm(S.w * f), '', S.w > 1 ? 'victoires' : 'victoire', GO], [fm((S.t.k || 0) * f), '', (S.t.k || 0) > 1 ? 'détruits' : 'détruit', '#fff']] : [[...km, 'record', GO], [fm(Math.max(infBest.z || 0, S.zm) * f), '', 'zone max', '#fff']]; N.push([fm(got * f), `/${TR.length}`, 'trophées', '#fff']);
+  const W0 = E ? [1, 1, 1] : [1.35, 0.85, 1], sum = W0.reduce((a, b) => a + b); let u = L;
+  N.forEach(([v, un, t, col], i) => { const cw = w * W0[i] / sum, X = u + cw / 2; u += cw; ctx.textAlign = 'left'; const f1 = `800 19px ${FONT}`, f2 = `700 11px ${FONT}`; ctx.font = f1; const a = ctx.measureText(v).width; ctx.font = f2; const b = un ? ctx.measureText(un).width : 0, z = Math.min(1, (cw - 5) / (a + b)); ctx.save(); ctx.translate(X - (a + b) * z / 2, c.y + 53); ctx.scale(z, z); ctx.font = f1; ctx.fillStyle = col; ctx.fillText(v, 0, 0); if (un) { ctx.font = f2; ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fillText(un, a, 2.5); } ctx.restore();
+    ctx.textAlign = 'center'; ctx.font = `500 11px ${FONT}`; ctx.fillStyle = 'rgba(255,255,255,0.62)'; ctx.fillText(t, X, c.y + 70, cw - 4); });
+  const fo = S.fo.slice(0, w < 185 ? 7 : 10).reverse(), by = c.y + 102, bw = 5, gp = 3, fw = fo.length * (bw + gp) - gp; ctx.textAlign = 'left'; ctx.font = `700 12px ${FONT}`; ctx.fillStyle = gr(L, L + w * 0.6, 1); ctx.fillText(S.n ? G[gi][1] : E ? 'Ta première bataille t’attend' : 'Ton premier vol t’attend', L + 4, c.y + 94, w - 8 - (S.n && fo.length ? fw + 10 : 0));
+  if (S.n) { const mx = E ? 1 : Math.max(1, ...fo.map(q => q[1])); fo.forEach((q, i) => { const e = E ? (q[1] > 1 ? (q[1] - q[0]) / (q[1] - 1) : 1) : q[1] / mx, h = Math.max(3, 16 * e * f), win = E ? q[0] === 1 : q[1] === mx; ctx.beginPath(); ctx.roundRect(L + w - 4 - fw + i * (bw + gp), by - h, bw, h, 1.8); ctx.fillStyle = win ? GO : `rgba(255,255,255,${0.25 + 0.3 * e})`; ctx.fill(); }); } // (en or : une victoire, ou le plus long des vols)
+  ctx.restore();
 }
