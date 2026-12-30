@@ -104,8 +104,8 @@ const EL_TR = [
   { id: 'p10', c: 6, r: 1, g: 'etoile', n: 'Offrande aux dieux', d: 'Marquer 10 000 points en une bataille', v: S => S.top, m: 10000 },
   { id: 'n100', c: 6, r: 2, g: 'sablier', n: 'Vétéran', d: 'Livrer 100 batailles', v: S => S.n, m: 100 },
 ];
-EL_TR.push({ id: 'oly', c: 6, r: 3, g: 'temple', n: 'Olympien', d: 'Débloquer tous les autres trophées, sauf ceux des zones', v: S => EL_TR.filter(t => t.id !== 'oly' && !t.x && S.tr[t.id]).length, m: EL_TR.length });
-EL_TR.push(...[ // dégâts par zones (x : ajoutés après coup, ils ne comptent pas pour « Olympien »)
+EL_TR.push({ id: 'oly', c: 6, r: 3, g: 'temple', n: 'Olympien', d: 'Débloquer tous les autres trophées', v: S => EL_TR.filter(t => t.id !== 'oly' && S.tr[t.id]).length, m: EL_TR.length });
+EL_TR.push(...[ // dégâts par zones
   { id: 'zA1', c: 0, r: 0, g: 'eclat', n: 'Le talon d’Achille', d: 'Détruire une première zone d’un adversaire', v: elTot('zA'), m: 1 },
   { id: 'zA50', c: 0, r: 1, g: 'eclat', n: 'Morsure de Fenrir', d: 'Détruire 50 zones', v: elTot('zA'), m: 50 },
   { id: 'zA300', c: 0, r: 2, g: 'eclat', n: 'Colère de Sekhmet', d: 'Détruire 300 zones', v: elTot('zA'), m: 300 },
@@ -116,7 +116,8 @@ EL_TR.push(...[ // dégâts par zones (x : ajoutés après coup, ils ne comptent
   { id: 'zw1', c: 4, r: 0, g: 'coque', n: 'Le sacrifice de Týr', d: 'Gagner avec une zone détruite', z: i => i.won && i.zp >= 1 },
   { id: 'zw3', c: 4, r: 3, g: 'flamme', n: 'Le Phénix', d: 'Gagner avec trois zones détruites', z: i => i.won && i.zp >= 3 },
   { id: 'zwf', c: 4, r: 2, g: 'belier', n: 'À mains nues', d: 'Gagner sans plus pouvoir tirer', z: i => i.won && i.zf },
-].map(t => ({ ...t, x: 1 })));
+]);
+EL_TR.find(t => t.id === 'oly').m = EL_TR.length - 1; // « Olympien » : tous les autres
 const elTrN = () => stGot(EL_TR, elS);
 
 // ----- les emblèmes (24 × 24) -----
