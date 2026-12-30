@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 597; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 598; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -2206,7 +2206,7 @@ function shipWear(dt) {
 }
 // lentille d'un trou noir (niveaux) : comme en mode infini, on y est englué et tiré vers lui, de plus en plus fort, au lieu d'être happé
 // dès le bord ; le vaisseau s'effrite pendant ce temps (sans effet sur le vol). Gaz à fond (ou Gamma), on peut s'en extirper ; seul son cœur tue
-const BH_LENS = 6.5; let bhTrap = null;
+const BH_LENS = 6.5, INF_BH_R = WORLD_W / 4 / BH_LENS; let bhTrap = null; // INF_BH_R : rayon maximal d'un trou noir en mode infini (sa lentille fait alors la moitié de la largeur de l'écran)
 const bhSoft = Bs => { if (!infMode && L._dyn && L._dyn.bh) for (const b of Bs) if (b.bh) b.za = 0; return Bs; }; // les astres vus par le vaisseau : la zone d'un trou noir ne tue plus d'un coup, seul son cœur
 const bhCore = r => { if (r.crash === 'star' && !infMode && L._dyn && L._dyn.bh && L._dyn.bh[r.p]) r.crash = 'aspire'; return r; }; // tombé dans son cœur : englouti
 function bhGlue(dt) {
@@ -4763,6 +4763,7 @@ function freeRings(i) {
 function collapseBH(i, b, big) { // effondrement en trou noir : éclair, onde de choc, puis une lente dérive dans la dernière direction de l'étoile
   const D = L._dyn, p = L.planets[i];
   (D.bh = D.bh || {})[i] = true;
+  if (infMode && !eliteMode) { const g = D.gr && D.gr[i] || 1, k = INF_BH_R / (p.r * g); if (D.grT) delete D.grT[i]; if ((D.sk[i] ?? 1) > k) { D.sk[i] = k; D.rmax[i] = p.r * k * g; } } // « Vers l'infini » : lentille comprise, jamais plus de la moitié de l'écran
   const m0 = D.m[i] ?? bodyMass(p); D.m[i] = m0 * 2; (D.bhg = D.bhg || {})[i] = { m0, t0: wt }; // sa gravité double d'un coup… puis ne cesse de croître
   bhGrow(i, 0);
   const st = freeBody(i), sp = hyp(st.vx, st.vy), a = sp > 0.5 ? Math.atan2(st.vy, st.vx) : Math.random() * Math.PI * 2;
@@ -6837,7 +6838,7 @@ function frame(now) {
   if (starsHere) for (const S of B) if (S.star && !S.gone) capOf.set(S, Math.max(S.r * 3, zoneOf(L, S.i, 'dz') * S.r));
   if (starsHere && screen === 'game') auraEmit(fdt);
   const holes = B ? B.filter(b => b.bh && !b.gone) : []; // rien ne reste visible dans un trou noir
-  if (hitList) for (const b of hitList) { let m = b.r; if (b.h) for (const v of b.h) if (v > m) m = v; b._rm = m; } /* rayon maximal de chaque obstacle : un grain loin de lui n'a pas à calculer sa surface */
+  if (hitList) for (const b of hitList) { let m = b.r; if (b.h) for (const v of b.h) if (v > m) m = v; b._rm = m; b._lq = !!(b.i >= 0 && b.h && L._dyn && L._dyn.bh && typeof gulpMelted === 'function' && gulpMelted(b.i)); } /* rayon maximal de chaque obstacle : un grain loin de lui n'a pas à calculer sa surface */
   beltRotFix = beltClk * 0.02; grainF++; const ipush = impactPush; impactPush = [];
   const cruL = (infMode || cruLv()) && typeof infCruBoxes === 'function' ? infCruBoxes() : null; // les croiseurs : ce qui les percute rebondit sur la coque
   for (const q of particles) {
@@ -6878,14 +6879,14 @@ function frame(now) {
         let S = B[q.tide]; if (S && S.gone && L._dyn) { q.tide = aliasOf(L, q.tide); S = B[q.tide]; } // son étoile a été avalée : il suit celle qui l'a prise
         if (S && !S.gone) {
           const dx = q.x - S.x, dy = q.y - S.y, d = Math.hypot(dx, dy) || 1, ux = dx / d, uy = dy / d, rvx = q.vx - S.vx, rvy = q.vy - S.vy;
-          const vr = rvx * ux + rvy * uy, vt = -rvx * uy + rvy * ux, near = S.r * 6;
+          const vr = rvx * ux + rvy * uy, vt = -rvx * uy + rvy * ux, near = S.r * (S.bh ? (q.nk ??= 4.4 + 3.4 * Math.random()) : 6); // (trou noir : chaque grain est happé à sa propre distance, jamais tous sur le même cercle)
           if (d < near) {
             // canal en spirale ovale (propre à l'astre d'où vient la matière) : elle tourne de plus en plus vite en plongeant
-            const w = 1 - d / near, sg = starSpin(visP(S.i), S.i) < 0 ? -1 : 1, om = 4.8 * Math.pow(S.r / Math.max(d, S.r), 1.5);
+            const w = 1 - d / near, sg = starSpin(visP(S.i), S.i) < 0 ? -1 : 1, om = 4.8 * Math.pow(S.r / Math.max(d, S.r), 1.5), fq = S.bh ? (q.fq ??= 0.4 + 1.3 * Math.random()) * 0.55 * Math.max(0, 1 - w / 0.55) : 0; // (fq : trou noir, au bord de sa lentille : chaque grain plonge à sa propre allure, sinon ils s'entassaient sur un cercle immobile)
             if (q.ek === undefined) { const sp = q.free !== undefined ? spiralOf(S, q.free, q.x, q.y) : { phi: Math.atan2(dy, dx), k: 0.55 + Math.random() * 0.3 }; q.ea = sp.phi; q.ek = sp.k; }
-            const ce = Math.cos(q.ea), se = Math.sin(q.ea), U = dx * ce + dy * se, V = (-dx * se + dy * ce) / q.ek, rho = Math.hypot(U, V), th = Math.atan2(V, U) + sg * om * fdt, r2 = rho * (1 - 0.2 * om * fdt);
+            const ce = Math.cos(q.ea), se = Math.sin(q.ea), U = dx * ce + dy * se, V = (-dx * se + dy * ce) / q.ek, rho = Math.hypot(U, V), th = Math.atan2(V, U) + sg * om * fdt, r2 = rho * (1 - (0.2 * om + fq) * fdt);
             const u2 = r2 * Math.cos(th), v2 = r2 * Math.sin(th) * q.ek, ft = Math.max(fdt, 1e-3), tvx = S.vx + (u2 * ce - v2 * se - dx) / ft, tvy = S.vy + (u2 * se + v2 * ce - dy) / ft;
-            const k = w > 0.15 ? 1 : Math.min(1, (1.5 + 7 * w) * fdt); // dans le canal, la matière suit exactement la spirale
+            const ws = Math.max(0, Math.min(1, (w - 0.05) / 0.45)), k = S.bh ? 1 - Math.exp(-(1.5 + 7 * w + 70 * ws * ws) * fdt) : w > 0.15 ? 1 : Math.min(1, (1.5 + 7 * w) * fdt); // (trou noir : il y entre en douceur) dans le canal, la matière suit exactement la spirale
             q.vx += (tvx - q.vx) * k; q.vy += (tvy - q.vy) * k;
           }
           q.tb = Math.min(7, Math.round(7 * Math.pow(Math.max(0, Math.min(1, 1 - (d - S.r) / (S.r * 5))), 1.5))) || 0; // chaleur : rouge sombre au loin, jaune vif tout près (bornée : un grain déjà dans l'étoile reste à 7)
@@ -6900,7 +6901,7 @@ function frame(now) {
       if (bigBlobs.length) for (const g of bigBlobs) { const dx = g.x - q.x, dy = g.y - q.y, d2 = Math.max(dx * dx + dy * dy, g.r * g.r), f = g.m / (d2 * Math.sqrt(d2)) * fdt; q.vx += f * dx; q.vy += f * dy; } // mini gravité des grosses bulles
       const rk = q.slide && !(infLite() && q.ring) ? beltRockAt(q.x, q.y) : null; // les débris rebondissent et glissent aussi sur les cailloux des ceintures (pas la poussière d'anneau en Infinite : moins de calculs)
       for (const b of rk ? [rk] : hitList) {
-        if (q.free !== undefined && b.i === q.free) continue;
+        if (q.free !== undefined && b.i === q.free || b._lq) continue; // (_lq : boule de lave étirée par un trou noir, elle n'a plus de surface où se poser)
         const dx = q.x - b.x, dy = q.y - b.y, d2 = dx * dx + dy * dy, rm = b._rm ?? b.r;
         if (d2 >= rm * rm) { if (q.ov === b.i) q.ov = undefined; continue; }
         if (q.ov !== undefined && q.ov === b.i) continue;
