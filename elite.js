@@ -197,11 +197,8 @@ function elCard(hl, mc) { // la carte : le mélange des couleurs des deux autres
   const li = q => q.split(',').map(v => Math.round(+v + (255 - v) * 0.3)).join(','), tx = ctx.createLinearGradient(c.x + 40, 0, c.x + c.w - 40, 0); tx.addColorStop(0, `rgb(${li(A)})`); tx.addColorStop(0.5, `rgb(${A.split(',').map((v, k) => Math.round((+v + +Z.split(',')[k]) / 2 + 60)).join(',')})`); tx.addColorStop(1, `rgb(${li(Z)})`); // (textes : le même mélange, éclairci)
   ctx.save(); ctx.beginPath(); ctx.roundRect(c.x, c.y, c.w, c.h, 18); ctx.fillStyle = 'rgba(6,9,16,0.72)'; ctx.fill(); ctx.fillStyle = gr(0.2); ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = gr(0.6); ctx.stroke();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; const x = c.x + c.w / 2;
-  ctx.font = `800 17px ${FONT}`; ctx.fillStyle = tx; ctx.fillText('REJOINDRE UNE ARÈNE', x, c.y + 22, c.w - 16);
-  ctx.font = `800 21px ${FONT}`; ctx.fillStyle = '#fff'; const top = elTop && elTop.s === Math.round(elBest) ? elTop : null, tb = elBest ? `${infFmt(elBest)} pts` : '—'; if (top) { const w = ctx.measureText(tb).width; elMini(top, x - w / 2 - 5, c.y + 49, 46, 24); ctx.fillText(tb, x + 26, c.y + 50, c.w - 70); } else ctx.fillText(tb, x, c.y + 50, c.w - 14);
-  ctx.font = `500 11.5px ${FONT}`; ctx.fillStyle = 'rgba(255,255,255,0.6)'; ctx.fillText(top ? `Meilleure partie · ${elRank(top.r)}` : 'Score max', x, c.y + 70);
-  const b = hl.cruPick; ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, b.h / 2); ctx.strokeStyle = gr(0.85); ctx.stroke();
-  ctx.fillStyle = tx; ctx.font = `700 13px ${FONT}`; ctx.fillText('Choisir son croiseur', b.x + b.w / 2, b.y + b.h / 2 + 1, b.w - 10); ctx.restore();
+  ctx.font = `800 17px ${FONT}`; ctx.fillStyle = tx; ctx.fillText('REJOINDRE UNE ARÈNE', x, c.y + 24, c.w - 16);
+  for (const [b, t] of [[hl.cruPick, 'Choisir son croiseur'], [hl.elStat, 'Voir les stats']]) { ctx.beginPath(); ctx.roundRect(b.x, b.y, b.w, b.h, b.h / 2); ctx.strokeStyle = gr(0.85); ctx.stroke(); ctx.fillStyle = tx; ctx.font = `700 13px ${FONT}`; ctx.fillText(t, b.x + b.w / 2, b.y + b.h / 2 + 1, b.w - 10); } ctx.restore();
 }
 // visites : de temps en temps, un croiseur sort de la vitesse lumière quelque part sur la page, tire, et repart. Il joue dans la scène de
 // fond (son laser coupe ce qu'il touche). Si l'on change de page, il repart aussitôt et aucun autre ne vient
@@ -368,6 +365,7 @@ function elTex(ms = 5) {
 }
 const elClock = () => Date.now();
 function elStart(G0 = null) { // G0 : en ligne, l'arène envoyée par l'hôte (voir enligne.js)
+  elZQuit();
   const host = netHost(), nbh = host ? 2 : 1; // joueurs
   homeBg = false; touches.clear(); keys.clear(); elV.clear(); cancelJobs();
   const ark = G0 ? G0.ar : elSet.a < 0 ? elArRnd() : elSet.a, nb = G0 ? G0.s.length - 1 : EL_AR[ark].n ? EL_AR[ark].n - 1 : elSet.n > 1 ? elSet.n - 1 : EL_FOES[0] + elInt(EL_FOES[1] - EL_FOES[0] + 1), ar = elArSet(ark, nb + 1), spots = G0 ? G0.s.map(q => [q.x, q.y]) : ar.sp ? ar.sp(nb + 1) : []; elA = null; for (let need = 2300; spots.length < nb + 1; need *= 0.997) { const x = elRnd(500, EL_W - 500), y = elRnd(500, EL_W - 500); if (spots.every(q => hyp(q[0] - x, q[1] - y) > need)) spots.push([x, y]); } // places de départ : loin les unes des autres
@@ -379,7 +377,7 @@ function elStart(G0 = null) { // G0 : en ligne, l'arène envoyée par l'hôte (v
   invalidate(L); B = snapshot(L, 0);
   // l'intelligence des adversaires : autant de « simple » que de « complexe » (1 à 3 de chaque selon le nombre), les autres entre les deux ; l'ordre est tiré au hasard. (Difficulté « Très simple » ou « Très complexe » : tous du même niveau)
   const nbot = nb + 1 - nbh, ex = Math.round(nbot * 2 / 7), m0 = elInt(2), lv = Array.from({ length: nbot }, (_, i) => elSet.d !== 1 ? (elSet.d ? 3 : 0) : i < ex ? 0 : i < 2 * ex ? 3 : 1 + (i + m0) % 2); for (let i = lv.length - 1; i > 0; i--) { const j = elInt(i + 1); [lv[i], lv[j]] = [lv[j], lv[i]]; }
-  elA = { ar: ark, rot: 0, go: 5.6, me: null, ships: [], score: 0, pops: [], fin: 0, end: null, sd: false, cam: null, t0: performance.now(), rec: false, dmg: 0, kills: 0, g4d: 0, gas: [], rings: [] };
+  elA = { ar: ark, rot: 0, go: 5.6, me: null, ships: [], score: 0, pops: [], fin: 0, end: null, sd: false, cam: null, t0: performance.now(), rec: false, dmg: 0, kills: 0, g4d: 0, gas: [], rings: [], on: !!net, df: net ? undefined : elSet.d, al: !!elPick.al }; // (on, df, al : pour les statistiques, voir stats.js)
   spots.forEach(([x, y, a0], k) => { const q = G0 && G0.s[k], me = G0 ? k === G0.k : !k, fr = !me && (G0 ? !k : host && k === 1), pk = q ? q.p : me ? elMine() : fr ? net.pick : elAny(); // fr : l'autre joueur
     const c = cruNew(elDef(pk, x, y, q ? q.a : a0 ?? Math.random() * Math.PI * 2), q ? q.t : me ? 0.7 : fr ? 0.95 : 1.2 + k * 0.32);
     cruNoG.add(c.id); c.lasT = c.tOut = Infinity; c.dvx = c.dvy = c.w = 0; elCoef(c); c.el = { c, k, rot: elRot, pk, me, hu: me || fr, net: fr, nom: fr ? net.nom : '', lv: me || fr ? -1 : q ? q.lv : lv[k - nbh], f: 0, gz: 0, br: 0, fk: 0, ta: c.a, pts: 0, g4: 0, gm: 1, gmOn: false, gmU: false, gv: null, gk: 0, go: 0, ga: 0, bk: false, rv: 0, gmT: elA.go, gmE: -9, sh: null, aim: false, aimT: 0, on: null, hit: null, ch: null, md: false, cd: 0, rl: [0, 0], tgt: null, nt: 0, side: Math.random() < 0.5 ? -1 : 1, wp: null, sd: null };
@@ -387,7 +385,7 @@ function elStart(G0 = null) { // G0 : en ligne, l'arène envoyée par l'hôte (v
   if (net) netBattle(G0, P0, G.belts); else if (netBye) elA.note = { txt: netBye, t: performance.now() }; netBye = '';
   elCam(); elTex(2000);
 }
-function elQuit() { netLeave(); elA = null; elVA = 0; elDpr(false); touches.clear(); keys.clear(); elV.clear(); cancelJobs(); screen = 'home'; homeP = homePage = 2; }
+function elQuit() { elZQuit(); netLeave(); elA = null; elVA = 0; elDpr(false); touches.clear(); keys.clear(); elV.clear(); cancelJobs(); screen = 'home'; homeP = homePage = 2; }
 
 // ----- un pas de jeu -----
 function elTick() {
@@ -400,8 +398,8 @@ function elTick() {
   for (const s of live) elBounce(s); elShips(live);
   infCruTick();
   for (const s of A.ships) if (s.c.dead && s.deadT === undefined) elDied(s);
-  elGasTick(); for (const s of live) if (!s.c.dead) elGas(s);
-  if (!A.me.c.dead) { ship.x = A.me.c.x; ship.y = A.me.c.y; elGraze(A.me); }
+  elOrbTick(); elGasTick(); for (const s of live) if (!s.c.dead) elGas(s);
+  if (!A.me.c.dead) { ship.x = A.me.c.x; ship.y = A.me.c.y; elGraze(A.me); elZTick(); }
   for (const s of live) if (!s.me && !s.c.dead) elGraze(s);
   if (A.sd && elAr.n !== 2) for (const s of A.ships) if (!s.sd || wt - s.sd.t > 2.5) s.sd = { x: s.c.x + elRnd(-320, 320), y: s.c.y + elRnd(-320, 320), t: wt }; // duel au sommet : la position approximative de chacun (sauf dans une arène de duel : là, chacun cherche l'autre)
   if (!A.fin) { const l = A.ships.filter(s => !s.c.dead); if (l.length > 1) { if (A.me.c.dead && !A.end) elEnd(false, l.length); }
@@ -518,8 +516,8 @@ function elPress(s, md = false) { // md : la boule, sinon le laser (viser avec l
 function elCharge(s) { s.ch = wt; s.aim = false; }
 function elFire(s) { // le laser part du nez, droit devant
   const c = s.c, [x0, y0] = elNose(c); const a = c.a;
-  s.aim = false; s.ch = null; s.on = s.hit = null; s.aimT = 0; s.rl[+s.md] = wt + elRld(s.md); if (!s.hu) s.cd = wt + elRnd(1, 2.5); if (s.md) { sawNew(c, s); return; }
-  const l = { el: s, x0, y0, hx: Math.cos(a), hy: Math.sin(a), x1: 0, y1: 0, t0: wt, rgb: c.las, cid: c.id, len: LAS_R, nB: L.planets.length, cutB: [], key: c.id + ':' + wt }; infLasers.push(l); lasRay(l);
+  s.aim = false; s.ch = null; s.on = s.hit = null; s.aimT = 0; s.rl[+s.md] = wt + elRld(s.md); if (!s.hu) s.cd = wt + elRnd(1, 2.5); elZ(s, s.md ? 'tB' : 'tL'); if (s.md) { sawNew(c, s); return; } if (s.zl && !s.zl.zh) s.zq = 0;
+  const l = { el: s, x0, y0, hx: Math.cos(a), hy: Math.sin(a), x1: 0, y1: 0, t0: wt, rgb: c.las, cid: c.id, len: LAS_R, nB: L.planets.length, cutB: [], key: c.id + ':' + wt }; infLasers.push(l); s.zl = l; lasRay(l); // (zl : le laser d'avant, zh : il a touché)
   if (!s.me && !l.shd && !elA.me.c.dead && lasPt(l, elA.me.c.x, elA.me.c.y) < 260) elPts(100, 'Tir esquivé');
   if (!l.shd) for (const o of elA.ships) if (o !== s && !o.me && !o.c.dead && lasPt(l, o.c.x, o.c.y) < 260) elPts(100, 'Tir esquivé', o);
 }
@@ -528,7 +526,7 @@ function elGas(s) {
   const A = elA, c = s.c; if (s.me) A.g4d += Math.max(-DT * 3, Math.min(DT * 1.6, s.g4 - A.g4d));
   if (s.g4 >= 1) return; for (const l of A.gas) { if (l.end || wt < l.t0 + 0.6) continue; const [x, y] = elGasAt(l), d = hyp(x - c.x, y - c.y); if (d > c.len * 0.6 + 190) continue;
     if (d > c.len * 0.5 + 60 && !l.q.some(q => { const [a, b] = elGrain(l, q, x, y); return Math.abs(a - c.x) < c.len * 0.7 && Math.abs(b - c.y) < c.len * 0.7 && cruInside(c, a, b, 26); })) continue;
-    s.g4 = 1; l.end = wt; if (elOn(c.x, c.y, 400)) elFieldCv(c); return; } // (un nuage : une seule charge, pour le premier qui le traverse)
+    s.g4 = 1; l.end = wt; elZ(s, 'gz'); if (elOn(c.x, c.y, 400)) elFieldCv(c); return; } // (un nuage : une seule charge, pour le premier qui le traverse)
 }
 // le nuage 4D d'un croiseur détruit reste là où il est mort, au milieu de l'épave, jusqu'à ce que quelqu'un le prenne. Position et grains se
 // déduisent de l'heure : rien à calculer tant qu'on ne le voit pas
@@ -539,11 +537,12 @@ function elGasNew(c) {
 }
 const elGasAt = l => { const e = elGlide(wt - l.t0, 0.25); return elInto(l.x + l.vx * e, l.y + l.vy * e, 120); }; // (il dérive un peu avec l'épave, puis s'arrête)
 const elGrain = (l, q, x, y) => { const t = wt - l.t0, e = elGlide(t, 0.16); return [x + q.x + q.vx * e + Math.sin(t * 0.5 + q.f) * 7, y + q.y + q.vy * e + Math.cos(t * 0.43 + q.f * 1.7) * 7]; };
-// anneaux décoratifs qui se défont : l'anneau se dissipe en fondu (il s'élargit un peu en s'effaçant) pendant que quelques centaines de grains, au lieu
+// anneaux décoratifs qui se défont : l'anneau se dissipe en fondu (il s'élargit un peu en s'effaçant) pendant que un bon millier de grains, au lieu
 // de milliers, prennent le relais, tournent un moment autour de l'astre puis s'éteignent un par un
-const EL_RGT = 2.6, EL_RGN = 500;
+const EL_RGT = 2.6, EL_RGN = 1200, EL_RGMAX = 3000; // grains par anneau ; et en tout : au-delà, les plus anciens s'éteignent pour laisser la place
 function elRingGo(i, p, b, kick = 0, fx, fy) {
   const D = L._dyn; if (D.ringFree && D.ringFree[i]) return; (D.ringFree = D.ringFree || {})[i] = true; const f = ringForm(p), rows = ringCells(p), holes = ringHoles[i], out = Math.max(...rows.map(q => q.b)) * p.r; if (!elOn(b.x, b.y, out + 500)) return;
+  { let ex = EL_RGN - EL_RGMAX; for (const q of particles) if (q.ring && q.life > 0.8) ex++; if (ex > 0) for (const q of particles) if (q.ring && q.life > 0.8) { q.max = 0.8; q.life = 0.2 + Math.random() * 0.6; q.nq = 1; if (--ex <= 0) break; } }
   elA.rings.push({ i, p, x: b.x, y: b.y, vx: b.vx || 0, vy: b.vy || 0, t0: wt }); const m = bodyMass(p) * EL_GK, c = Math.cos(f.tilt), sn = Math.sin(f.tilt), base = ringColor(p), tot = rows.reduce((a, q) => a + q.a + q.b, 0);
   const cols = rows.map(q => { const dim = 0.4 + 0.5 * (q.al ?? 1); return shade(base, q.k).slice(4, -1).split(',').map(v => Math.round(+v * dim)).join(','); });
   rows.forEach((q, ri) => { for (let n = EL_RGN * (q.a + q.b) / tot; n > 0; n--) { if (n < 1 && Math.random() > n) break; const a = Math.random() * Math.PI * 2; if (holes && holes.has(ri * RING_SEG + Math.floor(a / (Math.PI * 2) * RING_SEG))) continue;
@@ -569,7 +568,7 @@ function elBlock(l) { // le rayon l rencontre-t-il un croiseur protégé ? il s'
   for (let k = 1; k < P.length && !best; k++) { const [ax, ay] = P[k - 1], end = hyp(P[k][0] - ax, P[k][1] - ay); if (end < 1e-6) continue; const hx = (P[k][0] - ax) / end, hy = (P[k][1] - ay) / end;
     for (const s of L0) { if (s.c.dead) continue; const t = elHull(s.c, ax, ay, hx, hy, end); if (t >= 0 && (!best || t < best.t)) best = { s, t, k, ax, ay, hx, hy }; } }
   if (!best) return; const { s, t, k, ax, ay, hx, hy } = best, c = s.c; let d = t; while (d > 0 && cruInside(c, ax + hx * d, ay + hy * d, EL_SHD)) d -= 4; d = Math.max(0, d); const x = ax + hx * d, y = ay + hy * d;
-  if (k === 1) l.max = Math.max(1, d); if (l.shd) return; l.shd = s; s.g4 = 0; // (le rayon reste arrêté jusqu'au bout)
+  if (k === 1) l.max = Math.max(1, d); if (l.shd) return; l.shd = s; s.g4 = 0; elZ(s, 'sT'); elZHit(l); // (le rayon reste arrêté jusqu'au bout)
   elSpark(s, x, y, -hx, -hy, 90);
 }
 function elSpark(s, x, y, nx, ny, n, F = null) { // le champ de force apparaît là où il est touché. F : la coque a touché quelque chose, il se gonfle vers ce point
@@ -599,7 +598,7 @@ function elShips(live) {
       } }
     a.x += nx * 1.5; a.y += ny * 1.5; b.x -= nx * 1.5; b.y -= ny * 1.5; if (vn < 0) { const Ia = ma * a.len * a.len / 12, Ib = mb * b.len * b.len / 12, ca = rax * ny - ray * nx, cb = rbx * ny - rby * nx, jj = Math.max(-1.75 * vn, 26 - vn) / (1 / ma + 1 / mb + ca * ca / Ia + cb * cb / Ib), lim = v => Math.max(-0.85, Math.min(0.85, v));
       a.dvx += nx * jj / ma; a.dvy += ny * jj / ma; a.w = lim(a.w + ca * jj / Ia); b.dvx -= nx * jj / mb; b.dvy -= ny * jj / mb; b.w = lim(b.w - cb * jj / Ib); }
-    for (const [q, sg] of [[s, 1], [o, -1]]) { if (!elSafe(q)) continue; if (q.g4 >= 1) { q.g4 = 0; q.bo = wt; elSpark(q, x, y, -nx * sg, -ny * sg, 70, [x - nx * sg * EL_SHD, y - ny * sg * EL_SHD]); } else if (!q.sh || performance.now() - q.sh.t > 500) elSpark(q, x, y, -nx * sg, -ny * sg, 40); } }
+    for (const [q, sg] of [[s, 1], [o, -1]]) { if (!elSafe(q)) continue; if (q.g4 >= 1) { q.g4 = 0; q.bo = wt; elZ(q, 'sC'); elSpark(q, x, y, -nx * sg, -ny * sg, 70, [x - nx * sg * EL_SHD, y - ny * sg * EL_SHD]); } else if (!q.sh || performance.now() - q.sh.t > 500) elSpark(q, x, y, -nx * sg, -ny * sg, 40); } }
 }
 // un rocher de ceinture contre un croiseur : dévié, il repart sur le côté ; la coque n'a rien
 function elRocks(c) {
@@ -652,9 +651,9 @@ function sawBelts(q) {
 }
 function sawShips(q) { // vrai si un bouclier l'arrête
   for (const c of infCru) { if (c.dead || !c.in || c.id === q.cid || Math.abs(c.x - q.x) > c.len || Math.abs(c.y - q.y) > c.len) continue; const s = c.el;
-    if (s && s.g4 >= 1) { if (!cruInside(c, q.x, q.y, EL_SHD + q.r * 0.6)) continue; s.g4 = 0; elSpark(s, q.x + q.hx * q.r * 0.6, q.y + q.hy * q.r * 0.6, -q.hx, -q.hy, 90); sawEnd(q, true); return true; }
+    if (s && s.g4 >= 1) { if (!cruInside(c, q.x, q.y, EL_SHD + q.r * 0.6)) continue; s.g4 = 0; elZ(s, 'sT'); elZHit(q, 'hB'); elSpark(s, q.x + q.hx * q.r * 0.6, q.y + q.hy * q.r * 0.6, -q.hx, -q.hy, 90); sawEnd(q, true); return true; }
     if (!cruInside(c, q.x, q.y, q.r * 0.8)) continue;
-    if (s && q.el) elKill(q.el, c, c.cells.length, '', 'boule'); const S = cruSrc(c); c.dead = true; if (!c.gas) cruGas(c, S.cells.map(p => { const [x, y] = cruWorld(c, (p.i + 0.5) * S.F.cs - S.F.ox, (p.j + 0.5) * S.F.csy - S.F.oy); return { x, y }; }));
+    if (s && q.el) { elZHit(q, 'hB', c); elKill(q.el, c, c.cells.length, '', 'boule'); } const S = cruSrc(c); c.dead = true; if (!c.gas) cruGas(c, S.cells.map(p => { const [x, y] = cruWorld(c, (p.i + 0.5) * S.F.cs - S.F.ox, (p.j + 0.5) * S.F.csy - S.F.oy); return { x, y }; }));
     const o = cruPiece(S.cells, S.F, c.id, 1); o.vx = S.vx; o.vy = S.vy; o.w = c.w || 0; o.lv = 1; o.lum = c.lum; if (c.cv && c.cv.width) sawAdopt(o, c.cv, 0, 0, c.gw, 0, c.lumP); wrecks.push(o); flashes.push({ x: q.x, y: q.y, r: 50, t0: performance.now(), rgb: '255,255,255', dur: 220 }); sawWreck(q, o); } // la coque, encore d'un bloc : la boule la découpe peu à peu
   if (q.el) for (const o of elA.ships) { if (o === q.el || o.c.dead) continue; const d = hyp(o.c.x - q.x, o.c.y - q.y), m = q.near.get(o); if (d < 260) q.near.set(o, 1); else if (d > 330 && m === 1) { q.near.set(o, 2); elPts(100, 'Tir esquivé', o); } }
   return false;
@@ -707,7 +706,7 @@ function elBounce(s) {
     const op = Math.max(c.len / c.gw, on ? elOpen(s) : 0), gap = m - b.r - op; if (gap > 0) continue; const nx = (hx - b.x) / (m || 1), ny = (hy - b.y) / (m || 1), rx = hx - nx * op - c.x, ry = hy - ny * op - c.y; // (point de contact : la coque, puis le bord du champ gonflé)
     const vn = (c.dvx - c.w * ry - (b.vx || 0)) * nx + (c.dvy + c.w * rx - (b.vy || 0)) * ny, I = c.len * c.len / 12, rn = rx * ny - ry * nx; c.x -= nx * gap; c.y -= ny * gap; if (vn >= 0) continue;
     const j = Math.max(-1.75 * vn, 26 - vn) / (1 + rn * rn / I); c.dvx += nx * j; c.dvy += ny * j; { const w = c.w + rn * j / I, sg = Math.abs(w) > 0.05 ? Math.sign(w) : s.side; c.w = sg * Math.max(0.45, Math.min(0.85, Math.abs(w))); } // (de plein fouet : il pivote quand même, pour ne pas repartir droit dedans)
-    elRock(c, b); if (!on) { s.g4 = 0; s.bo = wt; } if (!on || !s.sh || performance.now() - s.sh.t > 500) elSpark(s, hx - nx * op, hy - ny * op, nx, ny, 70, on ? null : [hx - nx * EL_SHD, hy - ny * EL_SHD]); return; }
+    elRock(c, b); if (!on) { s.g4 = 0; s.bo = wt; elZ(s, 'sA'); } if (!on || !s.sh || performance.now() - s.sh.t > 500) elSpark(s, hx - nx * op, hy - ny * op, nx, ny, 70, on ? null : [hx - nx * EL_SHD, hy - ny * EL_SHD]); return; }
 }
 // un choc vraiment très doux contre une planète ou une lune : la coque se fend et le croiseur repart en arrière. Il n'y survit qu'une fois : au choc
 // suivant, même aussi lent, il cède (depuis les deux impacts). Au-delà de EL_BUMP, il se brise tout de suite
@@ -747,9 +746,9 @@ function elLas(l, c) { if (c && !c.dead) { [l.x0, l.y0] = elNose(c); l.hx = Math
 // plus un croiseur est fin, plus il est dur à toucher : ses points sont multipliés (d'après la surface de sa silhouette)
 const elCoef = c => { if (c.kf) return c.kf; const H = cruConvex(c.cells.map(([i, j]) => [(i + 0.5) / c.gw, (j + 0.5) / c.gh * c.wd / c.len])); let a = 0; H.forEach((p, k) => { const q = H[(k + 1) % H.length]; a += p[0] * q[1] - p[1] * q[0]; }); return (c.kf = Math.max(0.6, Math.min(1.5, Math.round(Math.sqrt(0.26 / (Math.abs(a) / 2)) * 10) / 10))); };
 const elCoefs = [], elCoefM = m => elCoefs[m] || (elCoefs[m] = elCoef(cruNew({ ...elDef({ ...elPick, m }), thumb: true }, 0)));
-function elHit(l, o) { elKill(l.el, o, o.cells.length, '', 'laser'); }
+function elHit(l, o) { elZHit(l, 'hL', o); elKill(l.el, o, o.cells.length, '', 'laser'); }
 function elKill(by, o, n, how = '', arme = '') { // by a détruit le croiseur o, dont il restait n cases
-  const s = o.el; if (!s || s === by) return; s.by = by; elHurt(by, s); elMort(s, arme || how); const k = Math.round(n / o.n0 * 100), q = elCoef(o), t = q === 1 ? '' : ` ×${String(q).replace('.', ',')}`; elFeat(by); s.ko = Math.round(5 * k * q) + Math.round((s.hu ? 1000 : EL_BOTS[s.lv].pts) * q); // (ce que sa perte a rapporté)
+  const s = o.el; if (!s || s === by) return; s.by = by; elHurt(by, s); elMort(s, arme || how); elZKill(by, s, arme || how); const k = Math.round(n / o.n0 * 100), q = elCoef(o), t = q === 1 ? '' : ` ×${String(q).replace('.', ',')}`; elFeat(by); s.ko = Math.round(5 * k * q) + Math.round((s.hu ? 1000 : EL_BOTS[s.lv].pts) * q); // (ce que sa perte a rapporté)
   elPts(Math.round(5 * k * q), `Dégâts ${k} %${t}`, by); elPts(Math.round((s.hu ? 1000 : EL_BOTS[s.lv].pts) * q), `${CRU_LABEL[o.m]} abattu${[2, 4, 12, 19, 21, 22, 26].includes(o.m) ? 'e' : ''}${how}${t}`, by); if (by.me) elA.kills++;
 }
 // les exploits : premier sang, doublé (2 en moins de 10 s), rampage (3), domination (5). Annoncés en haut de l'écran, quand on est tranquille
@@ -758,7 +757,7 @@ function elFeat(by) {
   const A = elA; if (!A || by.c.dead) return; const n = by.nk = (by.nk || 0) + 1, dbl = wt - (by.tk ?? -99) < 10; by.tk = wt; let e = n === 5 ? 3 : n === 3 ? 2 : dbl ? 1 : -1; if (!A.blood) { A.blood = true; if (e < 0) e = 0; }
   if (e >= 0) elSay(by.k, e);
 }
-function elSay(k, e) { if (!elA) return; (elA.evs = elA.evs || []).push([k, e]); if (netHost() && net.h) net.h.evs.push([k, e]); }
+function elSay(k, e) { if (!elA) return; if (elA.ships[k].me) elZ(elA.me, 'e' + e); (elA.evs = elA.evs || []).push([k, e]); if (netHost() && net.h) net.h.evs.push([k, e]); }
 function elSayDraw(txt, now, hy) {
   const A = elA, Q = A.evs || (A.evs = []); let n = 0; for (const s of A.ships) if (!s.c.dead && s.c.in && elOn(s.c.x, s.c.y, s.c.len * 0.45)) n++; const calm = n < 2 && !A.fin, y1 = hy + 70 + 18 * Math.max(0, A.pops.length + (A.note && now - A.note.t < 5000 ? 1 : 0) - 1); // (sous les points gagnés, et sous les flèches)
   let y = y1; 
@@ -775,10 +774,12 @@ function elRock(c, b, n) { // un astre touche le croiseur c : si c'est un morcea
   const h = s.rk || (s.rk = new Set()); if (h.has(b.i)) return; h.add(b.i); elHurt(by, s); elPts(100, 'Touché par un débris', by); // (abîmé ou arrêté par son bouclier : une fois par morceau)
 }
 function elCut(l, i) { elPts(100, isMoonOrbit(i) ? 'Lune détruite' : 'Planète détruite', l.el); }
-function elPts(n, txt, s = elA && elA.me) { if (!elA) return; if (s.net) { if (!s.c.dead || (elA.tie !== undefined && !elA.fin)) { s.pts += n; netPop(n, txt); } return; } if (!s.me) { s.pts += n; return; } if (elA.end) return; // (les adversaires marquent des points selon les mêmes règles, même une fois le joueur éliminé)
+function elPts(n, txt, s = elA && elA.me) { if (!elA) return; if (EL_ZT[txt]) elZ(s, EL_ZT[txt]); if (s.net) { if (!s.c.dead || (elA.tie !== undefined && !elA.fin)) { s.pts += n; netPop(n, txt); } return; } if (!s.me) { s.pts += n; return; } if (elA.end) return; // (les adversaires marquent des points selon les mêmes règles, même une fois le joueur éliminé)
   elA.score += n; elA.pops.push({ n, txt, t: performance.now() }); if (elA.pops.length > 4) elA.pops.shift(); }
 function elDied(s) { if (s.me && elPick.al) { elPick.r = elAny(); elSavePick(); } /* mode aléatoire : un autre croiseur pour la prochaine partie */ s.deadT = wt;
   if (s.mortT !== wt) { let d0 = 1e9; for (const b of B) { if (b.gone) continue; const d = hyp(b.x - s.c.x, b.y - s.c.y) - b.r; if (d < d0) { d0 = d; s.mort = b.bh ? 'trou noir' : b.star ? 'étoile' : 'astre'; } } } // ni tir ni choc : l'astre le plus proche
+  if (!netGuest()) elZDead(s);
+  if (s.ch !== null) elOrbNew(s);
   for (const o of elA.ships) if (o.tgt === s) o.tgt = null; }
 function elGraze(s) { // frôler un astre : des points, une fois par passage
   const c = s.c; if (Math.round(wt / DT) % 6 || wt < elA.go) return; for (const b of B) { if (b.gone) { continue; } const d = hyp(b.x - c.x, b.y - c.y), R = b.bh ? b.r * INF_LENS : b.star ? b.r * 1.15 : b.r, g = d - R - c.len * 0.35, G = s.gr || (s.gr = new Map());
@@ -820,6 +821,7 @@ function elEnd(won, foes) {
   const A = elA; if (won && !netGuest()) elPts(1000, 'Arène remportée'); A.end = { won, t: performance.now(), rank: foes + 1 }; touches.clear(); keys.clear();
   const q = { r: foes + 1, s: Math.round(A.score), m: A.me.c.m, pal: A.me.c.pal, sk: A.me.c.sk }; elLast = [q, ...elLast].slice(0, 5); elJ('orbite-elite-parties', elLast);
   if (A.score > elBest) { elTop = q; elJ('orbite-elite-meilleure', q); elBest = A.score; A.rec = true; elSaveBest(); }
+  elZEnd(won, foes + 1);
 }
 
 // ----- adversaires -----
@@ -966,6 +968,27 @@ function elBall(s, now) { // charge du tir : une boule de lumière, à la couleu
   ctx.fillStyle = `rgb(${c.las})`; for (let i = 0; i < 14; i++) { const t = (now / 520 + i * 0.6180) % 1, a = i * 2.4 + Math.floor(now / 520 + i * 0.6180) * 1.7, d = r + (1 - t) * (26 + 44 * k), z = 1.6 / scale; ctx.globalAlpha = t * 0.9; ctx.fillRect(x + Math.cos(a) * d - z / 2, y + Math.sin(a) * d - z / 2, z, z); } // des grains de lumière qu'elle aspire
   ctx.restore();
 }
+// il est détruit pendant la charge : la boule cesse de grossir et reste au bout de l'épave, qu'elle suit même si elle se casse encore. S'il n'en
+// reste rien à cet endroit, elle s'en va, seule, sur son élan. Ce n'est plus un tir : elle ne coupe rien, et s'éteint contre un astre
+function elOrbNew(s) {
+  const c = s.c, k = Math.min(1, (wt - s.ch) / EL_CHARGE), r = 4 + 24 * k * k * (3 - 2 * k), d = c.len / 2 + r * 0.7; s.ch = null; if (!elA) return;
+  const cs = c.len / c.gw, csy = c.wd / c.gh; let m = 1e9; for (const [i, j] of c.cells || []) m = Math.min(m, hyp((i + 0.5 - c.gw) * cs, (j + 0.5 - c.gh / 2) * csy)); // (où finit la coque devant : certains croiseurs ont le nez creux)
+  (elA.orbs || (elA.orbs = [])).push({ c, k, r, md: s.md, x: c.x + Math.cos(c.a) * d, y: c.y + Math.sin(c.a) * d, vx: c.dvx, vy: c.dvy, gx: c.gw, gy: c.gh / 2, cs, csy, m: (m < 1e9 ? m : 0) + c.len * 0.1, w: null, had: false, n: 0, end: 0 });
+}
+const elOrbAt = (q, w) => { const lx = q.gx * w.cs + q.r * 0.7 - w.ox, ly = q.gy * w.csy - w.oy, a = Math.cos(w.ang), b = Math.sin(w.ang); return [w.x + lx * a - ly * b, w.y + lx * b + ly * a]; };
+function elOrbFind(q) { // le morceau qui porte le nez
+  let best = null, bd = q.m; for (const w of wrecks) { if (w.dead || w.cru !== q.c.id || !w.g) continue; let d = 1e9; for (const [i, j] of w.g) { const u = (i + 0.5 - q.gx) * q.cs, v = (j + 0.5 - q.gy) * q.csy, e = u * u + v * v; if (e < d) d = e; } d = Math.sqrt(d); if (d >= bd) continue; if (q.had) { const [x, y] = elOrbAt(q, w); if (hyp(x - q.x, y - q.y) > 40) continue; } bd = d; best = w; }
+  return best;
+}
+function elOrbTick() {
+  const A = elA; if (!A || !A.orbs) return;
+  for (const q of A.orbs) { if (q.end) continue; q.n++; if (q.w && (q.w.dead || (q.n % 30 === 0 && !wrecks.includes(q.w)))) q.w = null; if (!q.w && (q.n < 40 || q.n % 6 === 0 || q.on)) q.w = elOrbFind(q);
+    if (q.w) { const [x, y] = elOrbAt(q, q.w); if (q.on) { q.vx = (x - q.x) / DT; q.vy = (y - q.y) / DT; const v = hyp(q.vx, q.vy); if (v > 120) { q.vx *= 120 / v; q.vy *= 120 / v; } } q.x = x; q.y = y; q.had = true; } else { q.x += q.vx * DT; q.y += q.vy * DT; } q.on = !!q.w;
+    let out = elEdge(q.x, q.y) < -200; for (const b of B) if (b && !b.gone && (b.star || !q.w) && hyp(b.x - q.x, b.y - q.y) < (b.bh ? b.r * INF_LENS : b.r + q.r * 0.3)) { out = true; break; } if (!out) continue; q.end = wt;
+    if (elOn(q.x, q.y, 100)) for (let n = 0; n < 20; n++) { const a = Math.random() * Math.PI * 2, v = elRnd(10, 90), f = elRnd(0.3, 0.9); particles.push({ x: q.x, y: q.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: f, max: f, rgb: Math.random() < 0.4 ? '255,255,255' : q.c.las, sz: elRnd(0.8, 1.6), loc: 1 }); } }
+  if (A.orbs.some(q => q.end && wt - q.end > 0.4)) A.orbs = A.orbs.filter(q => !q.end || wt - q.end <= 0.4);
+}
+function elOrbDraw(now) { for (const q of elA.orbs || []) { const e = q.end ? Math.max(0, 1 - (wt - q.end) / 0.4) : 1; if (e > 0) elBallAt(q.x, q.y, q.r * (0.5 + 0.5 * e) * (0.94 + 0.06 * Math.sin(now / 38)), q.c.las, q.k, now, q.md ? q.k : 0, e); } }
 function elBallAt(x, y, r, col, k, now, zap = 0, al = 1) { // zap : de légers éclairs courent autour (tir en boule)
   if (!elOn(x, y, 120)) return; ctx.save(); ctx.globalAlpha = al; ctx.globalCompositeOperation = 'lighter'; const h = ctx.createRadialGradient(x, y, r * 0.4, x, y, r * 3.2); h.addColorStop(0, `rgba(${col},${0.35 + 0.3 * k})`); h.addColorStop(0.45, `rgba(${col},${0.12 + 0.1 * k})`); h.addColorStop(1, `rgba(${col},0)`); ctx.fillStyle = h; ctx.beginPath(); ctx.arc(x, y, r * 3.2, 0, Math.PI * 2); ctx.fill();
   const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.45, 'rgba(255,255,255,.95)'); g.addColorStop(0.75, `rgba(${col},.85)`); g.addColorStop(1, `rgba(${col},0)`); ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
@@ -976,7 +999,7 @@ function elBallAt(x, y, r, col, k, now, zap = 0, al = 1) { // zap : de légers �
 }
 function elFrame() { elCam(); elTex(); }
 function elDrawWorld() { // le bord de l'arène, les visées (le viseur lui-même ne se voit pas)
-  const A = elA; if (!A) return; const now = performance.now(), px = 1 / scale;
+  const A = elA; if (!A) return; const now = performance.now(), px = 1 / scale; elOrbDraw(now);
   { ctx.save(); const mc = modeColors(), g = ctx.createLinearGradient(0, 0, EL_W, EL_H), R = elRo(), box = e => { ctx.beginPath(); if (EL_RO) ctx.arc(EL_W / 2, EL_H / 2, R + e, 0, Math.PI * 2); else ctx.rect(-e, -e, EL_W + 2 * e, EL_H + 2 * e); ctx.stroke(); }; g.addColorStop(0, mc.lv.col); g.addColorStop(1, mc.inf.col); ctx.strokeStyle = g; ctx.lineWidth = 2 * px; ctx.globalAlpha = 0.75; ctx.setLineDash([12 * px, 9 * px]); ctx.lineDashOffset = -now / 60 * px; box(0); ctx.setLineDash([]); ctx.globalAlpha = 0.08; ctx.lineWidth = 80; box(40); ctx.restore(); }
   for (const s of A.ships) { const c = s.c; if (c.dead || !c.in || c.out || s.fk < 0.01 || !elOn(c.x, c.y, 300)) continue; // la flamme d'Infinite, à chaque réacteur
     const e = s.fk * s.fk * (3 - 2 * s.fk), n = c.eng.length || 1, wd = Math.min(c.len * 0.06, c.wd * 0.75 / n) * (0.35 + 0.65 * e);

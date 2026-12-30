@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 598; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 600; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -2479,7 +2479,7 @@ function endZones() {
 function lose(why, pi = -1) {
   if (infMode && infRewind) return; // (le temps remonte déjà)
   const rw = infMode && state === 'play' && typeof infRewindArm === 'function' && infRewindArm(); // 4ᵉ dimension : la mort a lieu, puis le temps remonte
-  if (infMode && state === 'play' && !rw) { infLost(); infShowOn(); } // (mort pour de bon : le rendu passe à celui des niveaux)
+  if (infMode && state === 'play' && !rw) { infLost(why, pi); infShowOn(); } // (mort pour de bon : le rendu passe à celui des niveaux)
   if (!testMode && !infMode && state === 'play') { const k = levelSig(L); fails[k] = (fails[k] || 0) + 1; try { localStorage.setItem('orbite-echecs', JSON.stringify(fails)); } catch (e) {} }
   if (shipRandom && !homeBg && ['speed', 'angle', 'star', 'belt', 'aspire'].includes(why)) shipReroll = true; // vaisseau détruit : un autre au prochain essai
   if (why === 'aspire') suckShip(pi); // aspiré : entraîné pour de bon dans l'étoile, sans pulvérisation
@@ -2684,18 +2684,18 @@ function homeLayout() {
   const titleY = safeTop + Math.max(42, H * 0.07), cy = titleY + 36, cw = Math.min(300, W - 48), tL = !tutoRead('orbite-tuto-lu'), tI = !tutoRead('orbite-tutoinf-lu');
   const oL = -homeP * W, oI = (1 - homeP) * W, oE = (2 - homeP) * W, cx0 = W / 2 - cw / 2;
   const cardL = { x: cx0 + oL, y: cy, w: cw, h: tL ? 166 : 126 }, cardI = { x: cx0 + oI, y: cy, w: cw, h: tI ? 166 : 126 }, bw = Math.min(cw - 20, 230), bx = W / 2 - bw / 2;
-  const cardE = { x: cx0 + oE, y: cy, w: cw, h: 126 }, cruPick = { x: bx + oE, y: cy + 82, w: bw, h: 32 };
-  const editor = { x: bx + oL, y: cy + (tL ? 122 : 82), w: bw, h: 32 }, defi = { x: bx + oI, y: cy + (tI ? 122 : 82), w: bw, h: 32 }; // « Défis » : même place, sur la carte « Vers l'infini » // « Créer / partager » : dans la carte des niveaux, comme le tutoriel // « Créer / partager » : sur la page des niveaux seulement
+  const cardE = { x: cx0 + oE, y: cy, w: cw, h: 126 }, cruPick = { x: bx + oE, y: cy + 44, w: bw, h: 32 }, elStat = { x: bx + oE, y: cy + 84, w: bw, h: 32 };
+  const editor = { x: bx + oL, y: cy + (tL ? 122 : 82), w: bw, h: 32 }, defi = { x: bx + oI, y: cy + (tI ? 84 : 44), w: bw, h: 32 }, infStat = { x: bx + oI, y: cy + (tI ? 124 : 84), w: bw, h: 32 }; // « Défis » : même place, sur la carte « Vers l'infini » // « Créer / partager » : dans la carte des niveaux, comme le tutoriel // « Créer / partager » : sur la page des niveaux seulement
   // la Terre en bas : le bouton Jouer/Continuer est posé dessus, le vaisseau au sommet (touchable : ouvre le choix du vaisseau)
   const R = Math.min(W * 0.75, 340), py = H + R * 0.5, cap = R * 0.5, topY = cy + 206; // sous les cartes (taille du vaisseau stable, tutoriels lus ou non)
   const base = H - Math.max(safeBot, 10) - 8, pw = Math.min(230, W - 136); // les trois boutons du bas, alignés au plus bas de l'écran
   const play = { x: W / 2 - pw / 2, y: base - 48, w: pw, h: 48 };
   const u = Math.max(1.6, Math.min(5, ((py - R) - (topY + 30)) / 19)), sy = py - R - 8.6 * u, k = measureShip(shipKind);
   const ship = { cx: W / 2, cy: sy, u, R, py, x: W / 2 + k.l * u - 12, y: sy + k.t * u - 12, w: (k.r - k.l) * u + 24, h: (k.b - k.t) * u + 24 };
-  return { titleY, ship, play, cardL, cardI, cardE, cruPick,
-    tuto: tL ? { x: bx + oL, y: cy + 82, w: bw, h: 32 } : { x: 0, y: 0, w: 0, h: 0 }, tutoInf: tI ? { x: bx + oI, y: cy + 82, w: bw, h: 32 } : { x: 0, y: 0, w: 0, h: 0 },
+  return { titleY, ship, play, cardL, cardI, cardE, cruPick, elStat,
+    tuto: tL ? { x: bx + oL, y: cy + 82, w: bw, h: 32 } : { x: 0, y: 0, w: 0, h: 0 }, tutoInf: tI ? { x: bx + oI, y: cy + 44, w: bw, h: 32 } : { x: 0, y: 0, w: 0, h: 0 },
     dots: { x: W / 2, y: (py - R + base - 48) / 2 + 4 },
-    editor, defi,
+    editor, defi, infStat,
     save: { x: W - 56, y: base - 46, w: 44, h: 44 }, gfx: { x: 12, y: base - 46, w: 44, h: 44 } }; // disquette : sauvegarder / récupérer ; engrenage : réglages graphiques
 }
 const tutoLu = {}, tutoRead = k => tutoLu[k] ?? (tutoLu[k] = (() => { try { return localStorage.getItem(k) === '1'; } catch (e) { return false; } })());
@@ -2738,7 +2738,7 @@ const CODE_WHERE = { save: 'C’est un message de sauvegarde : récupère-le ave
 function progressCode() {
   const m = LV.map((_, i) => { const md = medals[i] || []; return (md[0] ? 1 : 0) + (md[1] ? 2 : 0) + (md[2] ? 4 : 0); }).join('');
   const ib = typeof infBest !== 'undefined' && (infBest.m || infBest.s) ? { m: Math.round(infBest.m || 0), s: Math.round(infBest.s || 0), z: infBest.z || 0 } : undefined; // records de « Vers l'infini »
-  return alienPack({ v: 1, m, s: LV.map((l, i) => medals[i] ? medalSig(l) : ''), o: [...opened], n: lvl, k: shipRandom ? 'aleatoire' : shipKind, inf: ib, el: typeof elBest !== 'undefined' && elBest ? Math.round(elBest) : undefined });
+  return alienPack({ v: 1, m, s: LV.map((l, i) => medals[i] ? medalSig(l) : ''), o: [...opened], n: lvl, k: shipRandom ? 'aleatoire' : shipKind, inf: ib, el: typeof elBest !== 'undefined' && elBest ? Math.round(elBest) : undefined, es: typeof elS !== 'undefined' && elS.n ? elSPack() : undefined, is: typeof iS !== 'undefined' && iS.n ? iSPack() : undefined });
 }
 function readProgressCode(txt) {
   const o = alienUnpack(txt);
@@ -2750,6 +2750,7 @@ function applyProgress(o) {
   lvl = Math.max(0, Math.min(LV.length - 1, o.n | 0));
   if (o.k === 'aleatoire') { shipRandom = true; shipKind = randomShip(); } else if (SHIPS.some(sh => sh.id === o.k)) { shipRandom = false; shipKind = o.k; }
   if (o.el && typeof elBest !== 'undefined') { elBest = Math.max(elBest, Math.min(1e9, +o.el || 0)); elSaveBest(); } // record « Élite »
+  if (o.es && typeof elSMerge === 'function') elSMerge(o.es); if (o.is && typeof iSMerge === 'function') iSMerge(o.is); // ses statistiques et ses trophées
   if (o.inf && typeof infBest !== 'undefined') { // records de « Vers l'infini » : on garde le meilleur des deux (celui du message ou celui de l'appareil)
     const n = v => Math.max(0, Math.min(1e12, +v || 0));
     infBest = { m: Math.max(infBest.m || 0, n(o.inf.m)), s: Math.max(infBest.s || 0, n(o.inf.s)), z: Math.max(infBest.z || 0, Math.min(1e6, n(o.inf.z))) };
@@ -2785,13 +2786,15 @@ function openSaveModal() {
 }
 
 function homeTap(e) { // appui court sur l'accueil
-    { const hl = homeLayout(); if ([playBtn(), hl.tuto, hl.tutoInf, editorBtn(), hl.defi, hl.save, hl.gfx, hl.ship, hl.cruPick].some(bx => inBox(e, bx)) && !(homePage && inBox(e, playBtn()))) homeBg = false; } // (Jouer « Vers l'infini » : la scène reste pendant le passage) // un bouton : l'animation s'arrête (nouvelle au retour)
+    { const hl = homeLayout(); if ([playBtn(), hl.tuto, hl.tutoInf, editorBtn(), hl.defi, hl.save, hl.gfx, hl.ship, hl.cruPick, hl.elStat, hl.infStat].some(bx => inBox(e, bx)) && !(homePage && inBox(e, playBtn()))) homeBg = false; } // (Jouer « Vers l'infini » : la scène reste pendant le passage) // un bouton : l'animation s'arrête (nouvelle au retour)
     if (inBox(e, playBtn())) { if (homePage === 2) elPlay(); else if (homePage) homeToInf(); else screen = 'levels'; } // le mode de la page affichée
     else if (inBox(e, homeLayout().tuto)) openTutorial();
     else if (inBox(e, homeLayout().tutoInf)) infTutorial();
     else if (inBox(e, editorBtn())) openEditorLogin();
     else if (inBox(e, homeLayout().defi)) infDefiModal();
     else if (inBox(e, homeLayout().cruPick)) elPicker();
+    else if (inBox(e, homeLayout().elStat)) elStats();
+    else if (inBox(e, homeLayout().infStat)) infStats();
     else {
       const hl = homeLayout();
       if (inBox(e, hl.save)) openSaveModal();
@@ -2800,12 +2803,14 @@ function homeTap(e) { // appui court sur l'accueil
     }
 }
 
-function clearProgress() {
-  confirmBox('Effacer toute ta progression (étoiles et niveau atteint) ?', () => {
+function clearProgress(mode) { // un seul mode de jeu à la fois : les deux autres ne sont pas touchés
+  if (mode === 'infini') { confirmBox('Effacer ta progression « Vers l’infini » (records, statistiques et trophées) ? Les niveaux et Élite ne changent pas.', iSClear, 'Effacer'); return; }
+  if (mode === 'elite') { confirmBox('Effacer ta progression « Élite » (score max, dernières batailles, statistiques et trophées) ? Les niveaux et « Vers l’infini » ne changent pas.', elSClear, 'Effacer'); return; }
+  confirmBox('Effacer ta progression des niveaux (étoiles et niveau atteint) ? « Vers l’infini » et Élite ne changent pas.', () => {
     medals = {}; lvl = 0; opened = new Set();
     for (const k of ['mine', 'recus']) { const a = persoList(k); a.forEach(l => delete l.stars); persoSave(k, a); }
     try { localStorage.removeItem('orbite-medailles'); localStorage.removeItem('orbite-niveau'); localStorage.removeItem('orbite-ouverts'); } catch (e) {}
-  });
+  }, 'Effacer');
 }
 
 // vérifier les mises à jour sans réinstaller l'appli : télécharge la nouvelle version puis recharge
@@ -3142,7 +3147,8 @@ function openGfx() { // réglages graphiques : chaque joueur règle selon son ap
         el('button', { style: 'flex:1', onclick: () => { close(); openTutorial(); } }, 'Niveaux'),
         el('button', { style: 'flex:1', onclick: () => { close(); infTutorial(); } }, 'Vers l’infini')));
     box.append(el('div', { style: 'margin:16px 0 2px;font-weight:700' }, 'Progression'), // déplacé depuis l'accueil
-      el('button', { style: 'margin-top:6px;width:100%', onclick: () => { close(); clearProgress(); } }, 'Effacer ma progression'));
+      el('div', { style: 'font-size:12px;opacity:.65' }, 'Effacer un mode de jeu, sans toucher aux autres.'),
+      el('div', { style: 'display:flex;gap:6px;margin-top:6px' }, [['niveaux', 'Niveaux'], ['infini', 'Vers l’infini'], ['elite', 'Élite']].map(([k, t]) => el('button', { style: 'flex:1;padding:0 4px;font-size:14px;color:#ff8a80', onclick: () => { close(); clearProgress(k); } }, t))));
     box.append(el('button', { class: 'primary', style: 'margin-top:14px;width:100%', onclick: close }, 'OK'));
   });
 }
@@ -5931,9 +5937,9 @@ function drawHome() {
   const mc = modeColors();
   const vis = c => c.x + c.w > 0 && c.x < W;
   if (vis(hl.cardL)) homeCard(hl.cardL, mc.lv.col, mc.lv.rgb, 'NIVEAUX', `★ ${total} / ${LV.length * 3}`, `${LV.length} niveaux`, false);
-  if (vis(hl.cardI)) homeCard(hl.cardI, mc.inf.col, mc.inf.rgb, 'VERS L’INFINI', ib.m ? `${Math.round(ib.m).toLocaleString('fr-FR')} m` : '—', ib.m ? `Record · ${Math.round(ib.s).toLocaleString('fr-FR')} pts` : 'Pas encore de record', false);
+  if (vis(hl.cardI)) homeCard(hl.cardI, mc.inf.col, mc.inf.rgb, 'VERS L’INFINI', '', '', false); // (son record : dans les stats)
   if (vis(hl.cardL)) { if (hl.tuto.w) homeBtn(hl.tuto, 'Tutoriel', mc.lv.rgb, false); homeBtn(hl.editor, 'Créer / partager', mc.lv.rgb, false); }
-  if (vis(hl.cardI)) { if (hl.tutoInf.w) homeBtn(hl.tutoInf, 'Tutoriel', mc.inf.rgb, false); homeBtn(hl.defi, 'Défis · partager / relever', mc.inf.rgb, false); }
+  if (vis(hl.cardI)) { if (hl.tutoInf.w) homeBtn(hl.tutoInf, 'Tutoriel', mc.inf.rgb, false); homeBtn(hl.defi, 'Défis · partager / relever', mc.inf.rgb, false); homeBtn(hl.infStat, 'Voir les stats', mc.inf.rgb, false); }
   if (vis(hl.cardE)) elCard(hl, mc);
   for (let k = 0; k < 3; k++) { // les trois pages : trois points sous le vaisseau, celui de la page affichée plus gros
     const f = Math.max(0, 1 - Math.abs(homeP - k)), x = hl.dots.x + (k - 1) * 18, r = 2.6 + 2 * f;
@@ -6975,5 +6981,6 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 <script src="infini.js"></script>
 <script src="elite.js"></script>
 <script src="enligne.js"></script>
+<script src="stats.js"></script>
 </body>
 </html>
