@@ -24,13 +24,13 @@ function elZ(s, k, n = 1) { const A = elA; if (!A || !s || !k) return; if (s.me)
 const EL_ZT = { 'Tir esquivé': 'es', 'Frôlement': 'fA', 'Étoile frôlée': 'fE', 'Trou noir frôlé': 'fT', 'Lune détruite': 'cL', 'Planète détruite': 'cP', 'Touché par un débris': 'dT' };
 const EL_ZA = { laser: 'kL', boule: 'kB', ' au bouclier': 'kS', ' par un débris': 'kD' }, EL_ZM = { laser: 'laser', boule: 'boule', ' au bouclier': 'bouclier', ' par un débris': 'débris', choc: 'collision', 'trou noir': 'trou noir', 'étoile': 'étoile', astre: 'planète' };
 function elZKill(by, s, how) { elZ(by, 'k'); elZ(by, EL_ZA[how]); elZ(by, s.hu ? 'kH' : 'n' + s.lv); elZ(by, 'm' + s.c.m); }
-function elZHit(l, k = 'hL', o = null) { // un tir (laser ou boule) touche : un croiseur (o), ou le bouclier de l'un d'eux
+function elZHit(l, k = 'hL', o = null, w = false) { // un tir (laser ou boule) touche : un croiseur (o), ou le bouclier de l'un d'eux
   const s = l.el; if (!s) return; if (!l.zh && !l.orb) { l.zh = 1; elZ(s, k); if (k === 'hL') { s.zq = (s.zq || 0) + 1; elZ(s, '^sq', s.zq); } }
-  if (o) { l.zn = (l.zn || 0) + 1; elZ(s, k === 'hL' ? '^oL' : '^oB', l.zn); if (k === 'hL') elZ(s, '^far', hyp(o.x - l.x0, o.y - l.y0)); }
+  if (o) { (l.zo = l.zo || new Set()).add(o); elZ(s, k === 'hL' ? '^oL' : '^oB', l.zo.size); if (k === 'hL' && !w) /* (w : seulement blessé) */ elZ(s, '^far', hyp(o.x - l.x0, o.y - l.y0)); }
 }
 function elZDead(s) { if (!EL_ZM[s.mort]) return; elZ(s, '=mo', EL_ZM[s.mort]); if (s.by) elZ(s, '=by', s.by.c.m + 1); }
 function elZTick() { // à chaque pas : la route parcourue, la vitesse, Gamma
-  const A = elA, s = A && A.me; if (!s || A.end || s.c.dead || wt < A.go) return; const v = hyp(s.c.dvx, s.c.dvy); elZ(s, 'd', v * DT); elZ(s, '^v', v); if (s.gmU) elZ(s, 'gm', DT);
+  const A = elA, s = A && A.me; if (!s || A.end || s.c.dead || wt < A.go) return; const v = hyp(s.c.dvx, s.c.dvy); elZ(s, 'd', v * DT); elZ(s, '^v', v); if (s.gmU) elZ(s, 'gm', DT); if (s.z === 15) elZ(s, 'zd', DT);
 }
 function elZQuit() { // il part (ou recommence) en pleine bataille : un abandon, la série s'arrête là
   const A = elA; if (!A || A.end || A.zq || wt < A.go) return; A.zq = true; elS.q++; elS.s = 0; elSSave();
@@ -43,7 +43,7 @@ function elZEnd(won, rank) {
   if (A.on) { S.on[0]++; S.on[1] += +won; } if (A.df !== undefined) { const q = S.df[A.df] || (S.df[A.df] = [0, 0]); q[0]++; q[1] += +won; }
   if (!won) { const mo = z['=mo'] || EL_ZM[me.mort]; if (mo) S.mo[mo] = (S.mo[mo] || 0) + 1; const by = z['=by']; if (by) S.by[by - 1] = (S.by[by - 1] || 0) + 1; }
   S.fo = [[rank, N], ...S.fo].slice(0, 20);
-  const i = { won, rank, N, z, sc, dur, hull: c.cells.length / (c.n0 || 1), al: !!A.al, on: !!A.on, df: A.df }, neu = []; for (let k = 0; k < 2; k++) for (const t of EL_TR) { if (S.tr[t.id]) continue; if (t.z ? t.z(i) : t.v(S) >= t.m) { S.tr[t.id] = Date.now(); neu.push(t); } } // (deux passages : le dernier trophée attend tous les autres)
+  const i = { won, rank, N, z, sc, dur, hull: c.cells.length / (c.n0 || 1), zp: [1, 2, 4, 8].filter(b => me.z & b).length, zf: !!(me.z & 1), al: !!A.al, on: !!A.on, df: A.df }, neu = []; for (let k = 0; k < 2; k++) for (const t of EL_TR) { if (S.tr[t.id]) continue; if (t.z ? t.z(i) : t.v(S) >= t.m) { S.tr[t.id] = Date.now(); neu.push(t); } } // (deux passages : le dernier trophée attend tous les autres)
   elSSave(); if (neu.length) elTrSay(neu);
 }
 
@@ -104,7 +104,19 @@ const EL_TR = [
   { id: 'p10', c: 6, r: 1, g: 'etoile', n: 'Offrande aux dieux', d: 'Marquer 10 000 points en une bataille', v: S => S.top, m: 10000 },
   { id: 'n100', c: 6, r: 2, g: 'sablier', n: 'Vétéran', d: 'Livrer 100 batailles', v: S => S.n, m: 100 },
 ];
-EL_TR.push({ id: 'oly', c: 6, r: 3, g: 'temple', n: 'Olympien', d: 'Débloquer tous les autres trophées', v: S => EL_TR.filter(t => t.id !== 'oly' && S.tr[t.id]).length, m: EL_TR.length });
+EL_TR.push({ id: 'oly', c: 6, r: 3, g: 'temple', n: 'Olympien', d: 'Débloquer tous les autres trophées, sauf ceux des zones', v: S => EL_TR.filter(t => t.id !== 'oly' && !t.x && S.tr[t.id]).length, m: EL_TR.length });
+EL_TR.push(...[ // dégâts par zones (x : ajoutés après coup, ils ne comptent pas pour « Olympien »)
+  { id: 'zA1', c: 0, r: 0, g: 'eclat', n: 'Le talon d’Achille', d: 'Détruire une première zone d’un adversaire', v: elTot('zA'), m: 1 },
+  { id: 'zA50', c: 0, r: 1, g: 'eclat', n: 'Morsure de Fenrir', d: 'Détruire 50 zones', v: elTot('zA'), m: 50 },
+  { id: 'zA300', c: 0, r: 2, g: 'eclat', n: 'Colère de Sekhmet', d: 'Détruire 300 zones', v: elTot('zA'), m: 300 },
+  { id: 'zF20', c: 1, r: 1, g: 'fendue', n: 'Le silence de Mars', d: 'Couper les tirs de 20 adversaires en détruisant leur avant', v: elTot('zF'), m: 20 },
+  { id: 'zs2', c: 1, r: 1, g: 'double', n: 'La hache de Skadi', d: 'Détruire deux zones d’un seul tir', v: elTot('^zs'), m: 2 },
+  { id: 'zQ1', c: 1, r: 3, g: 'crane', n: 'Le supplice d’Osiris', d: 'Détruire toi-même les quatre zones d’un même croiseur', v: elTot('zQ'), m: 1 },
+  { id: 'zd', c: 2, r: 1, g: 'route', n: 'La barque de Charon', d: 'Dériver 20 secondes sans plus aucune commande', v: S => S.b.zd || 0, m: 20, f: v => elDur(v) },
+  { id: 'zw1', c: 4, r: 0, g: 'coque', n: 'Le sacrifice de Týr', d: 'Gagner avec une zone détruite', z: i => i.won && i.zp >= 1 },
+  { id: 'zw3', c: 4, r: 3, g: 'flamme', n: 'Le Phénix', d: 'Gagner avec trois zones détruites', z: i => i.won && i.zp >= 3 },
+  { id: 'zwf', c: 4, r: 2, g: 'belier', n: 'À mains nues', d: 'Gagner sans plus pouvoir tirer', z: i => i.won && i.zf },
+].map(t => ({ ...t, x: 1 })));
 const elTrN = () => stGot(EL_TR, elS);
 
 // ----- les emblèmes (24 × 24) -----
@@ -211,9 +223,9 @@ function elStats(tab = 0) {
     o.push(card(ttl('Séries', S.s ? `${S.s} victoire${S.s > 1 ? 's' : ''} en cours` : 'aucune en cours'), el('div', { style: 'display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px' }, [...S.fo].reverse().map(([r, n]) => el('div', { style: `flex:none;width:26px;height:26px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;${r === 1 ? `background:${gr};color:#000` : `background:rgba(255,255,255,${0.05 + 0.17 * (n > 1 ? (n - r) / (n - 1) : 0)});color:rgba(255,255,255,.85)`}` }, String(r)))),
       el('div', { style: `font-size:11.5px;color:${dim};margin-bottom:6px` }, S.fo.length > 1 ? `Ta place dans les ${S.fo.length} dernières batailles, la plus récente à la fin` : 'Ta place dans ta dernière bataille'), line('Podiums (batailles de plus de 3 joueurs)', fm(S.p3)), S.q ? line('Batailles abandonnées', fm(S.q)) : null));
     o.push(card(ttl('Attaque', `${fm(t('k'))} détruit${t('k') > 1 ? 's' : ''}`), bars([['Laser', t('kL')], ['Boule', t('kB')], ['Bouclier', t('kS')], ['Débris', t('kD')]], `rgb(${A})`),
-      line('Détruits par bataille', elDec(t('k') / S.n)), line('Tirs réussis', `${fm(hit)} sur ${fm(sh)} · ${elPct(hit, sh)}`), line('Précision au laser', elPct(t('hL'), t('tL'))), line('Précision à la boule', elPct(t('hB'), t('tB'))), line('Planètes et lunes détruites', fm(t('cP') + t('cL'))),
+      line('Détruits par bataille', elDec(t('k') / S.n)), line('Zones détruites', fm(t('zA'))), line('Tirs réussis', `${fm(hit)} sur ${fm(sh)} · ${elPct(hit, sh)}`), line('Précision au laser', elPct(t('hL'), t('tL'))), line('Précision à la boule', elPct(t('hB'), t('tB'))), line('Planètes et lunes détruites', fm(t('cP') + t('cL'))),
       el('div', { style: 'display:flex;gap:4px;margin-top:12px' }, big(fm(t('e0')), 'Premier sang'), big(fm(t('e1')), 'Doublé'), big(fm(t('e2')), 'Rampage'), big(fm(t('e3')), 'Domination'))));
-    o.push(card(ttl('Défense', `${elDur(S.sec)} au combat`), line('Survie moyenne', elDur(S.sec / S.n)), line('Tirs esquivés', `${fm(t('es'))} · ${elDec(t('es') / S.n)} par bataille`), line('Tirs arrêtés par le bouclier', fm(t('sT'))), line('Chocs encaissés par le bouclier', fm(t('sA') + t('sC'))), line('Nuages 4D absorbés', fm(t('gz'))),
+    o.push(card(ttl('Défense', `${elDur(S.sec)} au combat`), line('Survie moyenne', elDur(S.sec / S.n)), line('Tirs esquivés', `${fm(t('es'))} · ${elDec(t('es') / S.n)} par bataille`), line('Tirs arrêtés par le bouclier', fm(t('sT'))), line('Chocs encaissés par le bouclier', fm(t('sA') + t('sC'))), line('Nuages 4D absorbés', fm(t('gz'))), line('Zones perdues', fm(t('zP'))),
       Object.keys(S.mo).length ? el('div', { style: 'margin-top:12px' }, el('div', { style: `font-size:12px;font-weight:700;color:${dim};margin-bottom:6px` }, 'Ce qui t’a détruit'), bars(Object.entries(S.mo).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k[0].toUpperCase() + k.slice(1), v]), `rgb(${Z})`)) : null));
     o.push(card(ttl('Pilotage'), line('Distance parcourue', `${elDec((t('d')) / 1000)} km`), line('Planètes et lunes frôlées', fm(t('fA'))), line('Étoiles frôlées', fm(t('fE'))), line('Trous noirs frôlés', fm(t('fT'))), line('Temps sous poussée Gamma', elDur(t('gm')))));
     { const list = el('div'), show = all => { list.replaceChildren(...fleet.slice(0, all ? 99 : 5).map(([m, n, w, k], i) => el('div', { style: 'display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid rgba(255,255,255,.06)' }, elShipPic(m, 58, 32), el('div', { style: 'flex:1;min-width:0' }, el('div', { style: 'display:flex;justify-content:space-between;gap:8px;font-size:13.5px;margin-bottom:5px' }, el('b', {}, CRU_LABEL[m]), el('span', { style: `color:${dim};white-space:nowrap` }, `${n} bataille${n > 1 ? 's' : ''}`)), bar(n / fleet[0][1], i ? 'rgba(255,255,255,.45)' : gr, 5), el('div', { style: `font-size:11.5px;color:${dim};margin-top:4px` }, `${w} victoire${w > 1 ? 's' : ''} · ${k} détruit${k > 1 ? 's' : ''}`)))), ...(fleet.length > 5 && !all ? [el('button', { style: 'width:100%;margin-top:8px;min-height:40px;font-size:13px', onclick: () => show(true) }, `Voir les ${fleet.length} croiseurs`)] : [])); }; show(false);

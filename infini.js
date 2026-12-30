@@ -2942,7 +2942,7 @@ function lasRay(l) {
       if (!b || b.gone || b.star || b.bh || (b.i === 0 && infMode) || b.i >= l.nB || L.planets[b.i].inv || l.cutB.includes(b.i) || sP.has(b.i)) continue;
       const dx = b.x - x0, dy = b.y - y0, along = dx * hx + dy * hy, off = Math.abs(dx * hy - dy * hx); if (off >= b.r) continue;
       const t = along - Math.sqrt(b.r * b.r - off * off); if (t > 0 && t < end) { sP.add(b.i); cutP.push([b.i, x0 + hx * t, y0 + hy * t, hx, hy]); } }
-    for (const o of infCru) { if (o.id === l.cid || o.dead || !o.in || sC.has(o) || (l.shd && o.el === l.shd)) continue; // les croiseurs traversés
+    for (const o of infCru) { if (o.id === l.cid || o.dead || !o.in || sC.has(o) || (l.shd && o.el === l.shd) || (l.wo && l.wo.has(o))) continue; // les croiseurs traversés (« Élite » : un tir ne blesse un croiseur qu'une fois)
       const dx = o.x - x0, dy = o.y - y0, along = dx * hx + dy * hy, off = Math.abs(dx * hy - dy * hx), rr = o.len * 0.55; if (along + rr <= 0 || off >= rr) continue;
       if (l.el) { const t = elHull(o, x0, y0, hx, hy, end); if (t >= 0) { sC.add(o); cutC.push([o, x0 + hx * t, y0 + hy * t, hx, hy]); } continue; }
       const st = o.len / o.gw; for (let t = Math.max(0, along - rr); t < Math.min(end, along + rr); t += st) if (cruCellHit(o, x0 + hx * t, y0 + hy * t)) { sC.add(o); cutC.push([o, x0 + hx * t, y0 + hy * t, hx, hy]); break; } }
@@ -2953,8 +2953,8 @@ function lasRay(l) {
       if (tw < Infinity) { sW.add(w); cutW.push([w, x0 + hx * tw, y0 + hy * tw, hx, hy]); } }
   }
   for (const [w, x, y, hx, hy] of cutW) wreckSlice(w, x, y, hx, hy, l.key);
-  if (l.el) { for (const q of cutC) elHit(l, q[0]); for (const q of cutP) elCut(l, q[0]); }
-  for (const [o, x, y, hx, hy] of cutC) { const n0 = wrecks.length; cruSlice(o, x, y, hx, hy, true); for (let k = n0; k < wrecks.length; k++) wrecks[k].lasK = l.key; }
+  if (l.el) { for (const q of cutC) { const o = q[0]; if (o.el && !o.suck && elWound(o, q[1], q[2], q[3], q[4], o.len / o.gw * 0.75, l.el, l.key)) { q[5] = 1; (l.wo = l.wo || new Set()).add(o); elZHit(l, 'hL', o, true); } else elHit(l, o); } /* (zones : voir elWound) */ for (const q of cutP) elCut(l, q[0]); }
+  for (const [o, x, y, hx, hy, w] of cutC) { if (w) continue; const n0 = wrecks.length; cruSlice(o, x, y, hx, hy, true); for (let k = n0; k < wrecks.length; k++) wrecks[k].lasK = l.key; }
   for (const [i, x, y, hx, hy] of cutP) { l.cutB.push(i); if (l.el) { const D = dynBody(i); (D.own = D.own || {})[i] = l.el; } /* « Élite » : les morceaux sont à celui qui a tiré */ cruLaserCut(i, x, y, hx, hy); }
   if (l.el) elBeltCut(l);
 }
@@ -3126,6 +3126,7 @@ function cruStarEat(o, S, dt) {
   if (o.cells.length < 12) { cruDust(o, o.cells, S); o.dead = true; o.gone = true; flashes.push({ x: o.x, y: o.y, r: 24 + o.len * 0.06, t0: performance.now(), rgb: '255,220,170', dur: 450 }); return; }
   { let mx = 0, my = 0; for (const q of o.cells) { mx += q[0] + 0.5; my += q[1] + 0.5; } o.cen = [(mx / o.cells.length / o.gw - 0.5) * o.len, (my / o.cells.length / o.gh - 0.5) * o.wd]; }
   // l'étoile l'a traversé de part en part : les parties séparées deviennent des morceaux indépendants, dévorés à leur tour
+  if (o.el) { elBurn(o, S); return; } // (« Élite » : dégâts par zones)
   if (cruRingCut(o, S)) return; // (l'étoile au milieu de la coque : l'anneau qui reste se rompt)
   if (cruSplit(o, S)) return;
   cruRender(o);
@@ -3207,6 +3208,7 @@ function cruLensEat(o, S, dt) {
   if (o.cells.length < 12) { cruDust(o, o.cells, S); o.dead = true; o.gone = true; flashes.push({ x: o.x, y: o.y, r: 24 + o.len * 0.06, t0: performance.now(), rgb: '255,220,170', dur: 450 }); return; }
   { let mx = 0, my = 0; for (const q of o.cells) { mx += q[0] + 0.5; my += q[1] + 0.5; } o.cen = [(mx / o.cells.length / o.gw - 0.5) * o.len, (my / o.cells.length / o.gh - 0.5) * o.wd]; }
   if (out.size) { const l = cruComps(o.cells, 8); if (cruIsCut(o, l, 8)) { cruLensPieces(o, l, cruSrc(o).F, o.id, S, cvx, cvy, o.w || 0, 1, 1); return; } }
+  if (o.el) elZoneChk(o, null, 0.7);
   cruRender(o);
 }
 function cruLensPieces(o, parts, F, cid, S, vx, vy, vw, hits, lv) { // les parties séparées s'écartent les unes des autres ; les miettes partent en grains
