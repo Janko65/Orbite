@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 602; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 603; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -5904,7 +5904,7 @@ function drawHomeTitle(ty) {
       ctx.beginPath(); ctx.moveTo(tip - 10 - k * 2, ty - h); ctx.quadraticCurveTo(tip - 4, ty - h * 0.35, tip, ty); ctx.quadraticCurveTo(tip - 4, ty + h * 0.35, tip - 10 - k * 2, ty + h); ctx.stroke();
     }
   }
-  if (aE > 0) elTitle(ty, aE);
+  if (aE > 0 && typeof elTitle === 'function') elTitle(ty, aE); // (première image : ce fichier n'est pas encore chargé)
   ctx.restore();
 }
 function drawHome() {
@@ -6839,7 +6839,7 @@ function frame(now) {
   while (acc >= DT && n < 6) { if (inWorld() && (!document.querySelector('.modal') || (eliteMode && netOn())) && !(infMode && infRewind && infRewind.ph === 'back')) tick(); acc -= DT; n++; } // jeu en pause sous une fenêtre
   if (n === 6) acc = 0;
   stateT += fdt;
-  { const w = screen === 'game' && !loopSlow; if (w !== wakeWant) keepAwake(w); } // (en pause sous une fenêtre : l'écran peut s'éteindre normalement)
+  { const w = (screen === 'game' && !loopSlow) || (typeof netOn === 'function' && netOn() && !!net.ui); if (w !== wakeWant) keepAwake(w); } // (en pause sous une fenêtre : l'écran peut s'éteindre normalement ; dans un salon, il reste allumé)
   infRetex(); if (eliteMode && netGuest()) netMove(fdt); else { moveWrecks(fdt); moveBigBlobs(fdt); moveFlyRocks(fdt); } moveSparks(fdt);
   const starsHere = !!(B && B.some(b => b.star && !b.gone)); // une étoile : les débris qui l'approchent seront happés
   const live = B && infMode ? B.filter(b => !b.gone) : B, hitList = live && bigBlobs.length ? live.concat(bigBlobs) : live, capOf = new Map(); // obstacles des débris, et portée du canal de chaque étoile : une fois par image, pas par grain
@@ -6982,6 +6982,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 <script src="editeur.js"></script>
 <script src="infini.js"></script>
 <script src="elite.js"></script>
+<script src="qr.js"></script>
 <script src="enligne.js"></script>
 <script src="stats.js"></script>
 </body>

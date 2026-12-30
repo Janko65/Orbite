@@ -20,7 +20,7 @@ function elSClear() { // efface la progression « Élite » (le croiseur, le pse
 
 // ----- le décompte -----
 const elZIn = (o, k, n) => { if (k[0] === '=') o[k] = n; else o[k] = k[0] === '^' ? Math.max(o[k] || 0, n) : (o[k] || 0) + n; };
-function elZ(s, k, n = 1) { const A = elA; if (!A || !s || !k) return; if (s.me) { if (!A.end) elZIn(A.z || (A.z = {}), k, n); } else if (s.net && netHost() && net.h) elZIn(net.h.z || (net.h.z = {}), k, n); }
+function elZ(s, k, n = 1) { const A = elA; if (!A || !s || !k) return; if (s.me) { if (!A.end) elZIn(A.z || (A.z = {}), k, n); } else if (s.np && s.np.h) elZIn(s.np.h.z || (s.np.h.z = {}), k, n); }
 const EL_ZT = { 'Tir esquivé': 'es', 'Frôlement': 'fA', 'Étoile frôlée': 'fE', 'Trou noir frôlé': 'fT', 'Lune détruite': 'cL', 'Planète détruite': 'cP', 'Touché par un débris': 'dT' };
 const EL_ZA = { laser: 'kL', boule: 'kB', ' au bouclier': 'kS', ' par un débris': 'kD' }, EL_ZM = { laser: 'laser', boule: 'boule', ' au bouclier': 'bouclier', ' par un débris': 'débris', choc: 'collision', 'trou noir': 'trou noir', 'étoile': 'étoile', astre: 'planète' };
 function elZKill(by, s, how) { elZ(by, 'k'); elZ(by, EL_ZA[how]); elZ(by, s.hu ? 'kH' : 'n' + s.lv); elZ(by, 'm' + s.c.m); }
