@@ -411,7 +411,7 @@ function elTick() {
   const live = A.ships.filter(s => !s.c.dead);
   if (wt >= A.go) { if (!A.sd && !A.tr && live.length === 2) { A.sd = true; A.sdT = wt; }
     for (const s of live) { if (A.tr && !s.me) { const k = Math.exp(-0.7 * DT); s.c.dvx *= k; s.c.dvy *= k; s.c.w *= k; continue; } /* (entraînement : inerte ; poussé, il s'arrête peu à peu) */ if (!s.hu) elBrain(s, live); elSight(s, live); if (s.me) elPilot(s); else if (s.net) elPilot(s, netJets(s)); else if (elLock(s)) { s.gv = null; s.rv = 0; elGamma(s); elFly(s, 0, 0, null); } else { elBotGamma(s, live); if (s.z) { if (s.gv && elOff(s, s.gv.x, s.gv.y)) s.gv = null; if (s.z & 1) s.rv = 0; } elGamma(s); if (s.gmOn) { s.rv = 0; elFly(s, 0, 0, null); } else elFly(s, s.z & 2 ? 0 : s.gz, s.z & 1 ? 0 : s.br, elTurnTo(s, s.ta), EL_BOTS[s.lv].turn); } } }
-  for (const s of live) elBounce(s); elShips(live);
+  elHot(live); for (const s of live) elBounce(s); elShips(live);
   infCruTick();
   for (const s of A.ships) if (s.c.dead && s.deadT === undefined) elDied(s);
   elGasTick(); for (const s of live) if (!s.c.dead && (!A.tr || s.me)) elGas(s); if (A.tr) elTrnTick();
@@ -680,6 +680,15 @@ function sawShips(q) { // vrai si un bouclier l'arrête
 }
 // l'entaille se voit tout de suite, au plus près de la boule : on l'efface dans l'image déjà prête du morceau (et dans ses copies éclairées), bord
 // arrondi et incandescent compris, au lieu de refaire toute l'image. Un morceau qui se détache reprend de même son bout d'image
+function elHot(live) { // la boule qui se charge au bout du nez détruit ce qu'elle touche, comme une boule lancée, d'autant plus large qu'elle est chargée ; il faut au moins la moitié de la charge, sinon il suffirait d'appuyer juste avant le choc (avant le choc des coques : si elle tue, on ne rencontre plus qu'une épave)
+  const l = live.filter(s => s.ch !== null && wt - s.ch >= EL_CHARGE / 2 && !s.c.dead && s.c.in && !s.c.suck).map(s => { // (tous ensemble : deux croiseurs nez à nez se détruisent l'un l'autre, quel que soit l'ordre)
+    const c = s.c, k = Math.min(1, (wt - s.ch) / EL_CHARGE), r = 4 + 24 * k * k * (3 - 2 * k), d = c.len / 2 + r * 0.7, rx = Math.cos(c.a) * d, ry = Math.sin(c.a) * d, vx = c.dvx - c.w * ry, vy = c.dvy + c.w * rx, v = hyp(vx, vy); let q = s.oq;
+    if (!q || q.t0 !== s.ch) q = s.oq = { el: s, k: s.k, cid: c.id, t0: s.ch, rgb: c.las, orb: 3, n: 0, d: 0, nB: L.planets.length, cut: new Set(), P: null, end: 0, near: new Map() };
+    q.px = q.x ?? c.x + rx; q.py = q.y ?? c.y + ry; q.x = c.x + rx; q.y = c.y + ry; q.r = q.r0 = r; q.v = v; q.hx = v > 0.01 ? vx / v : Math.cos(c.a); q.hy = v > 0.01 ? vy / v : Math.sin(c.a); q.n++; return q; });
+  for (const q of l) { const s = q.el; if (sawShips(q)) { if (s.ch !== null) { s.ch = null; s.rl[+s.md] = wt + elRld(s.md); if (!s.hu) s.cd = wt + elRnd(1, 2.5); } continue; } // (un bouclier 4D l'arrête : la charge est perdue)
+    for (const w of wrecks.slice()) if (w.cru !== q.cid) sawWreck(q, w); if (q.n % 3 === 0) sawBodies(q); }
+  if (l.length && wrecks.some(w => w.dead)) wrecks = wrecks.filter(w => !w.dead);
+}
 function sawMark(q, w, lx, ly) { // le chemin de la boule dans le repère de la coque
   const G = q.gp || (q.gp = new Map()), x = lx + w.ox, y = ly + w.oy, o = G.get(w) || [x, y]; G.set(w, [x, y]); if (w.cv) (w.swQ = w.swQ || []).push([o[0], o[1], x, y, q.r]); w.swT = performance.now(); w.swM = true;
 }
