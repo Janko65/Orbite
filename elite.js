@@ -722,8 +722,7 @@ function sawDraw(now) { for (const q of infSaws) { if (!eliteMode && !homeBg) co
 function elBounce(s) {
   const c = s.c, on = s.bo !== undefined && wt - s.bo < 2; if (c.dead || !c.in || c.suck || c.out || !(on || s.g4 >= 1)) return;
   for (const b of B) { if (!b || b.gone || b.star || b.bh || hyp(b.x - c.x, b.y - c.y) > b.r + EL_SHD + c.len * 0.6) continue;
-    let m = 1e9, hx = 0, hy = 0; for (const [lx, ly] of c.pts) { const [x, y] = cruWorld(c, lx, ly), d = hyp(x - b.x, y - b.y); if (d < m) { m = d; hx = x; hy = y; } }
-    const op = Math.max(c.len / c.gw, on ? elOpen(s) : 0), gap = m - b.r - op; if (gap > 0) continue; const nx = (hx - b.x) / (m || 1), ny = (hy - b.y) / (m || 1), rx = hx - nx * op - c.x, ry = hy - ny * op - c.y; // (point de contact : la coque, puis le bord du champ gonflé)
+    const op = Math.max(c.len / c.gw, on ? elOpen(s) : 0), { g: gap, hx, hy, nx, ny } = cruOnBody(c, b, op); if (gap > 0) continue; const rx = hx - nx * op - c.x, ry = hy - ny * op - c.y; // (point de contact : la coque, puis le bord du champ gonflé)
     const vn = (c.dvx - c.w * ry - (b.vx || 0)) * nx + (c.dvy + c.w * rx - (b.vy || 0)) * ny, I = c.len * c.len / 12, rn = rx * ny - ry * nx; c.x -= nx * gap; c.y -= ny * gap; if (vn >= 0) continue;
     const j = Math.max(-1.75 * vn, 26 - vn) / (1 + rn * rn / I); c.dvx += nx * j; c.dvy += ny * j; { const w = c.w + rn * j / I, sg = Math.abs(w) > 0.05 ? Math.sign(w) : s.side; c.w = sg * Math.max(0.45, Math.min(0.85, Math.abs(w))); } // (de plein fouet : il pivote quand même, pour ne pas repartir droit dedans)
     elRock(c, b); if (!on) { s.g4 = 0; s.bo = wt; elZ(s, 'sA'); } if (!on || !s.sh || performance.now() - s.sh.t > 500) elSpark(s, hx - nx * op, hy - ny * op, nx, ny, 70, on ? null : [hx - nx * EL_SHD, hy - ny * EL_SHD]); return; }
@@ -733,12 +732,12 @@ function elBounce(s) {
 const EL_BUMP = EL_VAX / 3 + 2; // vitesse d'approche (m/s) : un tiers de la plus grande vitesse, soit toute la vitesse de manœuvre
 const elBumpV = (c, b, nx, ny) => { const x = c.dvx - (b.vx || 0), y = c.dvy - (b.vy || 0); return hyp(x * nx + y * ny, (x * ny - y * nx) * 0.5); }; // (sa rotation ne compte pas, et frôler compte moitié moins)
 function elBump(c, b) { // 0 : il casse ; 1 : il encaisse ; 2 : il se dégage
-  const s = c.el, on = s.bu !== undefined && wt - s.bu < 1; let m = 1e9, hx = 0, hy = 0, zo = 0; for (const [lx, ly] of c.pts) { const [x, y] = cruWorld(c, lx, ly), d = hyp(x - b.x, y - b.y); if (d < m) { m = d; hx = x; hy = y; zo = elZoneAt(c.m, lx / c.len + 0.5, ly / c.wd * 2); } }
-  const nx = (hx - b.x) / (m || 1), ny = (hy - b.y) / (m || 1), rx = hx - c.x, ry = hy - c.y, ux = c.dvx - c.w * ry - (b.vx || 0), uy = c.dvy + c.w * rx - (b.vy || 0), vn = ux * nx + uy * ny, vt = Math.abs(uy * nx - ux * ny), gap = m - b.r - c.len / c.gw;
+  const s = c.el, on = s.bu !== undefined && wt - s.bu < 1, { g: gap, hx, hy, nx, ny, lx, ly } = b.T || cruOnBody(c, b, c.len / c.gw), zo = elZoneAt(c.m, lx / c.len + 0.5, ly / c.wd * 2);
+  const rx = hx - c.x, ry = hy - c.y, ux = c.dvx - c.w * ry - (b.vx || 0), uy = c.dvy + c.w * rx - (b.vy || 0), vn = ux * nx + uy * ny, vt = Math.abs(uy * nx - ux * ny);
   if (!on && (vn < -0.3 || gap < -8) && (elBumpV(c, b, nx, ny) >= EL_BUMP || c.cells.length < 60 || gap < -40)) return 0;
   c.x -= nx * gap; c.y -= ny * gap; if (vn >= 0) return 2;
   const I = c.len * c.len / 12, rn = rx * ny - ry * nx, j = Math.max(-1.35 * vn, 9 - vn) / (1 + rn * rn / I); c.dvx += nx * j; c.dvy += ny * j; c.w = Math.max(-0.35, Math.min(0.35, c.w + rn * j / I)); if (on || vn > -0.3) return 2;
-  s.bu = wt; const ix = b.x + nx * b.r, iy = b.y + ny * b.r, cs = Math.max(0.6, c.len / c.gw * scale * 0.5), own = L._dyn && L._dyn.own && L._dyn.own[b.i]; elCrush(c, zo, hx, hy, own && own !== s && !own.c.dead ? own : null); cruCkHit(c, new Map(c.cells.map(q => [q[0] * 1000 + q[1], q[2]])), cruSrc(c).F, hx, hy, 20, nx, ny);
+  s.bu = wt; const ix = hx, iy = hy, cs = Math.max(0.6, c.len / c.gw * scale * 0.5), own = L._dyn && L._dyn.own && L._dyn.own[b.i]; elCrush(c, zo, hx, hy, own && own !== s && !own.c.dead ? own : null); cruCkHit(c, new Map(c.cells.map(q => [q[0] * 1000 + q[1], q[2]])), cruSrc(c).F, hx, hy, 20, nx, ny);
   const z = c.ck && c.ck[c.ck.length - 1]; if (z) { const l = z.lines[0]; while (l.t.length < l.p.length * 0.6) l.t.push(wt); cruCkShow(c); } // (la fissure se voit)
   cruImpact(c, b, hx, hy, 0.3); cruSoftFx(ix, iy, nx, ny, c.dvx, c.dvy, 14 - vn, c.cells[c.cells.length >> 1][2], cs); cruEmbers(() => ({ x: ix, y: iy }), c.dvx, c.dvy, 26, 24, cs, nx, ny); return 1;
 }

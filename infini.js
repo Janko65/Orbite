@@ -1958,6 +1958,17 @@ function cruPredCut(pr, dt) { // la trajectoire prévue touche-t-elle un croiseu
   return pr;
 }
 const cruWorld = (c, lx, ly) => { const ca = Math.cos(c.a), sa = Math.sin(c.a); return [c.x + lx * ca - ly * sa, c.y + lx * sa + ly * ca]; };
+function cruOnBody(c, b, op) { // où la coque c touche-t-elle l'astre b, tel qu'il est (coupé, creusé) ? g : l'écart, moins op (négatif : contact) ; hx, hy : le point de la coque ; r : le rayon de l'astre à cet endroit ; nx, ny : la pente de sa surface
+  let g = 1e9, hx = 0, hy = 0, r = b.r, lx = 0, ly = 0; for (const p of c.pts) { const [x, y] = cruWorld(c, p[0], p[1]), s = surfR(b, x - b.x, y - b.y), e = hyp(x - b.x, y - b.y) - s - op; if (e < g) { g = e; hx = x; hy = y; r = s; lx = p[0]; ly = p[1]; } }
+  if (g >= 0 && b.h) for (let k = 0; k < PROF_N; k++) { const a = k / PROF_N * Math.PI * 2, x = b.x + Math.cos(a) * b.h[k], y = b.y + Math.sin(a) * b.h[k]; if (!cruInside(c, x, y, 0)) continue; g = -0.01; hx = x; hy = y; r = b.h[k]; [lx, ly] = cruLocal(c, x, y); break; } // (un angle vif de l'astre, entre deux points de la coque)
+  let nx = hx - b.x, ny = hy - b.y; const d = hyp(nx, ny) || 1; nx /= d; ny /= d;
+  if (b.h && g < 0) { const a = Math.atan2(ny, nx), e = Math.PI * 2 / PROF_N, P = q => { const u = Math.cos(q), v = Math.sin(q), s = surfR(b, u, v); return [u * s, v * s]; }, [x0, y0] = P(a - e), [x1, y1] = P(a + e), l = hyp(x1 - x0, y1 - y0) || 1, mx = (y1 - y0) / l, my = -(x1 - x0) / l; if (mx * nx + my * ny > 0.2) { nx = mx; ny = my; } }
+  return { g, hx, hy, r, nx, ny, lx, ly };
+}
+function bodyRay(b, x, y, hx, hy) { // distance à laquelle un rayon entre dans la planète b, telle qu'elle est (coupée, creusée) ; -1 : il passe à côté
+  const dx = b.x - x, dy = b.y - y, al = dx * hx + dy * hy, off = Math.abs(dx * hy - dy * hx); if (off >= b.r) return -1; const m = Math.sqrt(b.r * b.r - off * off); if (!b.h) return al - m;
+  const st = Math.max(1.5, b.r / 45), inn = t => { const u = x + hx * t - b.x, v = y + hy * t - b.y; return hyp(u, v) < surfR(b, u, v); }; for (let t = Math.max(0, al - m); t <= al + m; t += st) if (inn(t)) { let a = t - st, z = t; for (let k = 0; k < 5; k++) { const q = (a + z) / 2; if (inn(q)) z = q; else a = q; } return z; } return -1;
+}
 function cruInside(c, x, y, m) { // le point (x, y), élargi de m, touche-t-il la coque ?
   if (Math.abs(x - c.x) > c.len * 0.55 + m || Math.abs(y - c.y) > c.len * 0.55 + m) return false;
   const [lx, ly] = cruLocal(c, x, y), cw = c.len / c.gw, ch = c.wd / c.gh, ci = (lx / c.len + 0.5) * c.gw, cj = (ly / c.wd + 0.5) * c.gh, mi = Math.ceil(m / cw), mj = Math.ceil(m / ch);
@@ -2075,11 +2086,12 @@ function infCruTick() {
     }
     if (c.dead || c.suck || c.inLens) continue; // (dans la lentille d'un trou noir : il ne tire plus)
     // l'environnement : un astre, une étoile, un trou noir ou une ceinture qui touche la coque le détruit
-    for (const b of B) {
+    for (let b of B) {
       if (!b || b.gone || b.star || hyp(b.x - c.x, b.y - c.y) > b.r + c.len * 0.55) continue; // (les étoiles : voir plus haut)
       if (c.el && !b.bh && !c.out && elSafe(c.el)) continue; // (bouclier 4D : voir elBounce)
       let hx = 0, hy = 0;
-      if (c.pts.some(([lx, ly]) => { const [x, y] = cruWorld(c, lx, ly); hx = x; hy = y; return hyp(x - b.x, y - b.y) < b.r + c.len / c.gw; })) { // l'astre entame la coque, au fur et à mesure qu'il avance
+      if (b.h && (c.el || infMode)) { const T = cruOnBody(c, b, c.len / c.gw); if (T.g >= 0) continue; b = { ...b, r: T.r, T }; hx = T.hx; hy = T.hy; } // astre creusé ou coupé : sa vraie surface, à l'endroit du contact (et non le cercle qui l'entoure)
+      if (b.T || c.pts.some(([lx, ly]) => { const [x, y] = cruWorld(c, lx, ly); hx = x; hy = y; return hyp(x - b.x, y - b.y) < b.r + c.len / c.gw; })) { // l'astre entame la coque, au fur et à mesure qu'il avance
         const nc = c.cells.length, sf = c.el && !b.bh ? elBump(c, b) : cruSoft(c, b, hx, hy); if (sf && c.el) elRock(c, b, nc); if (sf === 1) break; if (sf === 2) continue; // choc doux : la coque se fissure seulement (voir cruSoft)
         cruImpact(c, b, hx, hy);
         const d = hyp(hx - b.x, hy - b.y) || 1, nx = (hx - b.x) / d, ny = (hy - b.y) / d;
@@ -2908,7 +2920,7 @@ function lasPath(x, y, hx, hy, cap = 0, thru = false) { // (thru : la boule, qui
     if (t < end) { end = t; H = b.bh ? b : null; stop = b.bh ? 'hole' : 'star'; } }
   if (eliteMode) for (const b of B) { if (!b || b.gone || b.star || b.bh) continue; const inv = !!L.planets[b.i].inv; if (thru && !inv) continue; // « Élite » : une planète ou une lune arrête le rayon (elle est détruite, mais protège ce qui est derrière)
     const dx = b.x - x, dy = b.y - y, along = dx * hx + dy * hy, off = Math.abs(dx * hy - dy * hx); if (along <= 0 || off >= b.r) continue;
-    const t = along - Math.sqrt(b.r * b.r - off * off) + 0.5; if (t > 0 && t < end) { end = t; H = null; stop = inv ? 'star' : 'astre'; } } // (indestructible : le tir s'y arrête, comme sur une étoile)
+    const t0 = bodyRay(b, x, y, hx, hy); if (t0 < 0) continue; const t = t0 + 0.5; if (t > 0 && t < end) { end = t; H = null; stop = inv ? 'star' : 'astre'; } } // (indestructible : le tir s'y arrête, comme sur une étoile)
   x += hx * end; y += hy * end; if (end > 0) P.push([x, y]); if (!H) return { P, stop };
   // dans la lentille : de la lumière lancée dans le trou noir. Elle garde son élan et se courbe vers lui, toujours du côté où elle passe
   // (jamais dans l'autre sens, quelle que soit la rotation du trou), de plus en plus serré, puis tombe dans la même spirale ovale que les
@@ -2941,7 +2953,7 @@ function lasRay(l) {
     for (const b of B) { // les planètes et lunes traversées : chacune coupée une fois par tir
       if (!b || b.gone || b.star || b.bh || (b.i === 0 && infMode) || b.i >= l.nB || L.planets[b.i].inv || l.cutB.includes(b.i) || sP.has(b.i)) continue;
       const dx = b.x - x0, dy = b.y - y0, along = dx * hx + dy * hy, off = Math.abs(dx * hy - dy * hx); if (off >= b.r) continue;
-      const t = along - Math.sqrt(b.r * b.r - off * off); if (t > 0 && t < end) { sP.add(b.i); cutP.push([b.i, x0 + hx * t, y0 + hy * t, hx, hy]); } }
+      const t = eliteMode ? bodyRay(b, x0, y0, hx, hy) : along - Math.sqrt(b.r * b.r - off * off); if (t > 0 && t < end) { sP.add(b.i); cutP.push([b.i, x0 + hx * t, y0 + hy * t, hx, hy]); } }
     for (const o of infCru) { if (o.id === l.cid || o.dead || !o.in || sC.has(o) || (l.shd && o.el === l.shd) || (l.wo && l.wo.has(o))) continue; // les croiseurs traversés (« Élite » : un tir ne blesse un croiseur qu'une fois)
       const dx = o.x - x0, dy = o.y - y0, along = dx * hx + dy * hy, off = Math.abs(dx * hy - dy * hx), rr = o.len * 0.55; if (along + rr <= 0 || off >= rr) continue;
       if (l.el) { const t = elHull(o, x0, y0, hx, hy, end); if (t >= 0) { sC.add(o); cutC.push([o, x0 + hx * t, y0 + hy * t, hx, hy]); } continue; }
