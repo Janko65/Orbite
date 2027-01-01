@@ -213,7 +213,7 @@ function netCells([r, x], base) { const o = []; let p = 0; for (let n = 0; n < r
 
 // ----- l'hôte : après chaque pas de jeu, ce qui a changé -----
 function netFresh(a, f) { for (let k = a.length - 1; k >= 0 && !a[k]._n; k--) { a[k]._n = 1; f(a[k]); } } // les derniers arrivés d'une liste
-const NET_PK = ['rgb', 'c', 'grav', 'slide', 'tide', 'tb', 'chunk', 'mdust', 'seam', 'cru', 'rs', 'free', 'dust', 'nq', 'wait', 'magma', 'bo'];
+const NET_PK = ['rgb', 'c', 'grav', 'slide', 'tide', 'tb', 'chunk', 'rk', 'mdust', 'seam', 'cru', 'rs', 'free', 'dust', 'nq', 'wait', 'magma', 'bo'];
 function netSend() { // les effets nés à ce pas : ramassés une seule fois, pour tous ; puis chacun reçoit à son tour (un tiers des invités à chaque pas)
   const P = net.P.filter(p => p.ok && p.h); if (!P.length) return; const F = netFx();
   netFresh(flashes, q => F.f.push(q)); netFresh(shocks, q => F.o.push(q)); netFresh(infPCr, q => F.cr.push(JSON.parse(netN(q)))); netFresh(flyRocks, q => F.y.push(q)); netFresh(particles, q => { if (!(q.loc || q.ae || q.ring || q.g4 || q.life <= 0)) F.p.push(q); }); F.sp = net.sk || []; net.sk = [];
