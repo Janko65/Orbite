@@ -199,12 +199,12 @@ function stTroph({ gr, dim, fm, card, ttl, big, bar }, TR, CAT, S) {
 function stWin(K, { pic, nom, G, p, TR, CAT, S, stats, tab = 0 }) { // pic : l'image en tête ; G : les grades ; p : les points qui y mènent ; stats : ce que montre le premier onglet
   const { A, Z, gr, dim, fm, bar } = K;
   modal((box, close) => {
-    box.style.cssText += `;gap:12px;background:linear-gradient(165deg,rgba(${A},.20),rgba(10,12,19,.98) 30%,rgba(10,12,19,.98) 72%,rgba(${Z},.18)),#0a0c13;border:1px solid rgba(${Z},.4)`;
+    box.style.cssText += `;gap:12px;background:${A === Z ? `linear-gradient(rgba(${A},.1),rgba(${A},.1))` : `linear-gradient(165deg,rgba(${A},.20),rgba(10,12,19,.98) 30%,rgba(10,12,19,.98) 72%,rgba(${Z},.18))`},#0a0c13;border:1px solid rgba(${Z},.4)`;
     const gi = G.filter(g => p >= g[0]).length - 1, nx = G[gi + 1];
     const head = el('div', { style: 'display:flex;align-items:center;gap:14px' }, el('div', { style: 'flex:none;width:112px;height:74px;display:flex;align-items:center;justify-content:center;border-radius:14px;background:radial-gradient(circle at 60% 40%,rgba(255,255,255,.10),rgba(0,0,0,.35))' }, pic),
       el('div', { style: 'flex:1;min-width:0' }, el('div', { style: 'font-size:20px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap' }, nom), el('div', { style: `font-size:13px;font-weight:800;letter-spacing:.5px;background:${gr};-webkit-background-clip:text;background-clip:text;color:transparent;margin:1px 0 7px` }, G[gi][1]), bar(nx ? (p - G[gi][0]) / (nx[0] - G[gi][0]) : 1),
         el('div', { style: `font-size:11px;color:${dim};margin-top:4px` }, nx ? `${nx[1]} dans ${fm(nx[0] - p)} pts` : `${fm(p)} pts au total`)));
-    const body = el('div', { style: 'display:flex;flex-direction:column;gap:12px' }), tabs = el('div', { style: 'position:sticky;top:-18px;z-index:2;display:flex;gap:6px;margin:0 -18px;padding:10px 18px;background:#0b0d14' });
+    const body = el('div', { style: 'display:flex;flex-direction:column;gap:12px' }), tabs = el('div', { style: `position:sticky;top:-18px;z-index:2;display:flex;gap:6px;margin:0 -18px;padding:10px 18px;background:${A === Z ? `linear-gradient(rgba(${A},.1),rgba(${A},.1)),#0a0c13` : '#0b0d14'}` });
     body.style.position = 'relative'; const panes = [], pane = k => panes[k] || (panes[k] = el('div', { style: 'display:flex;flex-direction:column;gap:12px;width:100%' }, ...(k ? stTroph(K, TR, CAT, S) : stats()))), top0 = () => head.offsetHeight + 30; // (hauteur où les onglets se collent en haut)
     const paint = k => [...tabs.children].forEach((b, i) => { b.style.background = i === k ? gr : 'rgba(255,255,255,.07)'; b.style.color = i === k ? '#000' : '#fff'; });
     const rest = q => { q.style.cssText = 'display:flex;flex-direction:column;gap:12px;width:100%'; }, set = k => { const y = top0(), up = box.scrollTop > y; tab = k; paint(k); rest(pane(k)); body.style.overflow = ''; body.replaceChildren(pane(k)); if (up) box.scrollTop = y; };
@@ -229,7 +229,7 @@ function stPull(sg) { // sg : -1, le doigt monte ; 1, il descend
     end(cancel) { const ok = !cancel && (v > 0.35 || (k > 0.3 && v > -0.2)); box.style.transition = `transform .28s cubic-bezier(.2,.85,.3,1)`; m.style.transition = 'background .28s'; k = ok ? 1 : 0; put(); setTimeout(() => { if (!ok) { m.remove(); return; } box.style.transition = m.style.transition = box.style.transform = m.style.background = m.style.pointerEvents = ''; homeBg = false; }, 290); } };
 }
 function elStats(tab = 0) {
-  const S = elS, T = S.t, mc = modeColors(), K = stKit(mc.lv.rgb, mc.inf.rgb), { A, Z, gr, dim, fm, card, ttl, line, big, bars, bar } = K, t = k => T[k] || 0;
+  const S = elS, T = S.t, mc = modeColors(), K = stKit(mc.el.rgb, mc.el.rgb), { A, Z, gr, dim, fm, card, ttl, line, big, bars, bar } = K, t = k => T[k] || 0;
   const fleet = Object.entries(S.sh).map(([m, q]) => [+m, ...q]).filter(q => CRU_MODELS[q[0]]).sort((a, b) => b[1] - a[1] || b[2] - a[2]), fav = fleet.length ? fleet[0][0] : elMine().m;
   const radar = () => { const n = Math.max(1, S.n), sh = armSum(t, ARM_S); return stRadar(K, [['Attaque', t('k') / n / 3], ['Précision', sh ? armSum(t, ARM_H) / sh : 0], ['Esquive', t('es') / n / 3], ['Survie', S.sv / n], ['Bouclier', (t('sT') + t('sA') + t('sC') + t('kS')) / n], ['Pilotage', (t('fA') + 2 * t('fE') + 4 * t('fT')) / n / 5]]); };
   const stats = () => {
@@ -383,7 +383,7 @@ function infStats(tab = 0) {
 // petites barres. Tout se remplit pendant que la page arrive sous le doigt
 const homePics = {}; // vaisseau favori de chaque mode (image gardée)
 function homeRecap(c, pg, mc) {
-  const E = pg === 2, S = E ? elS : iS, G = E ? EL_GRD : INF_GRD, TR = E ? EL_TR : INF_TR, f0 = Math.max(0, 1 - Math.abs(homeP - pg)), f = f0 * f0 * (3 - 2 * f0), A = E ? mc.lv.rgb : mc.inf.rgb, Z = E ? mc.inf.rgb : mc.inf.rgb.split(',').map(v => Math.round(+v + (255 - v) * 0.45)).join(','), GO = '#ffd60a';
+  const E = pg === 2, S = E ? elS : iS, G = E ? EL_GRD : INF_GRD, TR = E ? EL_TR : INF_TR, f0 = Math.max(0, 1 - Math.abs(homeP - pg)), f = f0 * f0 * (3 - 2 * f0), A = E ? mc.el.rgb : mc.inf.rgb, Z = E ? mc.el.rgb : mc.inf.rgb.split(',').map(v => Math.round(+v + (255 - v) * 0.45)).join(','), GO = '#ffd60a';
   const gi = G.filter(g => S.pts >= g[0]).length - 1, nx = G[gi + 1], k = nx ? (S.pts - G[gi][0]) / (nx[0] - G[gi][0]) : 1, R = 27, x = c.x + 14 + R, y = c.y + 74, gr = (a, b, u) => { const g = ctx.createLinearGradient(a, 0, b, 0); g.addColorStop(0, `rgba(${A},${u})`); g.addColorStop(1, `rgba(${Z},${u})`); return g; };
   let fav = E ? elMine().m : shipKind, m = 0; for (const q in S.sh) if (S.sh[q][0] > m && (E ? CRU_MODELS[q] : SHIPS.some(s => s.id === q))) { m = S.sh[q][0]; fav = q; }
   const key = [fav, E ? elPick.pal + '|' + elPick.sk : '', dpr].join('|'); let P = homePics[pg]; if (!P || P.key !== key) { P = homePics[pg] = E ? elShipPic(+fav, 40, 26) : shipPic(fav, 34, 38); P.key = key; }

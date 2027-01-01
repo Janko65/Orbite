@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 621; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 625; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -2690,11 +2690,11 @@ try { lastMode = ['infini', 'elite'].includes(localStorage.getItem('orbite-mode'
 const setLastMode = m => { lastMode = m; try { localStorage.setItem('orbite-mode', m); } catch (e) {} if (typeof homePage !== 'undefined') { homePage = MODES.indexOf(m); if (screen !== 'home') homeP = homePage; } }; // l'accueil s'ouvre sur la page du dernier mode
 function homeLayout() {
   // trois pages qui glissent à l'horizontale : 0 = niveaux, 1 = vers l'infini, 2 = élite (homeP : position, de 0 à 2, pendant le glissé)
-  const titleY = safeTop + Math.max(42, H * 0.07), cy = titleY + 36, cw = Math.min(300, W - 48), tL = !tutoRead('orbite-tuto-lu'), tI = !tutoRead('orbite-tutoinf-lu');
+  const titleY = safeTop + Math.max(42, H * 0.07), cy = titleY + 36, cw = Math.min(300, W - 48), tL = !tutoRead('orbite-tuto-lu'), tI = !tutoRead('orbite-tutoinf-lu'), tE = !tutoRead('orbite-tutoelite-lu');
   const oL = -homeP * W, oI = (1 - homeP) * W, oE = (2 - homeP) * W, cx0 = W / 2 - cw / 2;
   const cardL = { x: cx0 + oL, y: cy, w: cw, h: tL ? 166 : 126 }, cardI = { x: cx0 + oI, y: cy, w: cw, h: tI ? 198 : 160 }, bw = Math.min(cw - 20, 230), bx = W / 2 - bw / 2;
   const bs = Math.min(112, cw * 0.37), bl = cw - 28 - bs, by = cy + 116; // « Élite » et « Vers l'infini » : le rappel des stats (homeRecap), puis les deux boutons sur une ligne
-  const cardE = { x: cx0 + oE, y: cy, w: cw, h: 160 }, cruPick = { x: cx0 + 10 + oE, y: by, w: bl, h: 32 }, elStat = { x: cx0 + 18 + bl + oE, y: by, w: bs, h: 32 };
+  const cardE = { x: cx0 + oE, y: cy, w: cw, h: tE ? 198 : 160 }, cruPick = { x: cx0 + 10 + oE, y: by, w: bl, h: 32 }, elStat = { x: cx0 + 18 + bl + oE, y: by, w: bs, h: 32 };
   const editor = { x: bx + oL, y: cy + (tL ? 122 : 82), w: bw, h: 32 }, defi = { x: cx0 + 10 + oI, y: by, w: bl, h: 32 }, infStat = { x: cx0 + 18 + bl + oI, y: by, w: bs, h: 32 }; // « Défis » : même place, sur la carte « Vers l'infini » // « Créer / partager » : dans la carte des niveaux, comme le tutoriel // « Créer / partager » : sur la page des niveaux seulement
   // la Terre en bas : le bouton Jouer/Continuer est posé dessus, le vaisseau au sommet (touchable : ouvre le choix du vaisseau)
   const R = Math.min(W * 0.75, 340), py = H + R * 0.5, cap = R * 0.5, topY = cy + 206; // sous les cartes (taille du vaisseau stable, tutoriels lus ou non)
@@ -2703,7 +2703,7 @@ function homeLayout() {
   const u = Math.max(1.6, Math.min(5, ((py - R) - (topY + 30)) / 19)), sy = py - R - 8.6 * u, k = measureShip(shipKind);
   const ship = { cx: W / 2, cy: sy, u, R, py, x: W / 2 + k.l * u - 12, y: sy + k.t * u - 12, w: (k.r - k.l) * u + 24, h: (k.b - k.t) * u + 24 };
   return { titleY, ship, play, cardL, cardI, cardE, cruPick, elStat,
-    tuto: tL ? { x: bx + oL, y: cy + 82, w: bw, h: 32 } : { x: 0, y: 0, w: 0, h: 0 }, tutoInf: tI ? { x: bx + oI, y: cy + 156, w: bw, h: 32 } : { x: 0, y: 0, w: 0, h: 0 },
+    tuto: tL ? { x: bx + oL, y: cy + 82, w: bw, h: 32 } : { x: 0, y: 0, w: 0, h: 0 }, tutoInf: tI ? { x: bx + oI, y: cy + 156, w: bw, h: 32 } : { x: 0, y: 0, w: 0, h: 0 }, tutoEl: tE ? { x: bx + oE, y: cy + 156, w: bw, h: 32 } : { x: 0, y: 0, w: 0, h: 0 },
     dots: { x: W / 2, y: (py - R + base - 48) / 2 + 4 },
     editor, defi, infStat,
     save: { x: W - 56, y: base - 46, w: 44, h: 44 }, gfx: { x: 12, y: base - 46, w: 44, h: 44 } }; // disquette : sauvegarder / récupérer ; engrenage : réglages graphiques
@@ -2796,10 +2796,11 @@ function openSaveModal() {
 }
 
 function homeTap(e) { // appui court sur l'accueil
-    { const hl = homeLayout(); if ([playBtn(), hl.tuto, hl.tutoInf, editorBtn(), hl.defi, hl.save, hl.gfx, hl.ship, hl.cruPick, hl.elStat, hl.infStat].some(bx => inBox(e, bx)) && !(homePage && inBox(e, playBtn()))) homeBg = false; } // (Jouer « Vers l'infini » : la scène reste pendant le passage) // un bouton : l'animation s'arrête (nouvelle au retour)
+    { const hl = homeLayout(); if ([playBtn(), hl.tuto, hl.tutoInf, hl.tutoEl, editorBtn(), hl.defi, hl.save, hl.gfx, hl.ship, hl.cruPick, hl.elStat, hl.infStat].some(bx => inBox(e, bx)) && !(homePage && inBox(e, playBtn()))) homeBg = false; } // (Jouer « Vers l'infini » : la scène reste pendant le passage) // un bouton : l'animation s'arrête (nouvelle au retour)
     if (inBox(e, playBtn())) { if (homePage === 2) elPlay(); else if (homePage) homeToInf(); else screen = 'levels'; } // le mode de la page affichée
     else if (inBox(e, homeLayout().tuto)) openTutorial();
     else if (inBox(e, homeLayout().tutoInf)) infTutorial();
+    else if (inBox(e, homeLayout().tutoEl)) elTutorial();
     else if (inBox(e, editorBtn())) openEditorLogin();
     else if (inBox(e, homeLayout().defi)) infDefiModal();
     else if (inBox(e, homeLayout().cruPick)) elPicker();
@@ -2813,13 +2814,14 @@ function homeTap(e) { // appui court sur l'accueil
     }
 }
 
-function clearProgress(mode) { // un seul mode de jeu à la fois : les deux autres ne sont pas touchés
-  if (mode === 'infini') { confirmBox('Effacer ta progression « Vers l’infini » (records, statistiques et trophées) ? Les niveaux et Élite ne changent pas.', iSClear, 'Effacer'); return; }
-  if (mode === 'elite') { confirmBox('Effacer ta progression « Élite » (score max, dernières batailles, statistiques et trophées) ? Les niveaux et « Vers l’infini » ne changent pas.', elSClear, 'Effacer'); return; }
+function clearProgress(mode, done = () => {}) { // un seul mode de jeu à la fois : les deux autres ne sont pas touchés
+  if (mode === 'infini') { confirmBox('Effacer ta progression « Vers l’infini » (records, statistiques et trophées) ? Les niveaux et Élite ne changent pas.', () => { iSClear(); done(); }, 'Effacer'); return; }
+  if (mode === 'elite') { confirmBox('Effacer ta progression « Élite » (score max, dernières batailles, statistiques et trophées) ? Les niveaux et « Vers l’infini » ne changent pas.', () => { elSClear(); done(); }, 'Effacer'); return; }
   confirmBox('Effacer ta progression des niveaux (étoiles et niveau atteint) ? « Vers l’infini » et Élite ne changent pas.', () => {
     medals = {}; lvl = 0; opened = new Set();
     for (const k of ['mine', 'recus']) { const a = persoList(k); a.forEach(l => delete l.stars); persoSave(k, a); }
     try { localStorage.removeItem('orbite-medailles'); localStorage.removeItem('orbite-niveau'); localStorage.removeItem('orbite-ouverts'); } catch (e) {}
+    done();
   }, 'Effacer');
 }
 
@@ -2834,7 +2836,7 @@ async function checkUpdate() {
     const nw = reg.installing || reg.waiting;
     if (!nw) { updState = 'Tu as la dernière version'; return; }
     updState = 'Installation de la mise à jour…';
-    nw.addEventListener('statechange', () => { if (nw.state === 'activated') location.reload(); });
+    nw.addEventListener('statechange', () => { if (nw.state === 'activated') location.reload(); else if (nw.state === 'redundant') updState = 'Échec de l’installation, réessaie plus tard'; });
     nw.postMessage('skipWaiting');
   } catch (e) { updState = 'Vérification impossible (hors ligne ?)'; }
 }
@@ -3133,40 +3135,41 @@ function jetOrigin(ex, ey, kind = shipKind, sx = ship.x, sy = ship.y, sa = ship.
   return { x: sx + px * -ny - py * nx, y: sy + px * nx - py * ny }; /* (jetOrigin) */
 }
 // choix du vaisseau (depuis l'accueil, en touchant le vaisseau)
-function openGfx() { // réglages graphiques : chaque joueur règle selon son appareil (par défaut : la qualité actuelle)
+function openGfx() { // paramètres : graphismes (chacun règle selon son appareil ; par défaut, la qualité la plus haute), tutoriels, mise à jour, progression
   modal((box, close) => {
-    const row = (title, hint, key, opts) => {
-      const seg = el('div', { style: 'display:flex;gap:6px;margin-top:6px' });
-      const paint = () => [...seg.children].forEach((b, i) => { const on = String(opts[i][0]) === String(GFX[key]); b.style.background = on ? '#fff' : '#1c1c20'; b.style.color = on ? '#000' : '#fff'; });
-      for (const [v, t] of opts) seg.append(el('button', { style: 'flex:1;padding:9px 4px;border-radius:10px;border:1px solid rgba(255,255,255,.25);font:600 13px system-ui,-apple-system,sans-serif',
-        onclick: () => { GFX[key] = v; saveGfx(); paint(); if (key === 'sh') shadowMemo.k = ''; } }, t));
-      paint();
-      box.append(el('div', { style: 'margin:14px 0 2px;font-weight:700' }, title), el('div', { style: 'font-size:12px;opacity:.65' }, hint), seg);
+    Object.assign(box.style, { padding: '16px 14px 14px', gap: '14px', width: 'min(100%,380px)', overflow: 'hidden' }); Object.assign(box.parentElement.style, { paddingLeft: '10px', paddingRight: '10px' });
+    const dim = 'color:rgba(255,255,255,.58)', btn = 'min-height:40px;padding:0 12px;font-size:13.5px;border-radius:10px;border:0;background:rgba(255,255,255,.12);';
+    const btnT = btn + 'padding:0 clamp(5px,calc((100vw - 300px) / 5),12px);';
+    const card = (title, note, ...kids) => el('div', {}, el('div', { style: `font-size:12.5px;font-weight:700;margin:0 4px 6px;${dim}` }, title), el('div', { style: 'background:#1f1f24;border-radius:14px;padding:0 12px' }, ...kids.filter(Boolean).map((k, n) => { if (n) k.style.borderTop = '1px solid rgba(255,255,255,.08)'; return k; })), note ? el('div', { style: `font-size:12px;line-height:1.35;margin:6px 4px 0;${dim}` }, note) : null);
+    const line = (name, sub, ...kids) => el('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:56px' }, el('div', { style: 'min-width:0' }, el('div', { style: 'font-weight:600;font-size:14.5px' }, name), sub), el('div', { style: 'display:flex;gap:6px;flex:none' }, ...kids));
+    const pick = (name, key, opts) => { // un réglage : son nom à gauche, ses choix à droite
+      const seg = el('div', { style: 'display:flex;border-radius:11px;background:rgba(255,255,255,.08);padding:2px' });
+      const paint = () => [...seg.children].forEach((b, i) => { const on = String(opts[i][0]) === String(GFX[key]); b.style.background = on ? '#fff' : 'transparent'; b.style.color = on ? '#000' : 'rgba(255,255,255,.8)'; b.ariaPressed = String(on); });
+      for (const [v, t] of opts) seg.append(el('button', { style: 'min-height:40px;min-width:50px;padding:0 8px;font-size:13px;border:0;border-radius:9px', onclick: () => { GFX[key] = v; saveGfx(); paint(); if (key === 'sh') shadowMemo.k = ''; } }, t));
+      paint(); return line(name, null, seg);
     };
-    box.append(el('h3', {}, 'Graphismes'));
-    row('Ombres', 'Finesse des ombres et de leur pénombre.', 'sh', [['haute', 'Haute'], ['moyenne', 'Moyenne'], ['basse', 'Basse']]);
-    row('Particules', 'Débris, magma, poussière et éclats des impacts.', 'pa', [[1, '100 %'], [0.6, '60 %'], [0.3, '30 %']]);
-    row('Déformations', 'Contour dessiné des astres cabossés ou en fusion.', 'de', [['fin', 'Détaillées'], ['simple', 'Simplifiées']]);
-    box.append(el('div', { style: 'font-size:12px;opacity:.65;margin-top:14px' }, 'Réduire ces réglages rend le jeu plus fluide sur les appareils modestes. Ils ne changent ni le jeu ni les sauvegardes.'));
-    { // mises à jour de l'appli (déplacé depuis l'accueil)
-      const st = el('div', { style: 'font-size:12px;opacity:.8;margin-top:6px;min-height:15px;text-align:center' }, updState);
-      const poll = setInterval(() => { if (!st.isConnected) { clearInterval(poll); return; } st.textContent = updState; }, 200);
-      box.append(el('div', { style: 'margin:16px 0 2px;font-weight:700' }, 'Mises à jour'), el('div', { style: 'font-size:12px;opacity:.65' }, `Version ${APP_VERSION}`),
-        el('button', { style: 'margin-top:6px;width:100%', onclick: () => checkUpdate() }, 'Rechercher une mise à jour'), st);
-    }
-    box.append(el('div', { style: 'margin:16px 0 2px;font-weight:700' }, 'Tutoriels'), // une fois lus, ils ne sont plus que là
-      el('div', { style: 'display:flex;gap:6px;margin-top:6px' },
-        el('button', { style: 'flex:1', onclick: () => { close(); openTutorial(); } }, 'Niveaux'),
-        el('button', { style: 'flex:1', onclick: () => { close(); infTutorial(); } }, 'Vers l’infini')));
-    box.append(el('div', { style: 'margin:16px 0 2px;font-weight:700' }, 'Progression'), // déplacé depuis l'accueil
-      el('div', { style: 'font-size:12px;opacity:.65' }, 'Effacer un mode de jeu, sans toucher aux autres.'),
-      el('div', { style: 'display:flex;gap:6px;margin-top:6px' }, [['niveaux', 'Niveaux'], ['infini', 'Vers l’infini'], ['elite', 'Élite']].map(([k, t]) => el('button', { style: 'flex:1;padding:0 4px;font-size:14px;color:#ff8a80', onclick: () => { close(); clearProgress(k); } }, t))));
-    box.append(el('button', { class: 'primary', style: 'margin-top:14px;width:100%', onclick: close }, 'OK'));
+    const busy = () => /…$/.test(updState); if (!busy()) updState = ''; // (pas le résultat d'une ancienne recherche)
+    const st = el('div', { style: `font-size:12px;line-height:1.3;${dim}` }), up = el('button', { style: btn, onclick: () => { checkUpdate(); show(); } }, 'Vérifier');
+    const show = () => { st.textContent = updState; up.disabled = busy(); up.style.opacity = busy() ? 0.5 : 1; }; show();
+    const poll = setInterval(() => { if (!st.isConnected) clearInterval(poll); else show(); }, 200);
+    const wipe = (k, t) => el('button', { style: btn + 'color:#ff8a80;flex:1;padding:0 4px', onclick: e => { const b = e.currentTarget; clearProgress(k, () => { b.textContent = 'Effacé'; b.disabled = true; b.style.opacity = 0.5; }); } }, t); // (la confirmation s'ouvre par-dessus : « Annuler » ramène ici)
+    box.append(el('h3', { style: 'padding:0 4px' }, 'Paramètres'), el('div', { style: 'flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:16px' },
+      typeof setLang === 'function' && card('Langue', null, el('div', { style: 'display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:8px 0' }, LANGS.map(([k, t]) => el('button', { ariaPressed: String(lang === k), style: `min-height:40px;padding:0 2px;font-size:13px;border:0;border-radius:10px;${lang === k ? 'background:#fff;color:#000' : 'background:rgba(255,255,255,.08);color:rgba(255,255,255,.8)'}`, onclick: () => { if (lang === k) return; setLang(k); close(); openGfx(); } }, t)))),
+      card('Graphismes', 'À réduire si le jeu saccade. Aucun effet sur les règles ni les sauvegardes.',
+        pick('Ombres', 'sh', [['haute', 'Haute'], ['moyenne', 'Moy.'], ['basse', 'Basse']]),
+        pick('Particules', 'pa', [[1, '100 %'], [0.6, '60 %'], [0.3, '30 %']]),
+        pick('Astres abîmés', 'de', [['fin', 'Détaillés'], ['simple', 'Simples']])),
+      card('Aide et mise à jour', null,
+        line('Tutoriels', null, el('button', { style: btnT, onclick: () => { close(); openTutorial(); } }, 'Niveaux'), el('button', { style: btnT, onclick: () => { close(); infTutorial(); } }, 'Infinite'), el('button', { style: btnT, onclick: () => { close(); elTutorial(); } }, 'Élite')),
+        line(`Version ${APP_VERSION}`, st, up)),
+      card('Effacer ma progression', null, el('div', { style: 'display:flex;gap:6px;padding:8px 0' }, wipe('niveaux', 'Niveaux'), wipe('infini', 'Infinite'), wipe('elite', 'Élite')))),
+      el('button', { class: 'pri', onclick: close }, 'OK'));
+    const sc = box.children[1]; sc.addEventListener('touchstart', e => { if (sc.scrollTop > 0) e.stopPropagation(); }, { passive: true }); // (tirer vers le bas ne ferme la fenêtre que si la liste est tout en haut)
   });
 }
 function openShipPicker() {
   modal((box, close) => {
-    const grid = el('div', { style: 'display:grid;grid-template-columns:repeat(3,1fr);gap:10px' });
+    const grid = el('div', { style: 'display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px' });
     const tile = (on, c, name, pick) => el('div', { style: `cursor:pointer;border-radius:14px;padding:8px 4px;text-align:center;font-size:12px;background:${on ? 'rgba(255,255,255,.14)' : '#1c1c20'};border:${on ? '2px solid #fff' : '1px solid rgba(255,255,255,.15)'}`,
       onclick: () => { pick(); try { localStorage.setItem('orbite-vaisseau', shipRandom ? 'aleatoire' : shipKind); } catch (err) {} close(); } }, c, el('div', { style: 'margin-top:4px' }, name));
     { // « Aléatoire » : un point d'interrogation
@@ -3365,7 +3368,8 @@ function tick() {
   gammaTick();
   if (infMode) infGhostTick(); // fantôme : enregistrement de la partie (et lecture, en défi)
   if (infMode) infRecTick(); // recyclage en cours : la jauge Gamma descend, celle du gaz monte
-  for (let k = 0; k < SUB && !hold && !gammaOn && (launched || !sp0.spin || sp0.star); k++) {
+  if (infMode && !launched) { landed = true; groundBody = L.start.p; } // « Vers l'infini » : posé, il ne bouge pas tant qu'on n'a pas décollé (les astres voisins ne l'arrachent pas du sol)
+  else for (let k = 0; k < SUB && !hold && !gammaOn && (launched || !sp0.spin || sp0.star); k++) {
     if (th) fuel = Math.max(0, fuel - h * (th.fuel ?? th.p));
     const r = bhCore(physStep(launched ? bhSoft(snapshot(L, wt + k * h)) : B0, ship, th, h));
     if (r.crash && infMode && infCrash(r)) continue; // bouclier
@@ -5502,7 +5506,12 @@ function modeColors(kind = shipKind) {
   const A = order[0], Bc = A && order.find(q => q !== A && far(q, A));
   const pick = [A ? fit(avg(A)) : '235,235,240', Bc ? fit(avg(Bc)) : '235,235,240']; // blanc seulement en dernier recours
   const mk = rgb => ({ rgb, col: `rgb(${rgb})` });
-  return (modeColCache[kind] = { lv: mk(pick[0]), inf: mk(pick[1]) });
+  // Élite : une seule couleur, le mélange à parts égales des deux autres (en OKLab, comme l'œil les mélange), ravivée si les deux s'éteignent l'une l'autre
+  const lab = t => { const [r, g, b] = t.split(',').map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }), l = Math.cbrt(0.4122 * r + 0.5363 * g + 0.0815 * b), m = Math.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * b), q = Math.cbrt(0.0883 * r + 0.2817 * g + 0.63 * b); return [0.2105 * l + 0.7936 * m - 0.0041 * q, 1.978 * l - 2.4286 * m + 0.4506 * q, 0.0259 * l + 0.7828 * m - 0.8087 * q]; };
+  const U = lab(pick[0]), V = lab(pick[1]), M = U.map((v, k) => (v + V[k]) / 2), cm = hyp(M[1], M[2]) || 1, up = Math.max(1, Math.min(3, 0.7 * (hyp(U[1], U[2]) + hyp(V[1], V[2])) / 2 / cm)), [Lm, am, bm] = [Math.max(0.66, M[0]), M[1] * up, M[2] * up];
+  const l3 = (Lm + 0.3963 * am + 0.2158 * bm) ** 3, m3 = (Lm - 0.1056 * am - 0.0639 * bm) ** 3, s3 = (Lm - 0.0895 * am - 1.2915 * bm) ** 3;
+  const mid = [4.0767 * l3 - 3.3077 * m3 + 0.231 * s3, -1.2684 * l3 + 2.6098 * m3 - 0.3413 * s3, -0.0042 * l3 - 0.7034 * m3 + 1.7076 * s3].map(v => Math.round(255 * Math.max(0, Math.min(1, v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)))).join(',');
+  return (modeColCache[kind] = { lv: mk(pick[0]), inf: mk(pick[1]), el: mk(mid) });
 }
 function homeCard(c, col, rgb, head, big, sub, sel) { // carte d'un mode de jeu sur l'accueil (sel : le dernier mode joué, mis en avant)
   ctx.save();
@@ -5952,7 +5961,7 @@ function drawHome() {
   if (vis(hl.cardI)) homeCard(hl.cardI, mc.inf.col, mc.inf.rgb, 'VERS L’INFINI', '', '', false); if (vis(hl.cardI) && typeof homeRecap === 'function') homeRecap(hl.cardI, 1, mc);
   if (vis(hl.cardL)) { if (hl.tuto.w) homeBtn(hl.tuto, 'Tutoriel', mc.lv.rgb, false); homeBtn(hl.editor, 'Créer / partager', mc.lv.rgb, false); }
   if (vis(hl.cardI)) { if (hl.tutoInf.w) homeBtn(hl.tutoInf, 'Tutoriel', mc.inf.rgb, false); homeBtn(hl.defi, 'Défis · partager / relever', mc.inf.rgb, false); homeBtn(hl.infStat, 'Voir les stats', mc.inf.rgb, false); }
-  if (vis(hl.cardE) && typeof elCard === 'function') elCard(hl, mc);
+  if (vis(hl.cardE) && typeof elCard === 'function') { elCard(hl, mc); if (hl.tutoEl.w) homeBtn(hl.tutoEl, 'Tutoriel', mc.el.rgb, false); }
   for (let k = 0; k < 3; k++) { // les trois pages : trois points sous le vaisseau, celui de la page affichée plus gros
     const f = Math.max(0, 1 - Math.abs(homeP - k)), x = hl.dots.x + (k - 1) * 18, r = 2.6 + 2 * f;
     ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.arc(x, hl.dots.y, r + 1.2, 0, Math.PI * 2); ctx.fill();
@@ -5960,8 +5969,8 @@ function drawHome() {
   }
   { // Jouer : à la couleur du mode affiché, qui passe de l'une à l'autre pendant le glissé entre les pages
     const a = mc.lv.rgb.split(',').map(Number), b = mc.inf.rgb.split(',').map(Number), f = Math.max(0, Math.min(1, homeP));
-    const e = Math.max(0, Math.min(1, homeP - 1)), m = a.map((v, k) => v + (b[k] - v) * f); // (Élite : le mélange des deux couleurs)
-    button(hl.play, 'Jouer', true, e > 0 && typeof elMix === 'function' ? elMix(hl.play, m, a, b, e) : `rgb(${m.map(Math.round).join(',')})`);
+    const e = Math.max(0, Math.min(1, homeP - 1)), c = mc.el.rgb.split(',').map(Number);
+    button(hl.play, 'Jouer', true, `rgb(${a.map((v, k) => { const m = v + (b[k] - v) * f; return Math.round(m + (c[k] - m) * e); }).join(',')})`);
   }
   { // engrenage : réglages graphiques
     const b = hl.gfx, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
@@ -6999,5 +7008,6 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 <script src="qr.js"></script>
 <script src="enligne.js"></script>
 <script src="stats.js"></script>
+<script src="langues.js"></script>
 </body>
 </html>

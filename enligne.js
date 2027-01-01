@@ -116,15 +116,15 @@ function netToApp(code) { const u = netUrl(code); location.href = `intent://${u.
 function netLink() { // le jeu vient d'être ouvert par ce lien
   const q = location.search + location.hash; if (!/[?#&]salon=[A-Za-z]{4}(&|$)/.test(q)) return; const code = netCode(q), nav = /[?&]nav=1/.test(q); if (screen !== 'home') { location.reload(); return; } // (en pleine partie : on repart de l'accueil)
   try { history.replaceState(null, '', location.pathname); } catch (e) {}
-  if (homeTr) return; document.querySelectorAll('.modal').forEach(e => e.remove()); homeP = homePage = 2; setLastMode('elite'); elPlay(nav ? 'nav' : 'lien', code);
+  if (homeTr) return; document.querySelectorAll('.modal:not(.lg)').forEach(e => e.remove()); homeP = homePage = 2; setLastMode('elite'); elPlay(nav ? 'nav' : 'lien', code);
 }
 setTimeout(netLink, 600); window.addEventListener('hashchange', netLink);
 
 // ----- « Jouer » : le pseudo, puis hors-ligne ou en ligne (créer un salon, ou en rejoindre un), et le salon lui-même -----
 function elPlay(page = '', code0 = '') {
-  if (page !== 'salon') netLeave(); const mc = modeColors(), a = mc.lv.rgb, b = mc.inf.rgb, st = 'width:100%;min-height:50px;font-size:16px;font-weight:800;border-radius:16px;', pri = st + `border:0;color:#000;background:linear-gradient(100deg,rgb(${a}),rgb(${b}))`, sec = st + 'background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.18);color:#fff', fld = 'width:100%;box-sizing:border-box;min-height:48px;padding:0 14px;font-size:17px;font-weight:700;color:#fff;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.22);border-radius:14px;outline:none;font-family:inherit';
+  if (page !== 'salon') netLeave(); const mc = modeColors(), b = mc.el.rgb, st = 'width:100%;min-height:50px;font-size:16px;font-weight:800;border-radius:16px;', pri = st + `border:0;color:#000;background:rgb(${b})`, sec = st + 'background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.18);color:#fff', fld = 'width:100%;box-sizing:border-box;min-height:48px;padding:0 14px;font-size:17px;font-weight:700;color:#fff;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.22);border-radius:14px;outline:none;font-family:inherit';
   modal((box, close) => {
-    box.style.cssText += `;width:min(100%,340px);padding:18px 16px 16px;gap:12px;background:linear-gradient(150deg,rgba(${a},.24),rgba(12,14,22,.97) 45%,rgba(12,14,22,.97) 60%,rgba(${b},.24));border:1px solid rgba(${b},.45)`;
+    box.style.cssText += `;width:min(100%,340px);padding:18px 16px 16px;gap:12px;background:linear-gradient(rgba(${b},.1),rgba(${b},.1)),rgb(12,14,22);border:1px solid rgba(${b},.45)`;
     let draw = null, inS = false, scan = 0; const show = (...k) => { draw = null; inS = false; scan++; box.innerHTML = ''; box.append(...k.filter(Boolean)); box.scrollTop = 0; }, head = t => el('div', { style: 'font-size:17px;font-weight:800' }, t), note = (t, c = 'rgba(255,255,255,.65)') => el('div', { style: `font-size:13px;line-height:1.4;color:${c}` }, t);
     const nom = el('input', { type: 'text', maxlength: 12, placeholder: 'Ton pseudo', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', value: elNom, style: fld });
     const keep = () => { elNom = nom.value.trim().slice(0, 12); try { localStorage.setItem('orbite-elite-pseudo', elNom); } catch (e) {} return elNom; };

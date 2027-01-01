@@ -1,7 +1,7 @@
 // Orbite — service worker : fonctionnement hors ligne et mises à jour
 // Changer le numéro de version à chaque mise à jour des fichiers (et APP_VERSION dans index.html)
-const CACHE = 'orbite-v621';
-const FILES = ['./', './index.html', './engine.js', './niveaux.js', './editeur.js', './infini.js', './elite.js', './armes.js', './qr.js', './enligne.js', './stats.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', ...['n1', 'n2', 'n3', 'n5', 'n6', 'n7', 'f1', 'f2', 'f3', 'f4'].map(k => `./tuto-${k}.jpg`)];
+const CACHE = 'orbite-v625';
+const FILES = ['./', './index.html', './engine.js', './niveaux.js', './editeur.js', './infini.js', './elite.js', './armes.js', './qr.js', './enligne.js', './stats.js', './langues.js', './manifest.webmanifest', './icon-192.png', './icon-512.png', ...['n1', 'n2', 'n3', 'n5', 'n6', 'n7', 'n5b', 'n6b', 'f1', 'f2', 'f3', 'f4', 'e1', 'e2', 'e3', 'e4'].map(k => `./tuto-${k}.jpg`)];
 
 self.addEventListener('install', e => {
   // cache: 'reload' : récupère les fichiers sur le serveur, pas dans le cache du navigateur

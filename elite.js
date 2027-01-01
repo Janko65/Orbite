@@ -180,20 +180,15 @@ function elFireDraw(x, y, al) {
   ctx.restore();
 }
 function elTitle(ty, al) { // « Élite », le point du i en flammes
-  const mc = modeColors(), dx = (1 - al) * 30, word = 'Él\u0131te';
+  const dx = (1 - al) * 30, word = 'Él\u0131te';
   ctx.save(); ctx.globalAlpha = al; ctx.font = `800 50px ${FONT}`; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
-  const w = ctx.measureText(word).width, x0 = W / 2 - w / 2 + dx, g = ctx.createLinearGradient(x0, ty - 18, x0 + w, ty + 18);
-  g.addColorStop(0, mc.lv.col); g.addColorStop(0.42, '#fff'); g.addColorStop(0.58, '#fff'); g.addColorStop(1, mc.inf.col);
-  ctx.fillStyle = g; ctx.fillText(word, x0, ty);
+  const w = ctx.measureText(word).width, x0 = W / 2 - w / 2 + dx;
+  ctx.fillStyle = '#fff'; ctx.fillText(word, x0, ty);
   const ix = x0 + ctx.measureText('Él').width + ctx.measureText('\u0131').width / 2;
   elFireDraw(ix, ty - 18, 1); ctx.restore();
 }
-function elMix(b, m, A, B0, e) { // du dégradé de la page d'avant (couleur m) au mélange des deux couleurs
-  const g = ctx.createLinearGradient(b.x, b.y, b.x + b.w, b.y + b.h), f = t => `rgb(${m.map((v, k) => Math.round(v + (t[k] - v) * e)).join(',')})`; g.addColorStop(0.1, f(A)); g.addColorStop(0.9, f(B0)); return g;
-}
-function elCard(hl, mc) { // la carte : le mélange des couleurs des deux autres modes
-  const c = hl.cardE, A = mc.lv.rgb, Z = mc.inf.rgb, gr = (a, b = a) => { const g = ctx.createLinearGradient(c.x, c.y, c.x + c.w, c.y + c.h); g.addColorStop(0, `rgba(${A},${a})`); g.addColorStop(1, `rgba(${Z},${b})`); return g; };
-  const li = q => q.split(',').map(v => Math.round(+v + (255 - v) * 0.3)).join(','), tx = ctx.createLinearGradient(c.x + 40, 0, c.x + c.w - 40, 0); tx.addColorStop(0, `rgb(${li(A)})`); tx.addColorStop(0.5, `rgb(${A.split(',').map((v, k) => Math.round((+v + +Z.split(',')[k]) / 2 + 60)).join(',')})`); tx.addColorStop(1, `rgb(${li(Z)})`); // (textes : le même mélange, éclairci)
+function elCard(hl, mc) { // la carte : une seule couleur, à mi-chemin des deux autres modes
+  const c = hl.cardE, tx = mc.el.col, gr = a => `rgba(${mc.el.rgb},${a})`;
   ctx.save(); ctx.beginPath(); ctx.roundRect(c.x, c.y, c.w, c.h, 18); ctx.fillStyle = 'rgba(6,9,16,0.72)'; ctx.fill(); ctx.fillStyle = gr(0.2); ctx.fill(); ctx.lineWidth = 1.2; ctx.strokeStyle = gr(0.6); ctx.stroke();
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; const x = c.x + c.w / 2;
   ctx.font = `800 17px ${FONT}`; ctx.fillStyle = tx; ctx.fillText('REJOINDRE UNE ARÈNE', x, c.y + 22, c.w - 16); if (typeof homeRecap === 'function') homeRecap(c, 2, mc);
@@ -350,7 +345,7 @@ function elArMini(k, w, h) { // sa carte en petit, pour la choisir
   try { const n = EL_AR[k].n || 7; elArSet(k, n); const sp = elAr.sp ? elAr.sp(n) : [], G = elAr.gen(sp), z = Math.min((w - 4) / EL_W, (h - 4) / EL_H); g.translate(w / 2 - EL_W * z / 2, h / 2 - EL_H * z / 2); g.scale(z, z); const P = G.planets.map(p => { if (!p.orbit) return p; const q = G.planets[p.orbit.p]; return { ...p, x: q.x + Math.cos(p.orbit.a0) * p.orbit.d, y: q.y + Math.sin(p.orbit.a0) * p.orbit.d }; });
     const disc = (x, y, r, c) => { g.fillStyle = c; g.beginPath(); g.arc(x, y, Math.max(r, 1.1 / z), 0, 7); g.fill(); }, ring = (x, y, r, c, l) => { g.strokeStyle = c; g.lineWidth = l; g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke(); };
     for (const b of G.belts) ring(P[b.p].x, P[b.p].y, b.r, 'rgba(170,150,125,.55)', b.w); P.forEach((p, i) => { if (p.trou) { disc(p.x, p.y, p.r * 0.38 * INF_LENS, 'rgba(255,150,60,.35)'); ring(p.x, p.y, p.r * 0.9, '#ffb45a', 1.2 / z); disc(p.x, p.y, p.r * 0.75, '#000'); } else if (p.star) disc(p.x, p.y, p.r * 1.3, '#ffd873'); else disc(p.x, p.y, p.r * 1.15, p.color || ['#7f9bc4', '#b98d6d', '#8fb59a', '#a6a3ad'][i % 4]); });
-    const q = g.createLinearGradient(0, 0, EL_W, EL_H); q.addColorStop(0, mc.lv.col); q.addColorStop(1, mc.inf.col); g.strokeStyle = q; g.lineWidth = 1.4 / z; g.beginPath(); if (EL_RO) g.arc(EL_W / 2, EL_H / 2, EL_RO, 0, 7); else g.rect(0, 0, EL_W, EL_H); g.stroke(); if (elAr.min) { g.setLineDash([3 / z, 3 / z]); g.beginPath(); g.arc(EL_W / 2, EL_H / 2, elAr.min, 0, 7); g.stroke(); }
+    g.strokeStyle = mc.el.col; g.lineWidth = 1.4 / z; g.beginPath(); if (EL_RO) g.arc(EL_W / 2, EL_H / 2, EL_RO, 0, 7); else g.rect(0, 0, EL_W, EL_H); g.stroke(); if (elAr.min) { g.setLineDash([3 / z, 3 / z]); g.beginPath(); g.arc(EL_W / 2, EL_H / 2, elAr.min, 0, 7); g.stroke(); }
   } finally { [elAr, EL_W, EL_H, EL_RO] = keep; } return cvT;
 }
 function elGen(spots, o = {}) { // o : combien de trous noirs, d'étoiles, de systèmes, de petits astres ; keep : ce qui reste dégagé [x, y, rayon] ; ok : où l'on peut poser. Les astres : surtout des planètes et des lunes, un peu moins d'étoiles, très peu de trous noirs ; tout au hasard
@@ -1069,16 +1064,16 @@ function elKey(e, k) { // clavier : flèches (poussée), espace (laser), B (boul
   if (k === 'escape') { netQuit(); return; } if (elA && elA.end) { if (k === 'r' || k === 'enter') elReplay(); return; } if (k === ' ' || k === 'enter') { e.preventDefault(); if (elA && wt >= elA.go && !e.repeat) netPress('f'); return; } if (k === 'g') { if (elA && wt >= elA.go && !e.repeat) netPress('g'); return; } if (k === 'b') { if (elA && wt >= elA.go && !e.repeat) netPress('b'); return; } if (KEY_DIR[k]) { e.preventDefault(); keys.add(k); }
 }
 function elPause() {
-  touches.clear(); keys.clear(); const mc = modeColors(), a = mc.lv.rgb, b = mc.inf.rgb;
+  touches.clear(); keys.clear(); const mc = modeColors(), b = mc.el.rgb;
   modal((box, close) => {
-    box.style.cssText += `;width:min(100%,330px);padding:18px 16px 16px;gap:14px;background:linear-gradient(150deg,rgba(${a},.24),rgba(12,14,22,.97) 45%,rgba(12,14,22,.97) 60%,rgba(${b},.24));border:1px solid rgba(${b},.45)`;
+    box.style.cssText += `;width:min(100%,330px);padding:18px 16px 16px;gap:14px;background:linear-gradient(rgba(${b},.1),rgba(${b},.1)),rgb(12,14,22);border:1px solid rgba(${b},.45)`;
     const st = 'flex:1;min-height:44px;font-size:14px;border-radius:14px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.18)';
     const hand = el('div', { style: 'display:flex;gap:8px' }), paint = () => { [...hand.children].forEach((b, i) => { const on = elLeft === !!i; b.style.borderColor = on ? '#87cefa' : 'rgba(255,255,255,.18)'; b.style.background = on ? 'rgba(135,206,250,.18)' : 'rgba(255,255,255,.06)'; }); };
     for (const [t, q, v] of [['Droitier', 'Gamma à gauche', false], ['Gaucher', 'Gamma à droite', true]]) hand.append(el('button', { style: st + ';line-height:1.25;padding:8px 6px', onclick: () => { elLeft = v; try { localStorage.setItem('orbite-elite-gaucher', v ? '1' : '0'); } catch (e) {} paint(); } }, el('div', { style: 'font-weight:800' }, t), el('div', { style: 'font-size:11.5px;opacity:.65' }, q))); paint();
     const vue = el('div', { style: 'display:flex;gap:8px' }), pvue = () => [...vue.children].forEach((b, i) => { const on = elRot === !!i; b.style.borderColor = on ? '#87cefa' : 'rgba(255,255,255,.18)'; b.style.background = on ? 'rgba(135,206,250,.18)' : 'rgba(255,255,255,.06)'; });
     for (const [t, q, v] of [['Carte fixe', 'Le vaisseau tourne', false], ['Vaisseau vers le haut', 'La carte tourne', true]]) vue.append(el('button', { style: st + ';line-height:1.25;padding:8px 6px', onclick: () => { elVue(v); pvue(); } }, el('div', { style: 'font-weight:800' }, t), el('div', { style: 'font-size:11.5px;opacity:.65' }, q))); pvue();
     box.append(el('div', { style: 'display:flex;align-items:center;justify-content:space-between' }, el('div', { style: 'font-size:16px;font-weight:800' }, 'Élite'), el('div', { style: 'font-size:11px;font-weight:800;letter-spacing:3px;color:rgba(255,255,255,.55)' }, 'PAUSE')),
-      el('button', { class: 'pri', style: `min-height:52px;font-size:17px;font-weight:800;border:0;color:#000;border-radius:16px;background:linear-gradient(100deg,rgb(${a}),rgb(${b}))`, onclick: close }, '▶  Reprendre'), hand, vue,
+      el('button', { class: 'pri', style: `min-height:52px;font-size:17px;font-weight:800;border:0;color:#000;border-radius:16px;background:rgb(${b})`, onclick: close }, '▶  Reprendre'), hand, vue,
       el('div', { style: 'display:flex;gap:8px' }, net ? null : el('button', { style: st, onclick: () => { close(); elStart(); } }, '↻  Recommencer'), el('button', { style: st, onclick: () => { close(); netQuit(); } }, '⌂  Accueil')));
   });
 }
@@ -1131,7 +1126,7 @@ function elBallAt(x, y, r, col, k, now, zap = 0, al = 1) { // zap : de légers �
 function elFrame() { elCam(); elTex(); }
 function elDrawWorld() { // le bord de l'arène, les visées (le viseur lui-même ne se voit pas)
   const A = elA; if (!A) return; const now = performance.now(), px = 1 / scale;
-  { ctx.save(); const mc = modeColors(), g = ctx.createLinearGradient(0, 0, EL_W, EL_H), R = elRo(), box = e => { ctx.beginPath(); if (EL_RO) ctx.arc(EL_W / 2, EL_H / 2, R + e, 0, Math.PI * 2); else ctx.rect(-e, -e, EL_W + 2 * e, EL_H + 2 * e); ctx.stroke(); }; g.addColorStop(0, mc.lv.col); g.addColorStop(1, mc.inf.col); ctx.strokeStyle = g; ctx.lineWidth = 2 * px; ctx.globalAlpha = 0.75; ctx.setLineDash([12 * px, 9 * px]); ctx.lineDashOffset = -now / 60 * px; box(0); ctx.setLineDash([]); ctx.globalAlpha = 0.08; ctx.lineWidth = 80; box(40); ctx.restore(); }
+  { ctx.save(); const mc = modeColors(), R = elRo(), box = e => { ctx.beginPath(); if (EL_RO) ctx.arc(EL_W / 2, EL_H / 2, R + e, 0, Math.PI * 2); else ctx.rect(-e, -e, EL_W + 2 * e, EL_H + 2 * e); ctx.stroke(); }; ctx.strokeStyle = mc.el.col; ctx.lineWidth = 2 * px; ctx.globalAlpha = 0.75; ctx.setLineDash([12 * px, 9 * px]); ctx.lineDashOffset = -now / 60 * px; box(0); ctx.setLineDash([]); ctx.globalAlpha = 0.08; ctx.lineWidth = 80; box(40); ctx.restore(); }
   for (const s of A.ships) { const c = s.c; if (c.dead || !c.in || c.out || s.fk < 0.01 || !elOn(c.x, c.y, 300)) continue; // la flamme d'Infinite, à chaque réacteur
     const e = s.fk * s.fk * (3 - 2 * s.fk), n = c.eng.length || 1, wd = Math.min(c.len * 0.06, c.wd * 0.75 / n) * (0.35 + 0.65 * e);
     for (const [u, q] of c.eng) infFlameDraw((([x, y]) => ({ x, y }))(cruWorld(c, (u - 0.5) * c.len, q * c.wd / 2)), c.a + Math.PI, Math.max(wd * 6.4, c.len * 0.36) * e * (0.88 + 0.2 * Math.random()), wd, [[1, '255,160,30', 0.55 * (0.5 + 0.5 * e)], [0.72, '255,215,110', 0.75], [0.42, '255,252,238', 0.95]]); }
@@ -1235,7 +1230,7 @@ function elHud() {
   if (A.sd && elAr.n !== 2) for (const o of A.ships) { if (o.me || o.c.dead || elOn(o.c.x, o.c.y, 60)) continue; const nr = 1; const cx = W / 2, yb = bandTop - 44, cy = elCy(), [sX, sY] = elScr(o.c.x, o.c.y), dx = sX - cx, dy = sY - cy, f = Math.min((W / 2 - 16) / (Math.abs(dx) || 1), (dy > 0 ? yb - cy - 12 : cy - safeTop - 72) / (Math.abs(dy) || 1), 1);
     ctx.save(); ctx.globalAlpha = (A.end ? 0.85 : hud * 0.85) * nr; ctx.translate(cx + dx * f, cy + dy * f); ctx.rotate(Math.atan2(dy, dx)); ctx.fillStyle = `rgb(${o.c.las})`; ctx.beginPath(); ctx.moveTo(8, 0); ctx.lineTo(-5, -6); ctx.lineTo(-2, 0); ctx.lineTo(-5, 6); ctx.closePath(); ctx.fill(); ctx.restore();
     if (o.net && o.nom) { ctx.save(); ctx.globalAlpha = (A.end ? 0.85 : hud * 0.85) * nr; ctx.font = `700 11px ${FONT}`; const m = ctx.measureText(o.nom).width / 2 + 5; txt(o.nom, Math.max(m, Math.min(W - m, cx + dx * f)), cy + dy * f + 16, `700 11px ${FONT}`, `rgb(${o.c.las})`); ctx.restore(); } } // en ligne : le pseudo de l'autre joueur sous sa flèche
-  if (!A.end && wt < A.go + 1.2) { ctx.globalAlpha = Math.min(1, Math.max(0, (wt - 1.4) / 0.5), (A.go + 1.2 - wt) * 2); txt(elAr.nom, W / 2, hy + 150, `800 22px ${FONT}`); ctx.font = `600 12.5px ${FONT}`; const Z = [], w = W - 70; for (const q of elAr.txt.split(' ')) { const l = Z.length ? Z[Z.length - 1] + ' ' + q : q; if (Z.length && ctx.measureText(l).width <= w) Z[Z.length - 1] = l; else Z.push(q); } Z.forEach((l, i) => txt(l, W / 2, hy + 173 + i * 17, `600 12.5px ${FONT}`, 'rgba(255,255,255,.75)')); } // le nom de l'arène
+  if (!A.end && wt < A.go + 1.2) { ctx.globalAlpha = Math.min(1, Math.max(0, (wt - 1.4) / 0.5), (A.go + 1.2 - wt) * 2); txt(elAr.nom, W / 2, hy + 150, `800 22px ${FONT}`); ctx.font = `600 12.5px ${FONT}`; wrapText(elAr.txt, W - 70).forEach((l, i) => txt(l, W / 2, hy + 173 + i * 17, `600 12.5px ${FONT}`, 'rgba(255,255,255,.75)')); } // le nom de l'arène
   if (!A.end) { const T = [[A.go - 2.4, '3'], [A.go - 1.6, '2'], [A.go - 0.8, '1'], [A.go, 'Engagement']]; for (let i = 0; i < 4; i++) { const e = (wt - T[i][0]) / (i < 3 ? 0.8 : 1.3); if (e < 0 || e >= 1) continue; ctx.globalAlpha = Math.min(1, (1 - e) * 2.2); const z = 1.35 - 0.35 * Math.min(1, e * 5); ctx.save(); ctx.translate(W / 2, hy + 86); ctx.scale(z, z); txt(T[i][1], 0, 0, `800 ${i < 3 ? 84 : 44}px ${FONT}`); ctx.restore(); } }
   else { const a = elEndA(now); if (a > 0) { const last = A.tr ? [] : elLast; ctx.globalAlpha = a; const [b1, b2] = endBtns(), rh = 25, ly = b1.y - 22 - rh * last.length, rows = elOrder(), won = A.end.won, fh = Math.max(14, Math.min(21, (ly - 40 - safeTop - (won && !A.tr ? 130 : 152)) / rows.length)), fy = ly - 34 - fh * rows.length, ty = fy - (won && !A.tr ? 78 : 100), top = ty - 90, g = ctx.createLinearGradient(0, top, 0, H); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.25, 'rgba(0,0,0,0.62)'); g.addColorStop(1, 'rgba(0,0,0,0.88)'); ctx.fillStyle = g; ctx.fillRect(0, top, W, H);
       A.pty = ty; txt(A.end.won ? 'Arène remportée !' : 'Croiseur détruit', W / 2, ty, `800 24px ${FONT}`); txt(`${infFmt(A.score)} pts`, W / 2, ty + 32, `800 22px ${FONT}`, '#ffd60a'); if (!won || A.tr) txt(A.tr ? 'Entraînement : rien n’est compté' : A.rec ? 'Nouveau score max !' : `Score max ${infFmt(elBest)}`, W / 2, ty + 57, `600 13px ${FONT}`, A.rec ? '#30d158' : 'rgba(255,255,255,.7)');
@@ -1244,7 +1239,20 @@ function elHud() {
           txt(on ? '–' : elRank(i + 1), x0 + 4, y, `800 13px ${FONT}`, !i && A.finS ? '#ffd60a' : 'rgba(255,255,255,.85)', 'left'); elMini({ m: c.m, pal: c.pal, sk: c.sk }, x0 + 58, y, 42, fh - 4); txt(o.me ? elNom || 'Toi' : o.nom || CRU_LABEL[c.m], x0 + 88, y, `700 12.5px ${FONT}`, `rgb(${c.las})`, 'left'); armMini(o.arm, x0 + w - 84 - ar * 2.9, y, ar, c.las); txt(on ? 'en jeu' : `${infFmt(o.me ? A.score : o.pts)} pts`, x0 + w - 4, y, `700 12.5px ${FONT}`, on ? 'rgba(255,255,255,.5)' : 'rgba(255,255,255,.85)', 'right'); }); ctx.globalAlpha = a; }
       if (last.length) txt(last.length > 1 ? `${last.length} dernières batailles` : 'Dernière bataille', W / 2, ly - 16, `700 11.5px ${FONT}`, 'rgba(255,255,255,.5)'); const w = Math.min(290, W - 50), x0 = W / 2 - w / 2; // la plus récente en haut
       last.forEach((q, i) => { const y = ly + rh * (i + 0.5); if (!i) { ctx.fillStyle = 'rgba(255,255,255,.13)'; ctx.beginPath(); ctx.roundRect(x0 - 8, y - rh / 2 + 1, w + 16, rh - 2, 8); ctx.fill(); } const col = i ? 'rgba(255,255,255,.72)' : '#fff'; txt(elRank(q.r), x0 + 4, y, `800 14px ${FONT}`, q.r === 1 ? '#ffd60a' : col, 'left'); elMini(q, x0 + 82, y, 46, 19); if (Array.isArray(q.a)) armMini(armPair(q.a), W / 2 + 4, y, 11, typeof q.l === 'string' && /^[\d,]+$/.test(q.l) ? q.l : '255,255,255'); txt(`${infFmt(q.s)} pts`, x0 + w - 4, y, `700 13.5px ${FONT}`, col, 'right'); });
-      button(b1, netReplayTxt() || 'Rejouer', true, elMix(b1, [255, 255, 255], mc.lv.rgb.split(',').map(Number), mc.inf.rgb.split(',').map(Number), 1)); button(b2, 'Accueil', false); } }
+      button(b1, netReplayTxt() || 'Rejouer', true, mc.el.col); button(b2, 'Accueil', false); } }
   ctx.restore(); ctx.globalAlpha = 1;
   const f = 1 - Math.min(1, (now - A.t0) / 700); if (f > 0) { ctx.fillStyle = `rgba(0,0,0,${f})`; ctx.fillRect(0, 0, W, H); } // la bataille apparaît en fondu
+}
+
+// ===== Tutoriel du mode « Élite » (bouton Tutoriel de sa carte, sur l'accueil) : même forme que les deux autres (tutoDeck) =====
+const EL_TUTO = [
+  { t: 'Seul contre tous', img: 1, p: ['Sois le dernier croiseur de l’arène.', 'Toucher, détruire et frôler rapportent des points.'] },
+  { t: 'Piloter', img: 2, p: ['Doigt à l’arrière : tu avances. À l’avant : tu freines.', 'Sur un côté : le nez part de l’autre.'] },
+  { t: 'Tirer', img: 3, p: ['Un appui sur une arme : tu vises. Un second : le tir se charge, puis part.', 'La <b>zone vitale</b> touchée, c’est détruit.'] },
+  { t: 'Gamma et 4D', img: 4, p: ['Le bouton <b>Gamma</b> te pousse dans tous les sens. Sa jauge se remplit près des étoiles.', 'Le nuage violet d’une épave remplit la jauge <b>4D</b> : un bouclier.'] },
+];
+function elTutorial(page = 0) {
+  const mc = modeColors().el;
+  tutoDeck({ pages: EL_TUTO, start: page, img: T => `tuto-e${T.img}.jpg`, col: mc.col || `rgb(${mc.rgb})`, border: `rgba(${mc.rgb},.45)`, head: 'Élite',
+    back: '‹ Accueil', onClose: () => { screen = 'home'; }, onLast: () => tutoMark('orbite-tutoelite-lu'), onEnd: () => elPlay() }); // lu jusqu'au bout
 }

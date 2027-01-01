@@ -2001,7 +2001,7 @@ function tutoDeck(o) {
   const n = o.pages.length, col = o.col || '#fff';
   let cur = -1;
   const close = () => { document.getElementById('tutoScr')?.remove(); o.onClose(); };
-  const pic = T => T.html ? TUTO_HTML[T.html]() : el('div', { style: 'display:flex;justify-content:center' }, el('img', { src: o.img(T), alt: '', draggable: false, style: `display:block;max-width:100%;max-height:42vh;border-radius:18px;border:1px solid ${o.border || 'rgba(255,255,255,.12)'};box-shadow:0 10px 30px rgba(0,0,0,.5)` }));
+  const pic = T => T.html ? TUTO_HTML[T.html]() : el('div', { style: 'display:flex;justify-content:center' }, el('img', { src: o.img(T), alt: '', draggable: false, style: `display:block;max-width:100%;max-height:min(42vh,max(140px,calc(100vh - 400px)));border-radius:18px;border:1px solid ${o.border || 'rgba(255,255,255,.12)'};box-shadow:0 10px 30px rgba(0,0,0,.5)` }));
   const track = el('div', { class: 'tutoTrack', style: 'flex:1;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;touch-action:pan-x;overscroll-behavior:contain;margin:0 -18px' },
     o.pages.map(T => el('div', { style: 'flex:0 0 100%;scroll-snap-align:center;scroll-snap-stop:always;display:flex;flex-direction:column;justify-content:center;gap:18px;padding:0 26px;text-align:center' },
       pic(T),
