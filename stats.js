@@ -3,12 +3,12 @@
 // statistiques, gardées sur l'appareil, et les trophées gagnés sont annoncés. En ligne, l'hôte compte pour l'invité et lui envoie le décompte.
 // Une clé qui commence par ^ garde le plus grand, par = la dernière valeur ; les autres s'additionnent
 const EL_SK = 'orbite-elite-stats';
-const elSNew = () => ({ v: 1, d0: 0, n: 0, w: 0, p3: 0, q: 0, s: 0, bs: 0, sec: 0, bt: 0, fw: 0, pts: 0, top: 0, sv: 0, t: {}, b: {}, sh: {}, ar: {}, df: {}, on: [0, 0], mo: {}, by: {}, fo: [], tr: {} });
+const elSNew = () => ({ v: 1, d0: 0, n: 0, w: 0, p3: 0, q: 0, s: 0, bs: 0, sec: 0, bt: 0, fw: 0, pts: 0, top: 0, sv: 0, t: {}, b: {}, sh: {}, ar: {}, wp: {}, df: {}, on: [0, 0], mo: {}, by: {}, fo: [], tr: {} });
 function elSNorm(o) { // remet d'aplomb ce qui est lu (appareil ou message de sauvegarde) : rien que des nombres
   const S = elSNew(); if (!o || typeof o !== 'object') return S; const n = v => { v = +v; return Number.isFinite(v) && v > 0 ? Math.min(v, 1e13) : 0; };
   const map = (a, f) => { const r = {}; if (a && typeof a === 'object') for (const k of Object.keys(a).slice(0, 200)) if (/^[\^\wéè ]{1,14}$/.test(k) && k !== '__proto__') r[k] = f(a[k]); return r; }, arr = l => v => Array.from({ length: l }, (_, i) => n(Array.isArray(v) ? v[i] : 0));
   for (const k in S) { const d = S[k]; if (k === 'v') continue; if (typeof d === 'number') S[k] = n(o[k]); }
-  for (const k of ['t', 'b', 'mo', 'by', 'tr']) S[k] = map(o[k], n); for (const k of ['sh', 'ar']) S[k] = map(o[k], arr(4)); S.df = map(o.df, arr(2)); for (const k in S.tr) if (S.tr[k] < 1e6) S.tr[k] *= 864e5; /* (message : dates au jour près) */ S.on = arr(2)(o.on); S.fo = (Array.isArray(o.fo) ? o.fo : []).slice(0, 20).map(arr(2)).filter(q => q[0] > 0); return S;
+  for (const k of ['t', 'b', 'mo', 'by', 'tr']) S[k] = map(o[k], n); for (const k of ['sh', 'ar', 'wp']) S[k] = map(o[k], arr(4)); S.df = map(o.df, arr(2)); for (const k in S.tr) if (S.tr[k] < 1e6) S.tr[k] *= 864e5; /* (message : dates au jour près) */ S.on = arr(2)(o.on); S.fo = (Array.isArray(o.fo) ? o.fo : []).slice(0, 20).map(arr(2)).filter(q => q[0] > 0); return S;
 }
 let elS = elSNorm(elJ(EL_SK));
 const elSSave = () => elJ(EL_SK, elS);
@@ -22,8 +22,8 @@ function elSClear() { // efface la progression « Élite » (le croiseur, le pse
 const elZIn = (o, k, n) => { if (k[0] === '=') o[k] = n; else o[k] = k[0] === '^' ? Math.max(o[k] || 0, n) : (o[k] || 0) + n; };
 function elZ(s, k, n = 1) { const A = elA; if (!A || !s || !k) return; if (s.me) { if (!A.end) elZIn(A.z || (A.z = {}), k, n); } else if (s.np && s.np.h) elZIn(s.np.h.z || (s.np.h.z = {}), k, n); }
 const EL_ZT = { 'Tir esquivé': 'es', 'Frôlement': 'fA', 'Étoile frôlée': 'fE', 'Trou noir frôlé': 'fT', 'Lune détruite': 'cL', 'Planète détruite': 'cP', 'Touché par un débris': 'dT' };
-const EL_ZA = { laser: 'kL', boule: 'kB', ' au bouclier': 'kS', ' par un débris': 'kD' }, EL_ZM = { laser: 'laser', boule: 'boule', ' au bouclier': 'bouclier', ' par un débris': 'débris', choc: 'collision', 'trou noir': 'trou noir', 'étoile': 'étoile', astre: 'planète' };
-function elZKill(by, s, how) { elZ(by, 'k'); elZ(by, EL_ZA[how]); elZ(by, s.hu ? 'kH' : 'n' + s.lv); elZ(by, 'm' + s.c.m); }
+const EL_ZA = { laser: 'kL', boule: 'kB', ' au bouclier': 'kS', ' par un débris': 'kD', salve: 'kV', torpille: 'kT', mine: 'kM', harpon: 'kA' }, EL_ZM = { laser: 'laser', boule: 'boule', salve: 'salve', torpille: 'torpille', mine: 'mine', harpon: 'harpon', ' au bouclier': 'bouclier', ' par un débris': 'débris', choc: 'collision', 'trou noir': 'trou noir', 'étoile': 'étoile', astre: 'planète' };
+function elZKill(by, s, how) { elZ(by, 'k'); elZ(by, EL_ZA[how]); elZ(by, s.hu ? 'kH' : 'n' + s.lv); elZ(by, 'm' + s.c.m); if (s.hkB && s.hkB.el === by && how !== 'harpon') elZ(by, 'kP'); }
 function elZHit(l, k = 'hL', o = null, w = false) { // un tir (laser ou boule) touche : un croiseur (o), ou le bouclier de l'un d'eux
   const s = l.el; if (!s) return; if (!l.zh && !l.orb) { l.zh = 1; elZ(s, k); if (k === 'hL') { s.zq = (s.zq || 0) + 1; elZ(s, '^sq', s.zq); } }
   if (o) { (l.zo = l.zo || new Set()).add(o); elZ(s, k === 'hL' ? '^oL' : '^oB', l.zo.size); if (k === 'hL' && !w) /* (w : seulement blessé) */ elZ(s, '^far', hyp(o.x - l.x0, o.y - l.y0)); }
@@ -40,10 +40,11 @@ function elZEnd(won, rank) {
   if (!S.d0) S.d0 = Date.now(); S.n++; S.w += +won; S.p3 += +(rank <= 3 && N > 3); S.s = won ? S.s + 1 : 0; S.bs = Math.max(S.bs, S.s); S.sec += dur; S.bt = Math.max(S.bt, dur); if (won) S.fw = S.fw ? Math.min(S.fw, dur) : dur; S.pts += sc; S.top = Math.max(S.top, sc); S.sv += N > 1 ? (N - rank) / (N - 1) : 0;
   for (const k in z) { if (k[0] === '=') continue; const v = Math.round(z[k] * 100) / 100; elZIn(S.t, k, v); if (k[0] !== '^' && k[0] !== 'm') S.b[k] = Math.max(S.b[k] || 0, v); S.t[k] = Math.round(S.t[k] * 100) / 100; }
   for (const [o, k] of [[S.sh, m], [S.ar, A.ar]]) { const q = o[k] || (o[k] = [0, 0, 0, 0]); q[0]++; q[1] += +won; q[2] += z.k || 0; q[3] = Math.max(q[3], sc); }
+  for (const w of me.arm) { const q = S.wp[w] || (S.wp[w] = [0, 0, 0, 0]); q[0]++; q[1] += +won; } // par arme : batailles, victoires
   if (A.on) { S.on[0]++; S.on[1] += +won; } if (A.df !== undefined) { const q = S.df[A.df] || (S.df[A.df] = [0, 0]); q[0]++; q[1] += +won; }
   if (!won) { const mo = z['=mo'] || EL_ZM[me.mort]; if (mo) S.mo[mo] = (S.mo[mo] || 0) + 1; const by = z['=by']; if (by) S.by[by - 1] = (S.by[by - 1] || 0) + 1; }
   S.fo = [[rank, N], ...S.fo].slice(0, 20);
-  const i = { won, rank, N, z, sc, dur, hull: c.cells.length / (c.n0 || 1), zp: [1, 2, 4, 8].filter(b => me.z & b).length, zf: !!(me.z & 1), al: !!A.al, on: !!A.on, df: A.df }, neu = []; for (let k = 0; k < 2; k++) for (const t of EL_TR) { if (S.tr[t.id]) continue; if (t.z ? t.z(i) : t.v(S) >= t.m) { S.tr[t.id] = Date.now(); neu.push(t); } } // (deux passages : le dernier trophée attend tous les autres)
+  const i = { won, rank, N, z, sc, dur, hull: c.cells.length / (c.n0 || 1), zp: [1, 2, 4, 8].filter(b => me.z & b).length, zf: !!(me.z & 1), al: !!A.al, arm: me.arm, on: !!A.on, df: A.df }, neu = []; for (let k = 0; k < 2; k++) for (const t of EL_TR) { if (S.tr[t.id]) continue; if (t.z ? t.z(i) : t.v(S) >= t.m) { S.tr[t.id] = Date.now(); neu.push(t); } } // (deux passages : le dernier trophée attend tous les autres)
   elSSave(); if (neu.length) elTrSay(neu);
 }
 
@@ -60,8 +61,8 @@ const EL_TR = [
   { id: 'e3', c: 0, r: 2, g: 'couronne', n: 'Seigneur de guerre', d: 'Réussir une « Domination »', v: elTot('e3'), m: 1 },
   { id: 'k8', c: 0, r: 3, g: 'crane', n: 'Main du Destin', d: 'Détruire 8 croiseurs dans une seule bataille', z: i => i.z.k >= 8 },
   // Arsenal
-  { id: 'l50', c: 1, r: 1, g: 'laser', n: 'Rayon de Râ', d: 'Détruire 50 croiseurs au laser', v: elTot('kL'), m: 50 },
-  { id: 'b50', c: 1, r: 1, g: 'boule', n: 'Char du Soleil', d: 'Détruire 50 croiseurs à la boule', v: elTot('kB'), m: 50 },
+  { id: 'l50', c: 1, r: 1, g: 'laser', n: 'Rayon de Râ', d: 'Détruire 30 croiseurs au laser', v: elTot('kL'), m: 30 },
+  { id: 'b50', c: 1, r: 1, g: 'boule', n: 'Char du Soleil', d: 'Détruire 30 croiseurs à la boule', v: elTot('kB'), m: 30 },
   { id: 'oL', c: 1, r: 2, g: 'laser', n: 'La lance d’Odin', d: 'Transpercer deux croiseurs d’un seul laser', v: elTot('^oL'), m: 2 },
   { id: 'oB', c: 1, r: 2, g: 'boule', n: 'La faux de Cronos', d: 'Trancher deux croiseurs avec la même boule', v: elTot('^oB'), m: 2 },
   { id: 'sq', c: 1, r: 2, g: 'cible', n: 'L’arc d’Artémis', d: 'Toucher avec 4 lasers d’affilée dans une bataille', v: elTot('^sq'), m: 4 },
@@ -92,7 +93,7 @@ const EL_TR = [
   { id: 'all', c: 4, r: 2, g: 'couronne', n: 'Seul contre tous', d: 'Gagner une bataille à 11 joueurs', z: i => i.won && i.N >= 11 },
   { id: 'dif', c: 4, r: 2, g: 'crane', n: 'Dompteur de titans', d: 'Gagner en difficulté « Très complexe »', z: i => i.won && i.df === 2 },
   { id: 'fast', c: 4, r: 1, g: 'sablier', n: 'Guerre éclair', d: 'Gagner en moins d’une minute', z: i => i.won && i.dur < 60 },
-  { id: 'pax', c: 4, r: 2, g: 'aile', n: 'La paix d’Osiris', d: 'Gagner sans avoir tiré une seule fois', z: i => i.won && !i.z.tL && !i.z.tB },
+  { id: 'pax', c: 4, r: 2, g: 'aile', n: 'La paix d’Osiris', d: 'Gagner sans avoir tiré une seule fois', z: i => i.won && !ARM_S.some(k => i.z[k]) },
   { id: 'net', c: 4, r: 1, g: 'double', n: 'Duel d’honneur', d: 'Remporter une arène en ligne', v: S => S.on[1], m: 1 },
   // Arènes
   ...['Roi de Midgard', 'Œil pour œil', 'Élu du Valhalla', 'Prêtre de Râ', 'Le fil d’Ariane', 'Survivant du Ragnarök', 'Charmeur de serpent', 'Gardien du Bifröst', 'Entre les loups', 'Le marteau de Thor'].map((n, k) => ({ id: 'a' + k, c: 5, r: [2, 4, 6].includes(k) ? 0 : 1, ar: k, n, d: `Gagner dans l’arène ${EL_AR[k].nom}`, v: elWon(k), m: 1 })),
@@ -117,11 +118,27 @@ EL_TR.push(...[ // dégâts par zones
   { id: 'zw3', c: 4, r: 3, g: 'flamme', n: 'Le Phénix', d: 'Gagner avec trois zones détruites', z: i => i.won && i.zp >= 3 },
   { id: 'zwf', c: 4, r: 2, g: 'belier', n: 'À mains nues', d: 'Gagner sans plus pouvoir tirer', z: i => i.won && i.zf },
 ]);
+EL_TR.push(...[ // les autres armes, et ce qu'en fait l'environnement
+  { id: 'v15', c: 1, r: 1, g: 'salve', n: 'Pluie du Sagittaire', d: 'Détruire 15 croiseurs à la salve', v: elTot('kV'), m: 15 },
+  { id: 't15', c: 1, r: 1, g: 'torpille', n: 'Flèche d’Apollon', d: 'Détruire 15 croiseurs à la torpille', v: elTot('kT'), m: 15 },
+  { id: 'm10', c: 1, r: 1, g: 'mine', n: 'La boîte de Pandore', d: 'Détruire 10 croiseurs avec des mines', v: elTot('kM'), m: 10 },
+  { id: 'a20', c: 1, r: 1, g: 'harpon', n: 'La pêche de Thor', d: 'Paralyser 20 croiseurs avec ton harpon', v: elTot('hA'), m: 20 },
+  { id: 'vs3', c: 1, r: 0, g: 'salve', n: 'Le trident de Poséidon', d: 'Toucher avec les trois tirs d’une même salve', v: elTot('^vs'), m: 3 },
+  { id: 'mk2', c: 1, r: 3, g: 'mine', n: 'Ragnarök de poche', d: 'Détruire deux croiseurs avec la même mine', v: elTot('^mk'), m: 2 },
+  { id: 'kP', c: 1, r: 2, g: 'harpon', n: 'Le lien Gleipnir', d: 'Achever 5 croiseurs paralysés par ton harpon', v: elTot('kP'), m: 5 },
+  { id: 'iT', c: 2, r: 1, g: 'torpille', n: 'Le tueur de Python', d: 'Abattre une torpille adverse en plein vol', v: elTot('iT'), m: 1 },
+  { id: 'eM', c: 2, r: 2, g: 'mine', n: 'Les pas d’Anubis', d: 'Réveiller 5 mines et s’en tirer sans une égratignure', v: elTot('eM'), m: 5 },
+  { id: 'xB', c: 3, r: 2, g: 'trou', n: 'Échappé de Charybde', d: 'Harponner un trou noir, puis rompre le câble à temps', v: elTot('xB'), m: 1 },
+  { id: 'wpa', c: 4, r: 2, g: 'enclume', n: 'La forge d’Héphaïstos', d: 'Gagner avec chacune des six armes', v: S => ARM.filter((_, w) => S.wp[w] && S.wp[w][1]).length, m: ARM.length },
+  { id: 'wpl', c: 4, r: 3, g: 'harpon', n: 'Le pari de Loki', d: 'Gagner avec Mines et Harpon pour seules armes', z: i => i.won && i.arm.includes(4) && i.arm.includes(5) },
+]);
 EL_TR.find(t => t.id === 'oly').m = EL_TR.length - 1; // « Olympien » : tous les autres
 const elTrN = () => stGot(EL_TR, elS);
 
 // ----- les emblèmes (24 × 24) -----
 const EL_GL = {
+  salve: 'M3 6h8M4 12h12M3 18h8M10 3.500L13.500 6 10 8.500M15 9.500l4.500 2.500-4.500 2.500M10 15.500l3.500 2.500-3.500 2.500', torpille: 'M6 9.500h8c4 0 7 2.500 7 2.500s-3 2.500-7 2.500H6zM6 9.500L3 7v10l3-2.500M14 9.500v5M9 9.500L7.500 6.500h3l1 3M9 14.500l-1.500 3h3l1-3',
+  mine: 'M12 7a5 5 0 1 0 .01 0M12 2v5M12 17v5M2 12h5M17 12h5M5 5l3.500 3.500M15.500 15.500L19 19M19 5l-3.500 3.500M8.500 15.500L5 19', harpon: 'M2 21c4 0 2-4 6-5M8 16L20 4M20 4l-6.500 1.500M20 4l-1.500 6.500M14.500 9.500l-4-.5M14.500 9.500l.5 4', enclume: 'M3 8h18c0 3-3 4-6 4.500V16l3 3H7l3-3v-3.500C6 12 4 11 3 8zM8 4l5-1',
   epee: 'M19 3l-1 5-9 9-2-2 9-9zM5 14l5 5M7 17l-3.5 3.5', goutte: 'M12 3c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11zM9.5 15a2.6 2.6 0 0 0 2.5 2.6', double: 'M4 20L16 4M16 4l1 4M8 20L20 4M4 4l12 16M16 20l1-4', flamme: 'M12 3c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 1-3-1-6 1-10z',
   couronne: 'M4 18h16M4.5 15L3 7l5 4 4-6 4 6 5-4-1.500 8z', crane: 'M6 15a7 7 0 1 1 12 0v2h-3v3H9v-3H6zM9.200 11.500h.1M14.700 11.500h.1M12 14v1', laser: 'M3 21L21 3M9 21l3-3M3 15l3-3M15 9l5 1M15 9l-1-5', boule: 'M12 7.500a4.500 4.500 0 1 0 .01 0M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600l1.400 1.400M17 17l1.400 1.400M18.400 5.600L17 7M7 17l-1.400 1.400',
   cible: 'M12 4a8 8 0 1 0 .01 0M12 8.500a3.500 3.500 0 1 0 .01 0M12 2v4M12 18v4M2 12h4M18 12h4', oeil: 'M2.500 11c4-6 15-6 19 0-4 6-15 6-19 0zM12 8.500a2.600 2.600 0 1 0 .01 0M9 16l-2 5M14 16c0 3 3 5 5 3', belier: 'M5 4c5 1 9 4 9 8s-4 7-9 8c2-5 2-11 0-16zM17 7l4-2M18 12h4M17 17l4 2', roc: 'M4 15l3-7 6-3 5 4 2 6-5 5H8zM7 8l5 4 6-3M12 12l-1 8',
@@ -214,18 +231,21 @@ function stPull(sg) { // sg : -1, le doigt monte ; 1, il descend
 function elStats(tab = 0) {
   const S = elS, T = S.t, mc = modeColors(), K = stKit(mc.lv.rgb, mc.inf.rgb), { A, Z, gr, dim, fm, card, ttl, line, big, bars, bar } = K, t = k => T[k] || 0;
   const fleet = Object.entries(S.sh).map(([m, q]) => [+m, ...q]).filter(q => CRU_MODELS[q[0]]).sort((a, b) => b[1] - a[1] || b[2] - a[2]), fav = fleet.length ? fleet[0][0] : elMine().m;
-  const radar = () => { const n = Math.max(1, S.n), sh = t('tL') + t('tB'); return stRadar(K, [['Attaque', t('k') / n / 3], ['Précision', sh ? (t('hL') + t('hB')) / sh : 0], ['Esquive', t('es') / n / 3], ['Survie', S.sv / n], ['Bouclier', (t('sT') + t('sA') + t('sC') + t('kS')) / n], ['Pilotage', (t('fA') + 2 * t('fE') + 4 * t('fT')) / n / 5]]); };
+  const radar = () => { const n = Math.max(1, S.n), sh = armSum(t, ARM_S); return stRadar(K, [['Attaque', t('k') / n / 3], ['Précision', sh ? armSum(t, ARM_H) / sh : 0], ['Esquive', t('es') / n / 3], ['Survie', S.sv / n], ['Bouclier', (t('sT') + t('sA') + t('sC') + t('kS')) / n], ['Pilotage', (t('fA') + 2 * t('fE') + 4 * t('fT')) / n / 5]]); };
   const stats = () => {
     if (!S.n) return [card(el('div', { style: 'font-size:15px;font-weight:800;margin-bottom:6px' }, 'Ta légende reste à écrire'), el('div', { style: `font-size:13.5px;line-height:1.45;color:${dim}` }, `Livre ta première bataille : tout ce que tu fais dans les arènes sera compté ici.${elBest ? ` Ton score max de ${fm(elBest)} pts est toujours là.` : ''}`))];
-    const sh = t('tL') + t('tB'), hit = t('hL') + t('hB'), dead = S.n - S.w, o = [];
+    const sh = armSum(t, ARM_S), hit = armSum(t, ARM_H), dead = S.n - S.w, o = [];
     o.push(card(el('div', { style: 'display:flex;gap:6px' }, big(fm(S.w), 'victoires', '#ffd60a'), big(elPct(S.w, S.n), 'de réussite'), big(elDec(t('k') / Math.max(1, dead)), 'détruits par défaite'), big(fm(S.n), S.n > 1 ? 'batailles' : 'bataille'))));
     o.push(card(ttl('Profil de combat', 'sur 100'), radar()));
     o.push(card(ttl('Records'), line('Score max', `${fm(Math.max(elBest, S.top))} pts`, '#ffd60a'), line('Croiseurs détruits en une bataille', fm(S.b.k || 0)), line('Plus longue série de victoires', fm(S.bs)), S.fw ? line('Victoire la plus rapide', elDur(S.fw)) : null, line('Plus longue survie', elDur(S.bt)), t('^far') ? line('Laser le plus lointain', `${fm(t('^far'))} m`) : null, line('Vitesse de pointe', `${fm(t('^v'))} m/s`)));
     o.push(card(ttl('Séries', S.s ? `${S.s} victoire${S.s > 1 ? 's' : ''} en cours` : 'aucune en cours'), el('div', { style: 'display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px' }, [...S.fo].reverse().map(([r, n]) => el('div', { style: `flex:none;width:26px;height:26px;border-radius:7px;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:800;${r === 1 ? `background:${gr};color:#000` : `background:rgba(255,255,255,${0.05 + 0.17 * (n > 1 ? (n - r) / (n - 1) : 0)});color:rgba(255,255,255,.85)`}` }, String(r)))),
       el('div', { style: `font-size:11.5px;color:${dim};margin-bottom:6px` }, S.fo.length > 1 ? `Ta place dans les ${S.fo.length} dernières batailles, la plus récente à la fin` : 'Ta place dans ta dernière bataille'), line('Podiums (batailles de plus de 3 joueurs)', fm(S.p3)), S.q ? line('Batailles abandonnées', fm(S.q)) : null));
-    o.push(card(ttl('Attaque', `${fm(t('k'))} détruit${t('k') > 1 ? 's' : ''}`), bars([['Laser', t('kL')], ['Boule', t('kB')], ['Bouclier', t('kS')], ['Débris', t('kD')]], `rgb(${A})`),
-      line('Détruits par bataille', elDec(t('k') / S.n)), line('Zones détruites', fm(t('zA'))), line('Tirs réussis', `${fm(hit)} sur ${fm(sh)} · ${elPct(hit, sh)}`), line('Précision au laser', elPct(t('hL'), t('tL'))), line('Précision à la boule', elPct(t('hB'), t('tB'))), line('Planètes et lunes détruites', fm(t('cP') + t('cL'))),
+    o.push(card(ttl('Attaque', `${fm(t('k'))} détruit${t('k') > 1 ? 's' : ''}`), bars([...ARM.map((a, w) => [a.n, t(ARM_KT[w])]), ['Bouclier', t('kS')], ['Débris', t('kD')]], `rgb(${A})`),
+      line('Détruits par bataille', elDec(t('k') / S.n)), line('Zones détruites', fm(t('zA'))), line('Tirs réussis', `${fm(hit)} sur ${fm(sh)} · ${elPct(hit, sh)}`), line('Planètes et lunes détruites', fm(t('cP') + t('cL'))),
       el('div', { style: 'display:flex;gap:4px;margin-top:12px' }, big(fm(t('e0')), 'Premier sang'), big(fm(t('e1')), 'Doublé'), big(fm(t('e2')), 'Rampage'), big(fm(t('e3')), 'Domination'))));
+    { const las = EL_LASER[elMine().las], n1 = (v, a, b = a + 's') => `${fm(v)} ${v > 1 ? b : a}`; o.push(card(ttl('Arsenal'), ...ARM.map((a, w) => { const sh = t(ARM_S[w]), h = t(ARM_H[w]), k = t(ARM_KT[w]), q = S.wp[w] || [0, 0]; return el('div', { style: `display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid rgba(255,255,255,.06);${sh || q[0] ? '' : 'opacity:.45'}` }, armPic(w, 19, las),
+      el('div', { style: 'flex:1;min-width:0' }, el('div', { style: 'display:flex;justify-content:space-between;gap:8px;font-size:13.5px;margin-bottom:5px' }, el('b', {}, a.n), el('span', { style: 'font-weight:700' }, sh ? elPct(h, sh) : '–')), bar(sh ? h / sh : 0, `rgb(${A})`, 5), el('div', { style: `font-size:11.5px;color:${dim};margin-top:4px` }, !sh && !q[0] ? 'Jamais utilisée' : [`${fm(h)} sur ${fm(sh)}`, n1(k, 'détruit'), n1(q[1], 'victoire')].join(' · ')))); }),
+      t('^vs') ? line('Plus belle salve', `${t('^vs')} sur 3`) : null, t('kP') ? line('Achevés sous ton harpon', fm(t('kP'))) : null, t('iT') ? line('Torpilles abattues en vol', fm(t('iT'))) : null, t('eM') ? line('Mines évitées de justesse', fm(t('eM'))) : null)); }
     o.push(card(ttl('Défense', `${elDur(S.sec)} au combat`), line('Survie moyenne', elDur(S.sec / S.n)), line('Tirs esquivés', `${fm(t('es'))} · ${elDec(t('es') / S.n)} par bataille`), line('Tirs arrêtés par le bouclier', fm(t('sT'))), line('Chocs encaissés par le bouclier', fm(t('sA') + t('sC'))), line('Nuages 4D absorbés', fm(t('gz'))), line('Zones perdues', fm(t('zP'))),
       Object.keys(S.mo).length ? el('div', { style: 'margin-top:12px' }, el('div', { style: `font-size:12px;font-weight:700;color:${dim};margin-bottom:6px` }, 'Ce qui t’a détruit'), bars(Object.entries(S.mo).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k[0].toUpperCase() + k.slice(1), v]), `rgb(${Z})`)) : null));
     o.push(card(ttl('Pilotage'), line('Distance parcourue', `${elDec((t('d')) / 1000)} km`), line('Planètes et lunes frôlées', fm(t('fA'))), line('Étoiles frôlées', fm(t('fE'))), line('Trous noirs frôlés', fm(t('fT'))), line('Temps sous poussée Gamma', elDur(t('gm')))));

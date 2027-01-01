@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 610; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 619; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -5952,7 +5952,7 @@ function drawHome() {
   if (vis(hl.cardI)) homeCard(hl.cardI, mc.inf.col, mc.inf.rgb, 'VERS L’INFINI', '', '', false); if (vis(hl.cardI) && typeof homeRecap === 'function') homeRecap(hl.cardI, 1, mc);
   if (vis(hl.cardL)) { if (hl.tuto.w) homeBtn(hl.tuto, 'Tutoriel', mc.lv.rgb, false); homeBtn(hl.editor, 'Créer / partager', mc.lv.rgb, false); }
   if (vis(hl.cardI)) { if (hl.tutoInf.w) homeBtn(hl.tutoInf, 'Tutoriel', mc.inf.rgb, false); homeBtn(hl.defi, 'Défis · partager / relever', mc.inf.rgb, false); homeBtn(hl.infStat, 'Voir les stats', mc.inf.rgb, false); }
-  if (vis(hl.cardE)) elCard(hl, mc);
+  if (vis(hl.cardE) && typeof elCard === 'function') elCard(hl, mc);
   for (let k = 0; k < 3; k++) { // les trois pages : trois points sous le vaisseau, celui de la page affichée plus gros
     const f = Math.max(0, 1 - Math.abs(homeP - k)), x = hl.dots.x + (k - 1) * 18, r = 2.6 + 2 * f;
     ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.arc(x, hl.dots.y, r + 1.2, 0, Math.PI * 2); ctx.fill();
@@ -6992,6 +6992,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 <script src="editeur.js"></script>
 <script src="infini.js"></script>
 <script src="elite.js"></script>
+<script src="armes.js"></script>
 <script src="qr.js"></script>
 <script src="enligne.js"></script>
 <script src="stats.js"></script>

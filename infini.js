@@ -2123,7 +2123,7 @@ function infCruTick() {
     // deux croiseurs ne se traversent pas : au contact (ou apparus l'un sur l'autre), tous deux se brisent
     for (const o of infCru) { if (o === c || o.dead || !o.in || Math.abs(o.x - c.x) > (o.len + c.len) * 0.55 || Math.abs(o.y - c.y) > (o.len + c.len) * 0.55 || (c.el && o.el && (elSafe(c.el) || elSafe(o.el)))) continue; // (« Élite » : contact avec un bouclier 4D, voir elShips)
       let px = 0, py = 0, hit = c.pts.some(([lx, ly]) => { [px, py] = cruWorld(c, lx, ly); return cruCellHit(o, px, py); }) || o.pts.some(([lx, ly]) => { [px, py] = cruWorld(o, lx, ly); return cruCellHit(c, px, py); });
-      if (!hit) continue;
+      if (!hit) continue; if (c.el && o.el && elSide(c.el, o.el)) { if (c.dead) break; continue; } // (« Élite » : flancs à basse vitesse)
       if (cruPair(c, o, px, py)) { if (c.el && o.el) elClash(c.el, o.el); break; } // choc doux : comme contre un astre, les deux coques se fissurent peu à peu
       if (c.el && o.el) elClash(c.el, o.el); const [ax, ay] = cruV(c), [bx, by] = cruV(o), rv = hyp(ax - bx, ay - by) + CRU_HIT;
       if (rv - CRU_HIT >= CRU_FAST) { const [dc, dO] = cruRam(cruMass(c), [ax, ay], cruMass(o), [bx, by]), l = rv - CRU_HIT, hx = (ax - bx) / l, hy = (ay - by) / l; cruBreak(c, px, py, rv, -hx, -hy, null, false, dc); cruBreak(o, px, py, rv, hx, hy, null, false, dO); break; } // lancés l'un contre l'autre : ils s'enfoncent l'un dans l'autre, sans rebondir

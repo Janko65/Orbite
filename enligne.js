@@ -52,7 +52,7 @@ function netLost() { // l'invité : l'hôte est parti, on finit seul
 }
 function netSolo() { // l'invité reprend le calcul de l'arène, d'après ce qu'il en a reçu
   const D = L._dyn; for (const k in D.h) { if (D.gone[k] || L.planets[k].star) continue; const p = L.planets[k]; D.hv = D.hv || {}; if (!D.hv[k]) D.hv[k] = new Array(PROF_N).fill(0); if (!(D.rc[k] >= 0)) D.rc[k] = 1; if (!(D.rmax[k] >= 0)) D.rmax[k] = p.r; if (!(D.m[k] >= 0)) D.m[k] = bodyMass(p); }
-  for (const s of elA.ships) { s.ex = s.ey = s.ea = 0; if (!s.me) { s.gmOn = s.gmU = false; s.aim = false; s.ch = null; s.cd = Math.max(s.cd, wt + 2); } }
+  elA.pr = []; for (const s of elA.ships) { s.ptb = Math.round(elScore(s) / armMul(s.arm)); s.ex = s.ey = s.ea = 0; s.sv = null; s.md = s.arm.find(w => w !== 4); if (!s.me) { s.gmOn = s.gmU = false; s.aim = false; s.ch = null; s.cd = Math.max(s.cd, wt + 2); } }
   infLasers = []; infSaws = []; B = snapshot(L, wt);
 }
 function netGot(m, p) {
@@ -61,7 +61,7 @@ function netGot(m, p) {
     if (m.t === 'bye') { netDrop(p); return; } if (m.t === 'hi') { if (!p.ok) netMeet(p, m); return; } if (!p.ok) return;
     if (m.t === 'pk') { p.pick = netPick(m.pick); netRoom(); return; } if (m.t === 're') { p.rdy = !!m.r; netRoom(); return; }
     if (m.t === 'i') { p.j = m.j; p.jT = performance.now(); if (m.v) p.v = m.v; const s = elA && elA.ships[p.k]; if (s && s.np === p) s.rot = !!m.r; return; }
-    const s = elA && elA.ships[p.k]; if (!s || s.np !== p || !p.h || wt < elA.go) return; if (m.t === 'f' || m.t === 'b') elPress(s, m.t === 'b'); else if (m.t === 'g') elGammaPress(s); return; }
+    const s = elA && elA.ships[p.k]; if (!s || s.np !== p || !p.h || wt < elA.go) return; if (m.t === 'f' || m.t === 'b') elPress(s, s.arm[m.t === 'b' ? 1 : 0]); else if (m.t === 'g') elGammaPress(s); return; }
   // ===== chez l'invité
   if (m.t === 'bye') { netLost(); return; }
   if (m.t === 'no') { const u = N.ui; net = null; netKill(N); if (u) u.no(m); return; }
@@ -80,14 +80,15 @@ function netMeet(p, m) { // l'hôte accueille un nouveau
 }
 const netHold = () => !!net && !net.host && !net.start; // l'invité attend l'arène de l'hôte, dans le noir
 const netReplayTxt = () => net ? 'Salon' : '';
-function netPick(o) { const q = o || {}, n = (v, l) => Number.isInteger(v) && v >= 0 && v < l.length ? v : 0; return { m: n(q.m, CRU_MODELS), pal: n(q.pal, EL_PAL), sk: n(q.sk, EL_SKIN), las: n(q.las, EL_LASER) }; }
-function netPk() { const N = net; if (!N || N.host || !N.ok) return; const q = netPick(elMine()), k = JSON.stringify(q); if (k !== N.pk) { N.pk = k; netPut({ t: 'pk', pick: q }); } } // il a changé de croiseur
+const netMine = () => ({ ...elMine(), w: armMine() });
+function netPick(o) { const q = o || {}, n = (v, l) => Number.isInteger(v) && v >= 0 && v < l.length ? v : 0; return { m: n(q.m, CRU_MODELS), pal: n(q.pal, EL_PAL), sk: n(q.sk, EL_SKIN), las: n(q.las, EL_LASER), w: armPair(q.w) }; }
+function netPk() { const N = net; if (!N || N.host || !N.ok) return; const q = netPick(netMine()), k = JSON.stringify(q); if (k !== N.pk) { N.pk = k; netPut({ t: 'pk', pick: q }); } } // il a changé de croiseur
 // ----- le salon -----
 const netHum = () => net && net.host ? 1 + net.P.filter(p => p.ok).length : 1; // combien de joueurs, hôte compris
 const netCan = () => !elA || !!elA.fin || !elA.ships.some(s => s.hu && !s.c.dead); // l'arène suivante peut partir : plus aucun joueur ne se bat
 function netRoom() { // l'hôte : l'état du salon, à chacun, quand il change (0 : prêt ; 1 : en plein combat ; 2 : encore sur l'écran de fin)
   const N = net; if (!N || !N.host) return; const st = (s, r) => elA && s && s.hu && !s.c.dead && !elA.fin ? 1 : r ? 0 : 2;
-  const l = [[elNom, netPick(elMine()), st(elA && elA.me, !elA || !!N.ui)], ...N.P.filter(p => p.ok).map(p => [p.nom, p.pick, st(elA && p.h && elA.ships[p.k], p.rdy)])];
+  const l = [[elNom, netPick(netMine()), st(elA && elA.me, !elA || !!N.ui)], ...N.P.filter(p => p.ok).map(p => [p.nom, p.pick, st(elA && p.h && elA.ships[p.k], p.rdy)])];
   N.room = { t: 'room', l, a: elSet.a, d: elSet.d, n: elSet.n, go: netCan() }; const j = JSON.stringify(N.room); for (const p of N.P) if (p.ok && p.rm !== j) { p.rm = j; netPut(N.room, p); } if (N.ui) N.ui.draw();
 }
 function netLaunch() { // l'hôte lance : la première fois avec le décollage, ensuite tout de suite
@@ -97,7 +98,7 @@ function netLaunch() { // l'hôte lance : la première fois avec le décollage, 
 function netQuit() { // « Accueil » : pour l'hôte, c'est fermer le salon à tout le monde
   if (netHost() && net.P.some(p => p.ok)) confirmBox('Tu es l’hôte : retourner à l’accueil ferme le salon pour tous les joueurs.', elQuit, 'Fermer le salon'); else elQuit();
 }
-function netPress(k) { if (netGuest()) netPut({ t: k }); else if (k === 'f' || k === 'b') elPress(elA.me, k === 'b'); else elGammaPress(elA.me); }
+function netPress(k) { if (netGuest()) netPut({ t: k }); else if (k === 'f' || k === 'b') elPress(elA.me, elA.me.arm[k === 'b' ? 1 : 0]); else elGammaPress(elA.me); }
 const netJets = s => s.np && s.np.j && performance.now() - s.np.jT < 1500 ? s.np.j.map(([x, y, p]) => ({ x, y, p })) : [];
 const netPop = (s, n, txt) => { if (netHost() && s.np && s.np.h) s.np.h.pops.push([n, txt]); };
 function netHud(txt, now, hy) { // qui arrive, qui part, qui attend
@@ -160,7 +161,7 @@ function elPlay(page = '', code0 = '') {
         P.on('error', e => { if (net !== N || N.code) return; if (e && e.type === 'unavailable-id' && n < 5) { try { P.destroy(); } catch (x) {} open(n + 1); } else bad(fail); }); }; open(0); };
     const join = async code => { cur = code; const N = mk(false); wait(`Recherche du salon ${code}…`); try { await netLib(); } catch (e) { if (net === N) bad(fail); return; } if (net !== N) return;
       const P = N.peer = new Peer(); setTimeout(() => { if (net === N && !N.ok) bad('Pas de réponse. Vérifie le code, et la connexion des deux téléphones, puis réessaie.'); }, 20000);
-      P.on('open', () => { if (net !== N || N.conn) return; const c = P.connect(NET_ID + code, { reliable: true, serialization: 'json' }); netWire(N, c, N); c.on('open', () => netPut({ t: 'hi', v: APP_VERSION, nom: elNom, pick: elMine() })); });
+      P.on('open', () => { if (net !== N || N.conn) return; const c = P.connect(NET_ID + code, { reliable: true, serialization: 'json' }); netWire(N, c, N); c.on('open', () => netPut({ t: 'hi', v: APP_VERSION, nom: elNom, pick: netMine() })); });
       P.on('error', e => { if (net !== N || N.ok) return; bad(e && e.type === 'peer-unavailable' ? `Le salon ${code} n’existe pas, ou il est fermé.` : fail); }); };
     const lien = () => show(head('Rejoindre le salon'), elNom ? null : note('Choisis ton pseudo : il s’affiche dans le salon et le classement.'), elNom ? null : nom, el('button', { style: pri, onclick: () => { if (elNom || ask()) join(code0); } }, `Rejoindre le salon ${code0}`), back(home));
     const appli = () => { show(head('Rejoindre le salon'), note('Orbite est installée sur ce téléphone.'), el('button', { style: pri, onclick: () => netToApp(code0) }, 'Ouvrir l’appli Orbite'), el('button', { style: sec, onclick: () => { if (elNom) join(code0); else lien(); } }, 'Continuer dans le navigateur'), note('Pour que les QR codes ouvrent toujours l’appli : Paramètres du téléphone › Applis › Orbite › Ouvrir par défaut › Ouvrir les liens compatibles.')); netToApp(code0); }; // (elle s'ouvre toute seule si le navigateur le permet, sinon d'un appui)
@@ -212,7 +213,7 @@ function netCells([r, x], base) { const o = []; let p = 0; for (let n = 0; n < r
 
 // ----- l'hôte : après chaque pas de jeu, ce qui a changé -----
 function netFresh(a, f) { for (let k = a.length - 1; k >= 0 && !a[k]._n; k--) { a[k]._n = 1; f(a[k]); } } // les derniers arrivés d'une liste
-const NET_PK = ['rgb', 'c', 'grav', 'slide', 'tide', 'tb', 'chunk', 'mdust', 'seam', 'cru', 'rs', 'free', 'dust', 'nq', 'wait', 'magma'];
+const NET_PK = ['rgb', 'c', 'grav', 'slide', 'tide', 'tb', 'chunk', 'mdust', 'seam', 'cru', 'rs', 'free', 'dust', 'nq', 'wait', 'magma', 'bo'];
 function netSend() { // les effets nés à ce pas : ramassés une seule fois, pour tous ; puis chacun reçoit à son tour (un tiers des invités à chaque pas)
   const P = net.P.filter(p => p.ok && p.h); if (!P.length) return; const F = netFx();
   netFresh(flashes, q => F.f.push(q)); netFresh(shocks, q => F.o.push(q)); netFresh(infPCr, q => F.cr.push(JSON.parse(netN(q)))); netFresh(flyRocks, q => F.y.push(q)); netFresh(particles, q => { if (!(q.loc || q.ae || q.ring || q.g4 || q.life <= 0)) F.p.push(q); }); F.sp = net.sk || []; net.sk = [];
@@ -225,8 +226,8 @@ function netSendTo(p, H) {
   const m = { t: 's', T: netR(wt, 3) }, add = (k, v) => { (m[k] = m[k] || []).push(v); };
   // croiseurs
   m.s = A.ships.map((s, k) => { const c = s.c; if (c.dead) { if (!H.dead.has(k) && s.deadT !== undefined) { H.dead.add(k); add('x', [k, netR(s.deadT, 2)]); } return 0; } if (k !== K && n % 12 && !near(c.x, c.y, 500)) return 0;
-    const q = [netR(c.x), netR(c.y), netR(c.a, 3), netR(c.dvx, 2), netR(c.dvy, 2), netR(c.w, 3), (s.aim ? 1 : 0) | (s.hit !== null ? 2 : 0) | (s.gmOn ? 4 : 0) | (s.gmU ? 8 : 0) | (c.suck ? 16 : 0) | (s.md ? 32 : 0) | s.z << 6, netR(s.fk, 2), netR(s.rv, 2), s.gv ? netR(s.gv.x, 2) : 0, s.gv ? netR(s.gv.y, 2) : 0, s.gv ? netR(s.gv.p, 2) : 0, s.ch === null ? 0 : netR(s.ch, 2), netR(s.aimT, 2)]; while (q.length > 7 && !q[q.length - 1]) q.pop(); return q; });
-  m.me = [me.g4, netR(me.gm, 3), netR(me.rl[0], 2), Math.round(me.pts), me.bo === undefined ? -9 : netR(me.bo, 2), netR(me.rl[1], 2)];
+    const q = [netR(c.x), netR(c.y), netR(c.a, 3), netR(c.dvx, 2), netR(c.dvy, 2), netR(c.w, 3), (s.aim ? 1 : 0) | (s.hit !== null ? 2 : 0) | (s.gmOn ? 4 : 0) | (s.gmU ? 8 : 0) | (c.suck ? 16 : 0) | (s.sv ? 32 : 0) | s.z << 6 | s.md << 10, netR(s.fk, 2), netR(s.rv, 2), s.gv ? netR(s.gv.x, 2) : 0, s.gv ? netR(s.gv.y, 2) : 0, s.gv ? netR(s.gv.p, 2) : 0, s.ch === null ? 0 : netR(s.ch, 2), netR(s.aimT, 2)]; while (q.length > 7 && !q[q.length - 1]) q.pop(); return q; });
+  m.me = [me.g4, netR(me.gm, 3), netR(me.rl[me.arm[0]], 2), Math.round(me.pts), me.bo === undefined ? -9 : netR(me.bo, 2), netR(me.rl[me.arm[1]], 2)]; if (A.pr.length) m.pr = armNet();
   if (n % 60 === 0) { m.k = A.ships.map(s => [Math.round(s.me ? A.score : s.pts), s.g4, netR(s.gm, 2)]); m.b = netR(beltClk, 2); }
   if (H.evs.length) { m.ev = H.evs; H.evs = []; }
   if (H.z) { m.z = H.z; H.z = null; } // ce que l'invité a fait (statistiques)
@@ -235,6 +236,7 @@ function netSendTo(p, H) {
   if (A.fin && !H.fin) { H.fin = true; m.fin = 1 + A.ships.indexOf(A.win); m.k = A.ships.map(s => [Math.round(s.me ? A.score : s.pts), s.g4, netR(s.gm, 2)]); }
   A.ships.forEach((s, k) => { if (s.sh && s.sh !== s.shN) { s.shN = s.sh; add('sh', [k, Math.round(s.sh.lx), Math.round(s.sh.ly), s.sh.up ? 1 : 0]); }
     if (!s.c.dead && s.c.cells !== H.c[k] && ((H.zo = H.zo || {})[k] !== s.z || n % 24 === 0 || (n % 12 === 0 && near(s.c.x, s.c.y, 200)))) { H.c[k] = s.c.cells; H.zo[k] = s.z; add('c', [k, ...netRuns(s.c.cells, s.base)]); } });
+  A.ships.forEach((s, k) => { const o = H.ht || (H.ht = {}); if (!s.c.dead && s.heatN && o[k] !== s.heatN) { o[k] = s.heatN; add('ht', [k, s.heat.map(h => [netR(h.lx), netR(h.ly), h.R, h.sd, netR(h.t0, 2)])]); } }); // (la coque en fusion autour d'un trou)
   for (const l of infLasers) if (l.el && l.P) add('l', [l.el.k, netR(l.t0, 3), l.P.flat().map(v => Math.round(v))]);
   for (const q of infSaws) add('q', [q.k, netR(q.t0, 3), netR(q.x), netR(q.y), netR(q.hx, 3), netR(q.hy, 3), Math.round(q.v), netR(q.r), q.end ? netR(q.end, 2) : 0, q.orb || 0]);
   // astres : nouveaux morceaux, trajectoires (seulement quand elles s'écartent de ce que l'invité prolonge), rotations, état, profils
@@ -293,20 +295,22 @@ function netApply(m) {
   if (m.k) m.k.forEach(([p, g, u], k) => { const s = A.ships[k]; if (s.me) return; s.pts = p; s.g4 = g; s.gm = u; });
   m.s.forEach((q, k) => { if (!q) return; const s = A.ships[k], c = s.c; if (c.dead) return; const [x, y, a, vx, vy, w, bt, fk = 0, rv = 0, gx = 0, gy = 0, gp = 0, ch = 0, at = 0] = q, d = wt - m.T;
     s.ex = x + vx * d - c.x; s.ey = y + vy * d - c.y; s.ea = elWrap(a + w * d - c.a); if (!s.seen || hyp(s.ex, s.ey) > 90) { c.x += s.ex; c.y += s.ey; c.a += s.ea; s.ex = s.ey = s.ea = 0; s.seen = true; }
-    const u = s.me && wt >= A.go ? 0.3 : 1; c.dvx += (vx - c.dvx) * u; c.dvy += (vy - c.dvy) * u; c.w += (w - c.w) * u; s.aim = !!(bt & 1); s.hit = bt & 2 ? s.hit ?? at : null; s.aimT = at; s.ch = ch || null; s.gmOn = !!(bt & 4); s.md = !!(bt & 32); s.z = bt >> 6 & 15; if (bt & 16) c.suck = c.suck || { s: -1 };
+    const u = s.me && wt >= A.go ? 0.3 : 1; c.dvx += (vx - c.dvx) * u; c.dvy += (vy - c.dvy) * u; c.w += (w - c.w) * u; s.aim = !!(bt & 1); s.hit = bt & 2 ? s.hit ?? at : null; s.aimT = at; s.ch = ch || null; s.gmOn = !!(bt & 4); s.sv = bt & 32 ? 1 : null; s.md = bt >> 10; s.z = bt >> 6 & 15; if (bt & 16) c.suck = c.suck || { s: -1 };
     if (!s.me) { s.gmU = !!(bt & 8); s.fkT = fk; s.rv = rv; s.gv = gp ? { x: gx, y: gy, p: gp } : null; } else if (!s.gmOn) s.gmU = false; });
-  { const s = A.me, [g, u, cd, p, bo, cb] = m.me; s.g4 = g; if (Math.abs(s.gm - u) > 0.08) s.gm = u; s.gm += (u - s.gm) * 0.3; s.rl = [cd, cb]; if (bo > 0) s.bo = bo; if (!A.end) A.score = p; }
+  { const s = A.me, [g, u, cd, p, bo, cb] = m.me; s.g4 = g; if (Math.abs(s.gm - u) > 0.08) s.gm = u; s.gm += (u - s.gm) * 0.3; s.rl[s.arm[0]] = cd; s.rl[s.arm[1]] = cb; if (bo > 0) s.bo = bo; if (!A.end) A.score = p; }
   for (const [n, t] of m.po || []) { A.pops.push({ n, txt: t, t: now }); if (A.pops.length > 4) A.pops.shift(); }
   for (const [k, e] of m.ev || []) elSay(k, e);
   if (m.z) for (const k in m.z) if (typeof m.z[k] === 'number' || (k === '=mo' && Object.values(EL_ZM).includes(m.z[k]))) elZ(A.me, k, m.z[k]);
   if (m.sd !== undefined) { A.sd = true; A.sdT = m.sd; }
   for (const [k, lx, ly, up] of m.sh || []) A.ships[k].sh = { lx, ly, t: now, up: !!up };
   for (const [k, r, x] of m.c || []) { const s = A.ships[k], c = s.c; if (c.dead) continue; c.cells = netCells([r, x], s.base); c.sil = null; for (const k in c.flds || {}) c.flds[k].K = 0; cruRender(c); s.zs = null; }
+  for (const [k, l] of m.ht || []) A.ships[k].heat = l.map(([lx, ly, R, sd, t0]) => ({ lx, ly, R, sd, t0 }));
   for (const [k, t] of m.x || []) { const s = A.ships[k]; if (s.c.dead) continue; if (infSaws.length && s.c.cv && s.c.cv.width) s.cvS = { cv: cruCopy(s.c.cv), i0: 0, j0: 0, cvW: s.c.gw }; s.c.dead = true; s.gas4 = true; elDied(s); s.deadT = t; }
   if ((m.x || []).length) { infCru = infCru.filter(c => !c.dead); cruFree(); }
   { const L1 = m.l || []; for (const l of infLasers) if (!L1.some(q => l.el.k === q[0] && Math.abs(l.t0 - q[1]) < 0.01)) l.off = true; infLasers = infLasers.filter(l => !l.off);
     for (const [k, t0, f] of L1) { let l = infLasers.find(q => q.el.k === k); const s = A.ships[k], P = []; for (let i = 0; i < f.length; i += 2) P.push([f[i], f[i + 1]]); if (!l) infLasers.push(l = { el: s, t0, rgb: s.c.las, cid: s.c.id, key: s.c.id + ':' + t0 }); l.P = P; [l.x0, l.y0] = P[0]; [l.x1, l.y1] = P[P.length - 1]; } }
   { const Q = m.q || []; infSaws = Q.map(([k, t0, x, y, hx, hy, v, r, end, orb]) => { const o = infSaws.find(q => q.k === k && Math.abs(q.t0 - t0) < 0.01), d = v * (wt - m.T), s = A.ships[k], n = { k, el: s, cid: s.c.id, rgb: s.c.las, gp: o && o.gp, orb, t0, hx, hy, v, r, end, x: x + hx * d, y: y + hy * d }; if (o && !end) { n.x = o.x + (n.x - o.x) * 0.35; n.y = o.y + (n.y - o.y) * 0.35; } return n; }); }
+  armGet(m.pr || [], m.T);
   // épaves
   for (const [k, a, b, c, e, l] of m.ct || []) cruCutPut(A.ships[k].c.id, { a, b, c, e, k: l });
   for (const [id, k, r, x, cs, csy, ox, oy, X, Y, vx, vy, ang, w, mt] of m.w || []) { const s = A.ships[k], g = netCells([r, x], s.base), pix = g.map(([i, j, c]) => [(i + 0.5) * cs - ox, (j + 0.5) * csy - oy, c]), o = G.w.get(id) || {}, st = Math.max(1, Math.round(pix.length / 50)), nw = !G.w.has(id);
@@ -336,7 +340,7 @@ function netTick() { // un pas de jeu chez l'invité : tout glisse sur sa lancé
     if (s.me && wt >= A.go) elPilot(s); else { const f = s.fkT || 0; s.fk = f > s.fk ? Math.min(f, s.fk + DT / INF_FLAME_T) : Math.max(f, s.fk - DT / 0.3); s.gk += Math.max(-DT * 5, Math.min(DT * 7, (s.gmU && s.gv ? s.gv.p : 0) - s.gk)); s.go += Math.max(-DT * 3, Math.min(DT * 5, (s.gmOn ? 1 : 0) - s.go)); if (s.rv > 0 && !s.gmU) elRvFx(s); if (s.gmU && s.gv) { s.ga = Math.atan2(-s.gv.y, -s.gv.x); elGmFx(s); } }
     c.x += c.dvx * DT; c.y += c.dvy * DT; c.a += c.w * DT; if (s.ex || s.ey || s.ea) { const k = s.me ? 0.08 : 0.14; c.x += s.ex * k; c.y += s.ey * k; c.a += s.ea * k; s.ex *= 1 - k; s.ey *= 1 - k; s.ea *= 1 - k; }
     if (s.aim) { s.aimT += DT; elRay(s); } else s.on = null; }
-  infLasers = infLasers.filter(l => wt - l.t0 < 0.8); for (const l of infLasers) { const c = l.el.c; if (!c.dead) l.P[0] = elNose(c); }
+  armNetTick(); infLasers = infLasers.filter(l => wt - l.t0 < 0.8); for (const l of infLasers) { const c = l.el.c; if (!c.dead) l.P[0] = elNose(c); }
   for (const q of infSaws) if (!q.end) { q.x += q.hx * q.v * DT; q.y += q.hy * q.v * DT; for (const w of wrecks) if (w.cru && !w.dead && w.g && !(q.orb && w.cru === q.cid) && hyp(w.x - q.x, w.y - q.y) < w.rc + q.r) { const ca = Math.cos(w.ang), sa = Math.sin(w.ang); sawMark(q, w, (q.x - w.x) * ca + (q.y - w.y) * sa, -(q.x - w.x) * sa + (q.y - w.y) * ca); } } // (l'entaille se dessine chez lui aussi, sans attendre l'hôte)
   cruMeltTick(); elGasTick(); { const s = A.me; if (!s.c.dead) { A.g4d += Math.max(-DT * 3, Math.min(DT * 1.6, s.g4 - A.g4d)); ship.x = s.c.x; ship.y = s.c.y; elZTick(); } }
   if (!A.end && A.me.c.dead) { const n = A.ships.filter(s => !s.c.dead).length; if (n > 1) elEnd(false, n); } // (moins de deux debout : l'hôte dit qui l'emporte)
