@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 619; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 620; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -5961,7 +5961,7 @@ function drawHome() {
   { // Jouer : à la couleur du mode affiché, qui passe de l'une à l'autre pendant le glissé entre les pages
     const a = mc.lv.rgb.split(',').map(Number), b = mc.inf.rgb.split(',').map(Number), f = Math.max(0, Math.min(1, homeP));
     const e = Math.max(0, Math.min(1, homeP - 1)), m = a.map((v, k) => v + (b[k] - v) * f); // (Élite : le mélange des deux couleurs)
-    button(hl.play, 'Jouer', true, e > 0 ? elMix(hl.play, m, a, b, e) : `rgb(${m.map(Math.round).join(',')})`);
+    button(hl.play, 'Jouer', true, e > 0 && typeof elMix === 'function' ? elMix(hl.play, m, a, b, e) : `rgb(${m.map(Math.round).join(',')})`);
   }
   { // engrenage : réglages graphiques
     const b = hl.gfx, cx = b.x + b.w / 2, cy = b.y + b.h / 2;
