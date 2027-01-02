@@ -303,7 +303,7 @@ function fixLevel(Lv, opening) {
   if (Lv.ev) { Lv.ev = Lv.ev.filter(e => P[e.i] && (e.k === 'trou' ? P[e.i].star && P[e.j] && P[e.j].star && e.i !== e.j : e.k === 'eveil' ? P[e.i].star : !P[e.i].star && P[e.to])); if (!Lv.ev.length) delete Lv.ev; }
   if (Lv.sky2 && !(Array.isArray(Lv.sky2) && SKY[Lv.sky2[1]])) delete Lv.sky2;
   for (const s of Lv.steps) if (s.type === 'cru' && s.c === undefined && Lv.cru) s.n = Math.max(1, Math.min(Lv.cru.length, s.n || 1));
-  for (const c of Lv.cru || []) for (const k of ['ts', 'te']) if (c[k] && !(c[k] >= 1 && c[k] < Lv.steps.length)) delete c[k];
+  for (const c of Lv.cru || []) for (const k of ['ts', 'te']) if (c[k] && !(c[k] >= 1 && (c[k] < Lv.steps.length || (k === 'ts' && c[k] === Lv.steps.length)))) delete c[k]; // (ts = nombre d'objectifs : il arrive une fois le niveau réussi)
   if (Lv.radio) for (const m of Lv.radio) m.n = Math.max(1, Math.min(Math.max(1, Lv.steps.length), m.n || 1)); // messages radio : objectif qui existe encore // arrivée / départ liés à un objectif qui n'existe plus
   const n0 = Lv.steps.length; if (Lv.steps.some(s => !stepOk(Lv, s))) Lv.steps = Lv.steps.filter(s => stepOk(Lv, s));
   if (ED.sel && !opening && !selValid(Lv, ED.sel)) ED.sel = null;
@@ -1700,7 +1700,7 @@ function sanitizeLevel(o) {
   if (o.bk !== undefined && +o.bk !== 1) lv.bk = num(o.bk, 0.2, 6);
   if (o.classic === true) lv.classic = true;
   if (Array.isArray(o.ev) && o.ev.length) { lv.ev = o.ev.slice(0, EV_MAX).map(e => { const q = { s: Math.round(num(e.s, 0, 10)), d: num(e.d || 0, 0, 120), k: ['eveil', 'trou'].includes(e.k) ? e.k : 'libre', i: int(e.i, n) };
-    if (q.k === 'trou') { q.j = int(e.j, n); if (!planets[q.i].star || !planets[q.j].star || q.i === q.j) throw 0; } else if (q.k === 'libre') { if (planets[q.i].star) throw 0; q.to = int(e.to, n); q.v = num(e.v, 0, 200); } else { if (!planets[q.i].star) throw 0; q.g = num(e.g, 1, 4); q.gv = num(e.gv, 0.01, 1); } return q; }); }
+    if (q.k === 'trou') { q.j = int(e.j, n); if (!planets[q.i].star || !planets[q.j].star || q.i === q.j) throw 0; } else if (q.k === 'libre') { if (planets[q.i].star) throw 0; q.to = int(e.to, n); q.v = num(e.v, 0, 200); } else { if (!planets[q.i].star) throw 0; q.g = num(e.g, 1, 4); q.gv = num(e.gv, 0.01, 1); if (e.bz) q.bz = num(e.bz, 0, 3000); } return q; }); }
   return lv;
 }
 
