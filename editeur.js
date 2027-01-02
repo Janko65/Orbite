@@ -843,7 +843,7 @@ function panelCru(body, k, sub) {
   selNav(sub, cruThumb(c, k), c.nom || CRU_LABEL[c.m], `croiseur ${k + 1} · ${cruNote(c)}`, (x, y) => cruMenu(k, x, y));
   const S = [];
   S.push(sec('cruBase', 'Croiseur', CRU_LABEL[c.m], el('div', { class: 'row' }, el('label', {}, 'Nom'), el('input', { type: 'text', value: c.nom || '', maxLength: 30, placeholder: 'ex. : le Veilleur', style: 'flex:1;min-width:0', onchange: e => { const v = e.target.value.trim().slice(0, 30); if (v) c.nom = v; else delete c.nom; changed(false); renderPanel(); } })),
-    sl('Orientation', -180, 180, 1, 'a', v => `${v}°`), sl('Vitesse', 0, 40, 1, 'sp', v => v ? `${v} m/s` : 'immobile'), sl('Taille', 120, 470, 5, 'len', v => `${v} m`),
+    sl('Orientation', -180, 180, 1, 'a', v => `${v}°`), sl('Vitesse', 0, 150, 1, 'sp', v => v ? `${v} m/s` : 'immobile'), sl('Taille', 120, 470, 5, 'len', v => `${v} m`),
     toggle('Sans gravité', !!c.ng, 'ni lui ni ses morceaux ne sont attirés par les astres, les étoiles et les trous noirs', on => { if (on) c.ng = true; else delete c.ng; changed(false); }),
     el('div', { class: 'hint' }, 'Sur la carte : glisse-le pour le déplacer, poignée ⟳ pour l’orienter. Le solveur ne voit pas les croiseurs : essaie le niveau toi-même.')));
   S.push(sec('cruLook', 'Apparence', CRU_LABEL[c.m], pickStrip('cru', CRU_LABEL.map((t, m) => [m, cruThumb({ m, pal: 0, sk: 0 }, 0), t]), c.m, m => { c.m = m; changed(false); renderPanel(); }), pick('Couleurs', CRU_PAL_LABEL, 'pal'), pick('Habillage', CRU_SKIN, 'sk')));
@@ -1204,9 +1204,11 @@ function panelEvents(Lv) {
       el('div', { class: 'row' }, el('label', {}, 'Étoile 2'), el('select', { onchange: ev => { e.j = +ev.target.value; changed(false); } }, opts(e.j, stars.filter(i => i !== e.i)))),
       el('div', { class: 'hint' }, 'Jusque-là, elles restent sagement côte à côte. Ensuite, si elles se touchent (ou leurs zones d’aspiration), elles dansent, fusionnent et s’effondrent en trou noir.'))
     : e.k === 'eveil' ? el('div', {},
-      el('div', { class: 'row' }, el('label', {}, 'Étoile'), el('select', { onchange: ev => { e.i = +ev.target.value; changed(false); } }, opts(e.i, stars))),
-      slider('Grossit', 1.05, 4, 0.05, e.g || 1.6, v => `× ${v.toFixed(2)}`, v => { e.g = +v.toFixed(2); changed(false); }),
-      slider('Vitesse', 0.01, 1, 0.01, e.gv || 0.1, v => `${v.toFixed(2)} / s`, v => { e.gv = +v.toFixed(2); changed(false); }))
+      el('div', { class: 'row' }, el('label', {}, 'Étoile'), el('select', { onchange: ev => { e.i = +ev.target.value; changed(false); renderPanel(); } }, opts(e.i, stars))),
+      slider('Grossit', 1, 4, 0.05, e.g || 1.6, v => `× ${v.toFixed(2)}`, v => { e.g = +v.toFixed(2); changed(false); }),
+      slider('Vitesse', 0.01, 1, 0.01, e.gv || 0.1, v => `${v.toFixed(2)} / s`, v => { e.gv = +v.toFixed(2); changed(false); }),
+      ...(P => { const zr = k => v => v > (+P[k] || 0) + 0.05 && v >= 1.05 ? `× ${v.toFixed(1)}` : 'inchangé', zs = (t, k, hi) => slider(t, +P[k] || 0, hi, 0.1, e[k] || +P[k] || 0, zr(k), v => { if (v > (+P[k] || 0) + 0.05 && v >= 1.05) e[k] = +v.toFixed(1); else delete e[k]; if (e.az && e.dz && e.az > e.dz) e.az = e.dz; changed(false); }); // zones : en rayons de l'étoile une fois grossie
+        return [slider('Couleur', 0, 1, 0.05, e.temp ?? +((P.temp ?? 0.5) * (1 - 0.9 * Math.min(1, ((e.g || 1.6) - 1) / 0.5))).toFixed(2), v => starName({ temp: v }), v => { e.temp = +v.toFixed(2); changed(false); }), zs('Décompose', 'dz', 8), zs('Aspire', 'az', 8), zs('Décor', 'ez', 12)]; })(Lv.planets[e.i]))
     : el('div', {},
       el('div', { class: 'row' }, el('label', {}, 'Astre'), el('select', { onchange: ev => { e.i = +ev.target.value; changed(false); } }, opts(e.i, solids))),
       el('div', { class: 'row' }, el('label', {}, 'Fonce vers'), el('select', { onchange: ev => { e.to = +ev.target.value; changed(false); } }, opts(e.to, Lv.planets.map((p, i) => i).filter(i => i !== e.i)))),
@@ -1223,7 +1225,7 @@ function panelEvents(Lv) {
   return sec('ev', 'Événements', E.length ? `${E.length}` : 'aucun', ...E.map(card),
     el('div', { class: 'row' }, el('button', { style: 'flex:1', disabled: solids.length < 2, onclick: () => add('libre') }, '＋ ☄️ Décrochage'), el('button', { style: 'flex:1', disabled: !stars.length, onclick: () => add('eveil') }, '＋ ☀️ Éveil')),
     el('div', { class: 'row' }, el('button', { style: 'flex:1', onclick: () => add('trou') }, '＋ 🕳️ Trou noir (deux étoiles qui s’effondrent)')),
-    el('div', { class: 'hint' }, 'Décrochage : l’astre quitte son orbite et fonce vers un autre (collisions comprises). Éveil : l’étoile grossit d’un coup. Trou noir : deux étoiles collées attendent l’objectif choisi pour fusionner.'));
+    el('div', { class: 'hint' }, 'Décrochage : l’astre quitte son orbite et fonce vers un autre (collisions comprises). Éveil : l’étoile grossit, change de couleur et étend ses zones. Trou noir : deux étoiles collées attendent l’objectif choisi pour fusionner.'));
 }
 function setMan(k, v, lo, hi) {
   const Lv = EL(), x = +String(v).replace(',', '.'); if (!(x >= lo && x <= hi)) return;
@@ -1691,7 +1693,7 @@ function sanitizeLevel(o) {
   if (MAP_H.includes(o.h) && o.h > WORLD_H) lv.h = o.h;
   if (o.sky === 'hasard' || (typeof SKY !== 'undefined' && SKY[o.sky])) lv.sky = o.sky;
   if (Array.isArray(o.belts) && o.belts.length) lv.belts = o.belts.slice(0, 10).map(b => { const q = { p: int(b.p, n), r: num(b.r, 10, 3000), w: num(b.w, 2, 400) }; if (b.e !== undefined && +b.e < 1) q.e = num(b.e, 0.15, 1); if (b.tilt) q.tilt = num(b.tilt, -90, 90); if (+b.vc) q.vc = num(b.vc, 0, 1); if (b.rs !== undefined && +b.rs !== 1) q.rs = num(b.rs, 0.5, 2.5); if (b.dn !== undefined && +b.dn !== 1) q.dn = num(b.dn, 0.3, 2.5); if (hex(b.bc)) q.bc = hex(b.bc); if (b.deco === true) q.deco = true; return q; });
-  if (Array.isArray(o.cru) && o.cru.length) lv.cru = o.cru.slice(0, CRU_MAX).map(c => ({ x: num(c.x, -5000, 6000), y: num(c.y, -5000, 13000), a: num(typeof c.a === 'number' ? ((c.a + 180) % 360 + 360) % 360 - 180 : c.a, -180, 180), len: num(c.len, 120, 470), m: int(c.m, CRU_MODELS.length), pal: int(c.pal, CRU_PAL.length), ...(c.sk === undefined ? {} : { sk: int(c.sk, CRU_SKIN.length) }), ...(c.sd === undefined ? {} : { sd: int(c.sd, CRU_MAX) }), ...(typeof c.nom === 'string' && c.nom.trim() ? { nom: c.nom.trim().slice(0, 30) } : {}), sp: num(c.sp, 0, 60), t0: num(c.t0, 0, 60), out: num(c.out, 0, 60), back: num(c.back, 0, 60), las: c.las === true, lc: int(c.lc, CRU_LASER.length), lt: num(c.lt, 0, 30), li: num(c.li, 1, 30), ...(c.ts ? { ts: int(c.ts, 12) } : {}), ...(c.te ? { te: int(c.te, 12) } : {}), ...(c.w ? { w: num(c.w, -0.5, 0.5) } : {}), ...(c.warn === true ? { warn: true } : {}), ...(typeof c.aim === 'boolean' ? { aim: c.aim } : {}), ...(c.mort === true ? { mort: true } : {}), ...(c.ng === true ? { ng: true } : {}), ...(typeof c.nom === 'string' && c.nom ? { nom: c.nom.slice(0, 24) } : {}) })); // (mise en scène des niveaux 61 à 80)
+  if (Array.isArray(o.cru) && o.cru.length) lv.cru = o.cru.slice(0, CRU_MAX).map(c => ({ x: num(c.x, -5000, 6000), y: num(c.y, -5000, 13000), a: num(typeof c.a === 'number' ? ((c.a + 180) % 360 + 360) % 360 - 180 : c.a, -180, 180), len: num(c.len, 120, 470), m: int(c.m, CRU_MODELS.length), pal: int(c.pal, CRU_PAL.length), ...(c.sk === undefined ? {} : { sk: int(c.sk, CRU_SKIN.length) }), ...(c.sd === undefined ? {} : { sd: int(c.sd, CRU_MAX) }), ...(typeof c.nom === 'string' && c.nom.trim() ? { nom: c.nom.trim().slice(0, 30) } : {}), sp: num(c.sp, 0, 150), t0: num(c.t0, 0, 60), out: num(c.out, 0, 60), back: num(c.back, 0, 60), las: c.las === true, lc: int(c.lc, CRU_LASER.length), lt: num(c.lt, 0, 30), li: num(c.li, 1, 30), ...(c.ts ? { ts: int(c.ts, 12) } : {}), ...(c.te ? { te: int(c.te, 12) } : {}), ...(c.w ? { w: num(c.w, -0.5, 0.5) } : {}), ...(c.warn === true ? { warn: true } : {}), ...(typeof c.aim === 'boolean' ? { aim: c.aim } : {}), ...(c.mort === true ? { mort: true } : {}), ...(c.ng === true ? { ng: true } : {}), ...(typeof c.nom === 'string' && c.nom ? { nom: c.nom.slice(0, 24) } : {}) })); // (mise en scène des niveaux 61 à 80)
   if (Array.isArray(o.radio) && o.radio.length) lv.radio = o.radio.slice(0, RADIO_MAX).filter(m => m && typeof m.txt === 'string' && m.txt.trim()).map(m => ({ w: m.w === 'a' ? 'a' : 'p', n: Math.round(num(m.n, 1, 10)), dl: num(m.dl || 0, 0, 60), who: str(m.who, 24) || 'RADIO', c: hex(m.c) || '#9ad8ff', txt: str(m.txt, RADIO_LEN) }));
   if (lv.radio && !lv.radio.length) delete lv.radio;
   if (str(o.intro, INTRO_LEN) && o.intro.trim()) lv.intro = str(o.intro, INTRO_LEN);
@@ -1700,7 +1702,7 @@ function sanitizeLevel(o) {
   if (o.bk !== undefined && +o.bk !== 1) lv.bk = num(o.bk, 0.2, 6);
   if (o.classic === true) lv.classic = true;
   if (Array.isArray(o.ev) && o.ev.length) { lv.ev = o.ev.slice(0, EV_MAX).map(e => { const q = { s: Math.round(num(e.s, 0, 10)), d: num(e.d || 0, 0, 120), k: ['eveil', 'trou'].includes(e.k) ? e.k : 'libre', i: int(e.i, n) };
-    if (q.k === 'trou') { q.j = int(e.j, n); if (!planets[q.i].star || !planets[q.j].star || q.i === q.j) throw 0; } else if (q.k === 'libre') { if (planets[q.i].star) throw 0; q.to = int(e.to, n); q.v = num(e.v, 0, 200); } else { if (!planets[q.i].star) throw 0; q.g = num(e.g, 1, 4); q.gv = num(e.gv, 0.01, 1); if (e.bz) q.bz = num(e.bz, 0, 3000); } return q; }); }
+    if (q.k === 'trou') { q.j = int(e.j, n); if (!planets[q.i].star || !planets[q.j].star || q.i === q.j) throw 0; } else if (q.k === 'libre') { if (planets[q.i].star) throw 0; q.to = int(e.to, n); q.v = num(e.v, 0, 200); } else { if (!planets[q.i].star) throw 0; q.g = num(e.g, 1, 4); q.gv = num(e.gv, 0.01, 1); if (e.temp !== undefined) q.temp = num(e.temp, 0, 1); if (+e.dz) q.dz = num(e.dz, 1, 8); if (+e.az) q.az = num(e.az, 1, q.dz || 8); if (+e.ez) q.ez = num(e.ez, 1, 12); } return q; }); }
   return lv;
 }
 

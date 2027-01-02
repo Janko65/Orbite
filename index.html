@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 627; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 628; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -360,10 +360,11 @@ const starSpin = (p, i) => p.spin ?? (((i * 7) % 3 ? 1 : -1) * (0.08 + (i * 13 %
 // (sa « température » glisse vers la géante rouge : pleinement à + 50 % de taille)
 function liveTemp(i, p = L.planets[i]) {
   if (dawn && dawn.i === i) return (p.temp ?? 0.5) + (0.56 - (p.temp ?? 0.5)) * dawnK(); // (dernier niveau : le Soleil rallumé)
+  const wk = L && L._dyn && L._dyn.wk && L._dyn.wk[i]; if (wk && wk.temp !== undefined) return wk.t0 + (wk.temp - wk.t0) * wk.k; // (éveil : couleur choisie dans l'éditeur)
   const t0 = p.temp ?? 0.5, g = L && L._dyn && L._dyn.gr && L._dyn.gr[i] || 1, k = Math.min(1, Math.max(0, (g - 1) / 0.5));
   return t0 - t0 * 0.9 * k;
 }
-const liveStarP = (i, p = visP(i)) => (dawn && dawn.i === i || L && L._dyn && L._dyn.gr && L._dyn.gr[i] > 1 ? { ...p, temp: liveTemp(i, p) } : p);
+const liveStarP = (i, p = visP(i)) => (dawn && dawn.i === i || L && L._dyn && (L._dyn.gr && L._dyn.gr[i] > 1 || L._dyn.wk && L._dyn.wk[i]) ? { ...p, temp: liveTemp(i, p) } : p);
 function liveRGB(i, p = L.planets[i]) { return starRGB(liveStarP(i, p)); }
 // étoile qui passe sous l'horizon d'un trou noir : sa lumière baisse avec elle (1 : entière), par petits paliers
 const dimOf = i => { const d = L && L._dyn && L._dyn.dim && L._dyn.dim[i]; return d === undefined || d === null || d === false || !L._dyn.dim ? 1 : Math.max(0.02, Math.round(d * 40) / 40); };
@@ -5147,14 +5148,27 @@ function levelEvents() {
     const D = L._dyn;
     if (e.k === 'libre') { if (!movable(e.i)) return; const st = freeBody(e.i), T = snapshot(L, wt)[e.to];
       if (T && !T.gone) { const dx = T.x - st.x, dy = T.y - st.y, d = hyp(dx, dy) || 1; st.vx += dx / d * (e.v || 20); st.vy += dy / d * (e.v || 20); } }
-    else if (e.k === 'eveil' && !D.gone[e.i]) { (D.grT = D.grT || {})[e.i] = Math.max(D.grT[e.i] ?? 1, e.g || 1.6); (D.grV = D.grV || {})[e.i] = e.gv || 0.1; }
+    else if (e.k === 'eveil' && !D.gone[e.i]) { (D.grT = D.grT || {})[e.i] = Math.max(D.grT[e.i] ?? 1, e.g || 1.6); (D.grV = D.grV || {})[e.i] = e.gv || 0.1;
+      { const t0 = liveTemp(e.i), z = {}; for (const k of ['dz', 'az', 'ez']) if (e[k]) z[k] = [zoneOf(L, e.i, k), e[k]]; // couleur et zones après l'éveil : elles changent pendant qu'elle grossit
+        (D.wk = D.wk || {})[e.i] = { k: 0, v: Math.min(1, (e.gv || 0.1) / Math.max(0.1, (e.g || 1.6) - 1)), t0, temp: e.temp, z }; } }
   });
 }
+// une étoile qui s'éveille tire de plus en plus fort : plus rien n'est à l'équilibre autour d'elle. Ses astres en orbite se détachent (lancés
+// trop lentement pour elle, ils lui tombent dessus), puis ceux qu'elle attire nettement ou qui entrent dans sa zone de décomposition
+const WAKE_PULL = 2.5; // m/s²
+function wakeUnhook(k) {
+  const D = L._dyn, Bt = snapshot(L, wt), S = Bt[k]; if (!S || S.gone || S.bh) return; const dz = zoneOf(L, k, 'dz') * S.r;
+  for (let i = 0; i < L.planets.length; i++) { if (D.st[i] || !movable(i)) continue; const b = Bt[i], o = L.planets[i].orbit, d = hyp(b.x - S.x, b.y - S.y);
+    if (o && o.p === k ? D.gr[k] < 1.08 : o && !L.planets[o.p].star && !(d - b.r < dz) ? true : S.m / (d * d) < WAKE_PULL && d - b.r > dz) continue;
+    freeChildren(i); freeBody(i); }
+}
 function starGrowStep(dt) {
-  const D = L._dyn; if (!D.grT) return;
+  const D = L._dyn; if (D.wk) for (const i in D.wk) { const w = D.wk[i]; if (w.k >= 1 || D.gone[i] || D.bh && D.bh[i]) continue; const k = Math.min(1, w.k + w.v * dt); D.wk[i] = { ...w, k };
+    const z = { ...((D.zk = D.zk || {})[i] || {}) }; for (const q in w.z) z[q] = Math.max(z[q] || 0, w.z[q][0] + (w.z[q][1] - w.z[q][0]) * k); D.zk[i] = z; }
+  if (!D.grT) return;
   for (const k in D.grT) {
     const i = +k, g = (D.gr = D.gr || {})[i] ?? 1, t = D.grT[k]; if (g >= t || D.gone[i]) continue;
-    D.gr[i] = Math.min(t, g + (D.grV && D.grV[i] || 0.015) * dt); D.rmax[i] = L.planets[i].r * (D.sk && D.sk[i] || 1) * D.gr[i]; // lentement mais sûrement
+    D.gr[i] = Math.min(t, g + (D.grV && D.grV[i] || 0.015) * dt); if (D.wk && D.wk[i]) { D.m[i] = (D.m[i] ?? bodyMass(L.planets[i])) * Math.pow(D.gr[i] / g, 3); wakeUnhook(i); } // (éveil : sa gravité grandit avec elle) D.rmax[i] = L.planets[i].r * (D.sk && D.sk[i] || 1) * D.gr[i]; // lentement mais sûrement
   }
 }
 // zone de décomposition esthétique (ez, en rayons d'étoile) : l'étoile arrache des pixels aux couleurs de ce qu'elle frôle

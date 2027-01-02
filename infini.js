@@ -2050,7 +2050,6 @@ function infCruTick() {
   if (infMode && !ship.dead && state === 'play') for (const z in infCruZ) for (const e of infCruZ[z]) if (!e.done && ship.y < e.y && wt > 3) e.done = infCruSpawn(e);
   const D = L._dyn, yGone = !infMode ? worldH(L) + 4000 : (state === 'lost' ? Math.min(ship.y, infTopY) : ship.y) + (H - (bandTop - 25)) / baseScale + 1500;
   if (L.cru) cruStage();
-  if (L.cru && L.ev) cruBurnTick();
   for (const c of infCru) {
     if (c.dead) continue;
     const age = wt - c.t0; if (age < 0) continue;
@@ -2096,7 +2095,7 @@ function infCruTick() {
         const nc = c.cells.length, sf = c.el && !b.bh ? elBump(c, b) : cruSoft(c, b, hx, hy); if (sf && c.el) elRock(c, b, nc); if (sf === 1) break; if (sf === 2) continue; // choc doux : la coque se fissure seulement (voir cruSoft)
         cruImpact(c, b, hx, hy);
         const d = hyp(hx - b.x, hy - b.y) || 1, nx = (hx - b.x) / d, ny = (hy - b.y) / d;
-        cruBreak(c, b.x + nx * b.r, b.y + ny * b.r, hyp(cruV(c)[0] - (b.vx || 0), cruV(c)[1] - (b.vy || 0)) + CRU_HIT, nx, ny, b); if (c.el) elRock(c, b, nc); break; }
+        cruBreak(c, b.x + nx * b.r, b.y + ny * b.r, hyp(cruV(c)[0] - (b.vx || 0), cruV(c)[1] - (b.vy || 0)) + (!c.el && !c.ck && wt - c.t0 < CRU_JUMP + 1 ? CRU_WARPHIT : CRU_HIT), nx, ny, b); if (c.el) elRock(c, b, nc); break; }
     }
     if (c.dead) continue;
     if (c.el) elRocks(c); // « Élite » : les rochers d'une ceinture ricochent sur la coque, sans l'abîmer (ceux encore en place sont arrachés, voir cruBeltTick)
@@ -2806,16 +2805,7 @@ function cruLevelInit() { // au chargement d'un niveau (et à chaque nouvel essa
 }
 // campagne : un croiseur peut entrer en scène quand un objectif commence (ts : son rang, à partir de 1 ; t0 : délai en plus), et
 // repartir quand un autre commence (te)
-// étoile qui s'éveille (L.ev, « bz ») : sa chaleur consume à distance les croiseurs présents dans ce rayon. Le côté tourné vers elle
-// fond le premier, la fusion traverse la coque en CRU_BURN secondes et tout part en grains vers l'étoile ; le croiseur, lui, reste en place
-const CRU_BURN = 9;
-function cruBurnTick() {
-  for (let k = 0; k < L.ev.length; k++) { const e = L.ev[k], S = e.bz && levEv[k] === true ? B[e.i] : null; if (!S || S.gone || S.bh) continue;
-    for (const c of infCru) { if (c.dead || !c.in || c.out || c.suck) continue;
-      if (!c.burn) { const d = hyp(S.x - c.x, S.y - c.y); if (d > e.bz) continue; c.burn = { t0: wt + 1 + 1.5 * d / e.bz, n0: c.cells.length }; c.lasT = Infinity; } // (le plus proche d'abord)
-      const t = (wt - c.burn.t0) / CRU_BURN; if (t < 0 || (c.id + Math.round(wt / DT)) % 4) continue;
-      cruErode(c, S, c.burn.n0 * (0.35 + 1.3 * Math.min(1, t)) * 4 * DT / CRU_BURN + Math.random(), 4 * DT, true); } } // (de plus en plus vite)
-}
+const CRU_WARPHIT = 200; // un croiseur qui sort de vitesse lumière sur un astre (ou juste devant) : choc rapide, même s'il avance lentement ensuite
 function cruStage() {
   for (const c of infCru) { const v = c.lv2; if (!v || c.dead) continue;
     if (v.ts && c.t0 === Infinity && mission.step >= v.ts) { c.t0 = wt + v.dl + (v.warn ? CRU_WARN : 0); c.lasT = c.t0 + CRU_JUMP + v.lt; if (v.out > 0) c.tOut = c.t0 + CRU_JUMP + v.out; }
@@ -3540,9 +3530,9 @@ function infCrackSplit(i, b, lines, spd) {
 // angle de rotation d'un astre (celui de sa texture)
 function infBodyAng(i) { const p = L.planets[i], D = L._dyn; return D && D.rot && D.rot[i] !== undefined ? D.rot[i] : (visP(i).spin || 0) * wt; }
 // un croiseur et une étoile : il s'effrite (n cases arrachées, côté étoile) et chauffe (la tôle qui fait face rougit, puis blanchit)
-function cruErode(c, S, n, dt, far) { // far : brûlé à distance par une étoile qui s'éveille (voir cruBurnTick)
+function cruErode(c, S, n, dt) {
   n = Math.floor(n); const ca = Math.cos(c.a), sa = Math.sin(c.a), dx = S.x - c.x, dy = S.y - c.y, dl = hyp(dx, dy) || 1, fx = (dx / dl) * ca + (dy / dl) * sa, fy = -(dx / dl) * sa + (dy / dl) * ca;
-  const cs = c.len / c.gw, csy = c.wd / c.gh, proj = q => ((q[0] + 0.5) / c.gw - 0.5) * c.len * fx + ((q[1] + 0.5) / c.gh - 0.5) * c.wd * fy + (far ? (cruHash(q[0], q[1], c.id) * 9 + cruHash(q[0] >> 2, q[1] >> 2, c.id) * 16) * cs : 0); // (à distance, le front de fusion est irrégulier)
+  const cs = c.len / c.gw, csy = c.wd / c.gh, proj = q => ((q[0] + 0.5) / c.gw - 0.5) * c.len * fx + ((q[1] + 0.5) / c.gh - 0.5) * c.wd * fy;
   const sorted = c.cells.map(q => [proj(q), q]).sort((a, b) => b[0] - a[0]); if (!sorted.length) { c.dead = true; c.gone = true; return; }
   const inS = q => { const [x, y] = cruWorld(c, ((q[0] + 0.5) / c.gw - 0.5) * c.len, ((q[1] + 0.5) / c.gh - 0.5) * c.wd); return hyp(x - S.x, y - S.y) < S.r * 0.98; }; // (ce qui est déjà dans l'étoile y fond)
   let nIn = 0; for (const [, q] of sorted) { if (nIn >= sorted.length || !inS(q)) break; nIn++; }
@@ -3553,13 +3543,13 @@ function cruErode(c, S, n, dt, far) { // far : brûlé à distance par une étoi
   for (const [, q] of take) { // la tôle arrachée file dans le canal de l'étoile, dans le sens de sa rotation
     tideCount++; pushed++;
     const [x, y] = cruWorld(c, ((q[0] + 0.5) / c.gw - 0.5) * c.len, ((q[1] + 0.5) / c.gh - 0.5) * c.wd), ta = Math.atan2(-uy, -ux) - sg * Math.PI / 2, kt = 14 + Math.random() * 22, kin = 3 + Math.random() * 7;
-    particles.push({ x, y, vx: cvx + Math.cos(ta) * kt - ux * kin + (Math.random() - 0.5) * 6, vy: cvy + Math.sin(ta) * kt - uy * kin + (Math.random() - 0.5) * 6, life: Infinity, max: 1, sz: Math.max(0.5, sz / scale * 0.8), grav: true, slide: true, tide: S.i, tb: 0, c: Math.random() < 0.5 ? q[2] : MOLT[1 + Math.floor(Math.random() * 3)], ...(far ? { fw: 0.02 } : {}) });
+    particles.push({ x, y, vx: cvx + Math.cos(ta) * kt - ux * kin + (Math.random() - 0.5) * 6, vy: cvy + Math.sin(ta) * kt - uy * kin + (Math.random() - 0.5) * 6, life: Infinity, max: 1, sz: Math.max(0.5, sz / scale * 0.8), grav: true, slide: true, tide: S.i, tb: 0, c: Math.random() < 0.5 ? q[2] : MOLT[1 + Math.floor(Math.random() * 3)] });
   }
-  const gone = new Set(take.map(t => t[1])), front = sorted.length > take.length ? sorted[take.length][0] : 0, band = Math.max(cs, csy) * (far ? 16 : 5);
+  const gone = new Set(take.map(t => t[1])), front = sorted.length > take.length ? sorted[take.length][0] : 0, band = Math.max(cs, csy) * 5;
   // la face tournée vers l'étoile chauffe : rouge, orange, jaune, blanc au plus près
   c.cells = c.cells.filter(q => !gone.has(q)).map(q => { const pr = proj(q); if (pr < front - band) return q; const f = (front - pr) / band; return [q[0], q[1], MOLT[Math.min(4, Math.max(1, Math.floor(1 + f * 4)))]]; });
   if (c.cells.length < 8) { cruDust(c, c.cells, S); c.dead = true; c.gone = true; return; }
-  if (!far && cruSplit(c, S)) return; // rongé en son milieu : ses parties se détachent
+  if (cruSplit(c, S)) return; // rongé en son milieu : ses parties se détachent
   c.cv = null; cruRender(c);
 }
 function cruSuck(c, S) {
