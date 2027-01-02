@@ -38,7 +38,7 @@ canvas{display:block;position:fixed;inset:0;width:100%;height:100%;touch-action:
 <script src="niveaux.js"></script>
 <script>
 // ===== Jeu (portée globale : partagée avec editeur.js) =====
-const APP_VERSION = 629; // à garder égal au numéro de CACHE dans sw.js
+const APP_VERSION = 631; // à garder égal au numéro de CACHE dans sw.js
 // tirages au hasard des astres : par défaut Math.random ; « Vers l'infini » le remplace par un tirage à graine pendant la création d'une zone
 // (même graine → même parcours : c'est ce qui permet de partager un défi)
 let rndSrc = Math.random;
@@ -1007,12 +1007,12 @@ function ringPaths(p, i, holes) {
 // derrière l'astre, l'anneau entier ; devant, sa moitié avant, seulement par-dessus le disque de l'astre (hp : contour abîmé) : les
 // deux passages ne se touchent nulle part dans le vide, donc aucune jointure
 let ringGA = 1, ringGK = 1; // (« Élite » : opacité et taille d'un anneau qui se dissipe)
-function drawRings(p, x, y, front, i, hp) {
+function drawRings(p, x, y, front, i, hp, rg = 1) { // rg : grossissement de l'étoile (ce qu'elle recouvre de ses anneaux est caché)
   const f = ringForm(p), c = ringColor(p), holes = inWorld() ? ringHoles[i] : null; // (accueil compris : les anneaux y sont entamés aussi)
   ctx.save();
   if (front) { if (hp) profPath(x, y, hp, 0); else { ctx.beginPath(); ctx.arc(x, y, p.r, 0, Math.PI * 2); } ctx.clip(); }
   ctx.translate(x, y); ctx.rotate(f.tilt); ctx.scale(ringGK, f.flat * ringGK);
-  if (front) { const R = Math.max(...f.bands.map(b => b[3])) * p.r * 1.1; ctx.beginPath(); ctx.rect(-R, 0, 2 * R, R); ctx.clip(); }
+  if (front) { const R = Math.max(...f.bands.map(b => b[3])) * p.r * 1.1; ctx.beginPath(); ctx.rect(-R, 0, 2 * R, R); ctx.clip(); if (rg > 1) { ctx.beginPath(); ctx.rect(-R, -R, 2 * R, 2 * R); ctx.arc(0, 0, p.r * rg, 0, Math.PI * 2, true); ctx.clip('evenodd'); } }
   const paths = ringPaths(p, i, holes);
   for (const q of paths) { ctx.globalAlpha = q.al * ringGA; ctx.fillStyle = shade(c, q.k); ctx.fill(q.path); }
   ctx.restore();
@@ -1274,7 +1274,8 @@ function drawBody0(Bs, b) {
     ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(x, y, R, 0, Math.PI * 2); ctx.fill();
   }
   const rings = hasRings(p) && !(D && D.ringFree && D.ringFree[b.i]);
-  if (rings) drawRings(p, x, y, false, b.i);
+  const rg = rings && p.star && D && D.gr && D.gr[b.i] || 1; // étoile qui a grossi : elle est dessinée agrandie, mais ses anneaux gardent leur taille
+  if (rings) { ringGK /= rg; try { drawRings(p, x, y, false, b.i); } finally { ringGK *= rg; } }
   if (D && D.merges) for (const mg of D.merges) if (mg.a === b.i) { // noyau absorbé qui rejoint lentement le centre (visible par les cratères)
     const k = 1 - mg.e; drawCore(x + (mg.S[0] + mg.off[0]) * k, y + (mg.S[1] + mg.off[1]) * k, mg.rcB * Math.sqrt(Math.max(0.05, k)), mg.core);
   }
@@ -1438,7 +1439,7 @@ function drawBody0(Bs, b) {
       if (fd < 1) ctx.lineCap = 'butt';
     }
   } else if (hp) ctx.restore();
-  if (rings) drawRings(p, x, y, true, b.i, hp);
+  if (rings) { ringGK /= rg; try { drawRings(p, x, y, true, b.i, hp, rg); } finally { ringGK *= rg; } }
 }
 
 // ombres portées par les planètes (étoile considérée comme ponctuelle)
@@ -4715,7 +4716,7 @@ function ringReleaseStep() {
         for (let n = 0, N = e.N === undefined ? ringPx() : Math.floor(e.N) + (Math.random() < e.N % 1 ? 1 : 0); n < N; n++) { // (plusieurs pixels par case en infini, chacun à sa place dans la case)
           const aj = (sg + Math.random()) * da, rr = r0 + (Math.random() - 0.5) * RING_DR * p.r, lx = rr * Math.cos(aj), ly = rr * Math.sin(aj) * f.flat, vlx = -Math.sin(aj) * v, vly = Math.cos(aj) * v * f.flat;
           const kv = e.kick * Math.max(0, 1 - dd / (out * 1.2)) * (0.5 + Math.random()); // près du choc : soufflé vers l'extérieur
-          particles.push({ x: b.x + lx * c - ly * sn, y: b.y + lx * sn + ly * c, vx: b.vx + vlx * c - vly * sn + kx / kl * kv, vy: b.vy + vlx * sn + vly * c + ky / kl * kv, life: Infinity, max: 1, rgb, sz: RING_PX_SZ, grav: true, slide: true, ring: true, ov: infMode && ly > 0 && !D.gone[i] ? i : undefined }); // (ov : il passe devant l'astre, sans s'y écraser)
+          particles.push({ x: b.x + lx * c - ly * sn, y: b.y + lx * sn + ly * c, vx: b.vx + vlx * c - vly * sn + kx / kl * kv, vy: b.vy + vlx * sn + vly * c + ky / kl * kv, life: Infinity, max: 1, rgb, sz: RING_PX_SZ, grav: true, slide: true, ring: true, rs: p.star ? i : undefined, ov: infMode && ly > 0 && !D.gone[i] ? i : undefined }); // (ov : il passe devant l'astre, sans s'y écraser)
         }
       }
     });
@@ -5150,11 +5151,13 @@ function levelEvents() {
     else if (e.k === 'eveil' && !D.gone[e.i]) { (D.grT = D.grT || {})[e.i] = Math.max(D.grT[e.i] ?? 1, e.g || 1.6); (D.grV = D.grV || {})[e.i] = e.gv || 0.1; }
   });
 }
+const STAR_UPSET = 1.06; // grossissement à partir duquel une étoile perturbe ses anneaux et sa ceinture
 function starGrowStep(dt) {
   const D = L._dyn; if (!D.grT) return;
   for (const k in D.grT) {
     const i = +k, g = (D.gr = D.gr || {})[i] ?? 1, t = D.grT[k]; if (g >= t || D.gone[i]) continue;
     D.gr[i] = Math.min(t, g + (D.grV && D.grV[i] || 0.015) * dt); D.rmax[i] = L.planets[i].r * (D.sk && D.sk[i] || 1) * D.gr[i]; // lentement mais sûrement
+    if (D.gr[i] >= STAR_UPSET && !(D.upset && D.upset[i])) { (D.upset = D.upset || {})[i] = true; const b = bodyNow(i); ringRelease(i, b.x, b.y, 45); beltCollapse(i); } // déséquilibrés : ses anneaux se défont depuis l'intérieur (grains libres), sa ceinture se détache et lui tombe dessus
   }
 }
 // zone de décomposition esthétique (ez, en rayons d'étoile) : l'étoile arrache des pixels aux couleurs de ce qu'elle frôle
