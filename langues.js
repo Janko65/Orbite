@@ -2436,5 +2436,6 @@ Le nuage violet d’une épave remplit la jauge§A wreck’s purple cloud fills�
 La§A hit on the§La§Die
 : un bouclier.§: a shield.§: un escudo.§: ein Schild.
 zone vitale§vital zone§zona vital§Vitalzone
+Un tour de l’Étoile-Sœur. Elle doit m’entendre.§One lap around the Sister Star. It must hear me.§Una vuelta a la Estrella Hermana. Tiene que oírme.§Eine Runde um den Schwesterstern. Er muss mich hören.
 `;
 try { const k = localStorage.getItem(LANG_K); if (!k) langFirst(); else if (k !== 'fr') setLang(k, false); } catch (e) {}
