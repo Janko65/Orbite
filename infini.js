@@ -2095,7 +2095,7 @@ function infCruTick() {
         const nc = c.cells.length, sf = c.el && !b.bh ? elBump(c, b) : cruSoft(c, b, hx, hy); if (sf && c.el) elRock(c, b, nc); if (sf === 1) break; if (sf === 2) continue; // choc doux : la coque se fissure seulement (voir cruSoft)
         cruImpact(c, b, hx, hy);
         const d = hyp(hx - b.x, hy - b.y) || 1, nx = (hx - b.x) / d, ny = (hy - b.y) / d;
-        cruBreak(c, b.x + nx * b.r, b.y + ny * b.r, hyp(cruV(c)[0] - (b.vx || 0), cruV(c)[1] - (b.vy || 0)) + (!c.el && !c.ck && wt - c.t0 < CRU_JUMP + 1 ? CRU_WARPHIT : CRU_HIT), nx, ny, b); if (c.el) elRock(c, b, nc); break; }
+        cruBreak(c, b.x + nx * b.r, b.y + ny * b.r, hyp(cruV(c)[0] - (b.vx || 0), cruV(c)[1] - (b.vy || 0)) + CRU_HIT, nx, ny, b); if (c.el) elRock(c, b, nc); break; }
     }
     if (c.dead) continue;
     if (c.el) elRocks(c); // « Élite » : les rochers d'une ceinture ricochent sur la coque, sans l'abîmer (ceux encore en place sont arrachés, voir cruBeltTick)
@@ -2805,7 +2805,6 @@ function cruLevelInit() { // au chargement d'un niveau (et à chaque nouvel essa
 }
 // campagne : un croiseur peut entrer en scène quand un objectif commence (ts : son rang, à partir de 1 ; t0 : délai en plus), et
 // repartir quand un autre commence (te)
-const CRU_WARPHIT = 200; // un croiseur qui sort de vitesse lumière sur un astre (ou juste devant) : choc rapide, même s'il avance lentement ensuite
 function cruStage() {
   for (const c of infCru) { const v = c.lv2; if (!v || c.dead) continue;
     if (v.ts && c.t0 === Infinity && mission.step >= v.ts) { c.t0 = wt + v.dl + (v.warn ? CRU_WARN : 0); c.lasT = c.t0 + CRU_JUMP + v.lt; if (v.out > 0) c.tOut = c.t0 + CRU_JUMP + v.out; }
